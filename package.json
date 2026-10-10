@@ -8,6 +8,7 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "lint": "pnpm -r lint",
+    "version:bump": "node scripts/bump-version.mjs",
     "dev:api": "pnpm --filter @kenareham/api dev",
     "dev:web": "pnpm --filter @kenareham/web dev"
   }
