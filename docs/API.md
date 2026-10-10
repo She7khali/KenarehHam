@@ -54,7 +54,7 @@ Non-members get 404 for everything below; `403 server_suspended` while a server 
 | PUT | `/servers/:id/roles/order` | `{roleIds}` every non-@everyone role, most senior first |
 | POST | `/servers/:id/channels` | `{name,type:text|voice|category,topic?,parentId?}`; ManageChannels; text names are lower-cased with dashes |
 | PATCH / DELETE | `/channels/:id` | ManageChannels (deleting a category keeps its children) |
-| GET / PUT | `/channels/:id/overwrites` | ManageChannels; `{targetType:role|member,targetId,allow,deny}` (decimal bit strings, must not overlap) |
+| GET / PUT | `/channels/:id/overwrites` | ManageChannels; works on categories too (children inherit them, merged per bit); returns the channel's own rows only; `{targetType:role|member,targetId,allow,deny}` (decimal bit strings, must not overlap) |
 | DELETE | `/channels/:id/overwrites/:targetType/:targetId` | ManageChannels |
 | POST | `/servers/:id/invites` | CreateInvite; `{maxUses|null, expiresInHours|null}` -> `{code,...}` |
 | GET | `/servers/:id/invites`, DELETE `/servers/:id/invites/:inviteId` | ManageServer (creator may revoke own) |

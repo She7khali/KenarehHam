@@ -28,7 +28,7 @@ import {
   highestPosition,
   isPlatformAdmin,
   loadMember,
-  loadOverwrites,
+  loadEffectiveOverwrites,
   requireMember,
   requirePerm,
   serverPerms,
@@ -142,7 +142,7 @@ export async function getServerDetail(ctx: AppContext, userId: string, serverId:
   const myPerms = serverPerms(m);
 
   const chans = await ctx.db.select().from(channels).where(eq(channels.serverId, serverId));
-  const overwrites = await loadOverwrites(ctx, chans.map((c) => c.id));
+  const overwrites = await loadEffectiveOverwrites(ctx, chans);
   const visible = chans.filter((c) => has(channelPermsFor(m, overwrites.get(c.id) ?? []), Permission.ViewChannel));
   const visibleIds = new Set(visible.map((c) => c.id));
   // a category is shown when it is viewable itself or contains something viewable
@@ -521,7 +521,7 @@ export async function setOverwrite(
     throw badRequest('validation', 'Unknown member.');
   }
   // you cannot hand out rights you do not hold
-  const ow = (await loadOverwrites(ctx, [channelId])).get(channelId) ?? [];
+  const ow = (await loadEffectiveOverwrites(ctx, [channel])).get(channelId) ?? [];
   const myChannelPerms = channelPermsFor(m, ow);
   if (!m.isOwner && !canGrant(myChannelPerms | serverPerms(m), allow)) throw forbidden('cannot_grant_permission', 'You cannot allow permissions you do not have.');
   await ctx.db

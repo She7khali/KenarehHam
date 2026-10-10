@@ -375,7 +375,9 @@
     "inherit": "Inherit",
     "allow": "Allow",
     "noBans": "Nobody is banned.",
-    "unban": "Unban"
+    "unban": "Unban",
+    "categoryHelp": "Rules set on a category apply to every channel inside it, unless a channel sets its own rule for the same permission.",
+    "inheritsFrom": "This channel also inherits the rules of the category “{{name}}”. Anything set here wins, bit by bit; permissions left on “/” are inherited."
   },
   "perm": {
     "group": {

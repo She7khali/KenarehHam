@@ -154,7 +154,7 @@ Answers given by the owner after M1. Where the owner's wording was open to inter
 - Source: owner ("gold and black and fancy"). Dark = near-black surfaces + warm ivory text + gold gradient accents; light = ivory + deep gold with a dark rail. Cinzel for headings/brand (Latin only; Persian falls back to Vazirmatn), Inter + Vazirmatn for body, all self-hosted via `@fontsource` so the strict CSP and the no-third-party rule hold. Colours are CSS variables in `styles.css`; change them there.
 
 ### ADR-033: Authorization lives in one module; hidden things are 404
-- `services/access.ts` loads a member's roles and a channel's overwrites and calls the shared `computePermissions`. Every REST handler and every socket subscription goes through it. Non-members get 404 for servers, channels and messages (so existence is not leaked); 403 only when the caller can see the thing but lacks the right. Channels do not inherit category overwrites (kept simple; revisit if needed).
+- `services/access.ts` loads a member's roles and a channel's overwrites and calls the shared `computePermissions`. Every REST handler and every socket subscription goes through it. Non-members get 404 for servers, channels and messages (so existence is not leaked); 403 only when the caller can see the thing but lacks the right. Channels inherit category overwrites since ADR-039 (this sentence originally said they did not).
 
 ### ADR-034: Role hierarchy = numeric positions (higher = more senior)
 - @everyone is 0, new roles start at 1 and push the rest up, so the first-created role ends up on top until reordered (`PUT /servers/:id/roles/order`). Rules: you can only create/edit/delete/assign/move roles strictly below your own highest role; you can only grant permissions you hold (Administrator holds all); kick/ban need to outrank the target; the server owner outranks everyone and cannot be kicked, banned or demoted.
@@ -172,3 +172,21 @@ Answers given by the owner after M1. Where the owner's wording was open to inter
 
 ### ADR-038: Server invites are separate from referral codes
 - A server invite (8 chars, optional expiry/max uses, revocable) only joins a server and needs an existing account; a referral code creates an account. Both use the same atomic claim pattern (single guarded UPDATE in the same transaction as the insert). Share link format: `/join/<code>`.
+
+---
+
+## Post-M2 decisions (2026-10-11)
+
+### ADR-039: Channels inherit their category's overwrites, merged per bit
+- Source: owner ("yes" to Discord-style inheritance). Supersedes the "no inheritance" note in ADR-033.
+- Decision: effective overwrites of a channel = its category's overwrites merged with its own per target (role/member). For the same target the channel's explicit allow/deny bits win; bits the channel leaves unset are inherited. Per-bit merging (instead of whole-row replacement) means the UI's empty "add a role" row cannot silently cancel a category rule. Category rows apply to the category itself only for its own visibility. Evaluation order is unchanged (everyone -> roles -> member), so a member-level channel overwrite can reopen something a category role rule denied.
+- Where: `mergeOverwrites` / `loadEffectiveOverwrites` in `services/access.ts`; used by server detail, `channelAccess` (REST + sockets) and the overwrite grant check. Changing a category's overwrites already triggers `revalidateServer`, so live subscriptions follow.
+- Property-tested: allow and deny bits never overlap after a merge.
+
+### ADR-040: One-command server setup (`setup-server.sh`) + `kenareham.sh`
+- Source: owner ("make a bash file for setting up Docker and making the server ready").
+- Decision: three scripts with separate jobs. `install.sh` only configures (secrets, `.env`, LiveKit config) and can run non-interactively. `setup-server.sh` prepares the host (Docker from the official apt repo, log rotation, ufw/firewalld, fail2ban, unattended upgrades) and then calls `install.sh` and `docker compose up`. `kenareham.sh` is the day-two tool (status, logs, update, token, doctor, backup-db, ca).
+- Safety choices: SSH port is detected from the live session (`SSH_CONNECTION`) and allowed before the firewall is enabled; existing `daemon.json`, secrets and `.env` are never overwritten; Docker packages are blacklisted from unattended upgrades so a Docker upgrade cannot restart containers unannounced; ufw gets a rule allowing only Docker's private ranges to reach LiveKit signaling (port 7880), which also closes the "7880 reachable directly" concern from the M0 notes on hosts using ufw.
+- Secret files are mode 644 inside a 700 directory because the API container runs as a non-root user and reads them through bind mounts; mode-600 root-owned files would not be readable.
+- Testability: `--dry-run` prints every command; test hooks `KN_OS_RELEASE`, `KN_PKG`, `KN_SKIP_ROOT`, `KN_DAEMON_JSON` allow simulation. Never set them on a real server.
+- Not yet verified on a real server with real Docker.

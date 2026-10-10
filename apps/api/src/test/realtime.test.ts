@@ -142,6 +142,23 @@ describe('channel subscriptions and message events', () => {
     expect(carolNew).toHaveLength(2);
   });
 
+  it('a category overwrite revokes live subscriptions of the channels inside it', async () => {
+    const cat = (await w.alice.get(`/api/servers/${w.serverId}`).then(json)).channels.find((c: any) => c.type === 'category').id;
+    const bob = await connect(w.bob);
+    await subscribe(bob, w.generalId);
+    const got = record(bob, 'message.new');
+    const gone = record(bob, 'channel.unsubscribed');
+    await post(w.alice, 'before');
+    await sleep(150);
+    expect(got).toHaveLength(1);
+    await w.alice.req('PUT', `/api/channels/${cat}/overwrites`, { targetType: 'role', targetId: w.everyoneId, allow: '0', deny: P(Permission.ViewChannel) });
+    await sleep(200);
+    expect(gone).toEqual([{ channelId: w.generalId }]);
+    await post(w.alice, 'after');
+    await sleep(150);
+    expect(got).toHaveLength(1);
+  });
+
   it('kicked members stop receiving events immediately and get told to refresh', async () => {
     const bob = await connect(w.bob);
     await subscribe(bob, w.generalId);

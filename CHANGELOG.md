@@ -1,11 +1,23 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **0.3.0**.
+Newest first. Current version: **0.3.1**.
 
 ## [Unreleased]
 
 (nothing yet)
+
+## [0.3.1] - 2026-10-11
+
+Category permission inheritance (owner request) and the server setup scripts (owner request). Weight: Medium, kept inside the 0.3.x band because it completes Milestone 2 (VERSIONING: do not enter the next band early). Tests: 148 (API 129, shared 13, web 6) + browser check of the settings UI. Setup scripts: `bash -n`, shellcheck, dry-runs on simulated Ubuntu/Debian/Mint/Rocky, and a full simulation with a fake `docker` (success, unhealthy API, failed build, slow HTTPS, idempotent re-run).
+
+- [Medium] Added: channels inherit their category's permission overwrites. Per role/member the channel's explicit bits win and unset bits are inherited, so an empty row on a channel never cancels the category's rule. Applies to visibility, history, sending, live socket subscriptions (revalidated on change) and the per-channel permissions sent to the UI (files: `apps/api/src/services/access.ts` `mergeOverwrites`/`loadEffectiveOverwrites`, `servers.ts`).
+- [Medium] Added: `setup-server.sh`: one command for a fresh Ubuntu/Debian (or other Linux) server: preflight checks, Docker Engine + Compose from the official repository, Docker log rotation, ufw/firewalld rules (SSH port detected and kept open, Docker-network-only rule for LiveKit signaling), fail2ban, unattended security updates (Docker packages excluded), secrets/config via `install.sh`, build + start, health wait, HTTPS check, prints the one-time setup token. Options for domain/mode/unattended/dry-run/skips; idempotent (files: `setup-server.sh`).
+- [Medium] Added: `kenareham.sh`: status, logs, up/down/restart, update (with DB backup), token, doctor (secrets, config, health, exposed ports, disk, firewall), backup-db, ca (LAN root certificate) (files: `kenareham.sh`).
+- [Medium] Changed: `install.sh` is non-interactive capable (`KENAREHAM_MODE`, `KENAREHAM_DOMAIN`, `KENAREHAM_NODE_IP`, `--if-missing`), writes `node_ip` for LAN mode, and makes secret files readable by the non-root API container while the directory stays private (700). Previously the API container could not have read mode-600 secrets (files: `install.sh`).
+- [Light] Added: `docs/INSTALL.md` (guide, options, LAN mode, troubleshooting).
+- [Light] Changed: settings UI lists channels grouped by category; the permission editor is available for categories; explanatory notes (EN/FA) for inheritance (files: `apps/web/src/chat/ServerSettings.tsx`, `locales/*.json`).
+- [Light] Fixed: shell scripts are kept LF (`.gitattributes` already enforces it); scripts get the executable bit in git.
 
 ## [0.3.0] - 2026-10-11
 

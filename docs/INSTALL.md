@@ -1,0 +1,109 @@
+# Installing Kenareham on a server
+
+One command sets up a fresh Linux server: it installs Docker, secures the machine, creates all secrets and starts Kenareham.
+
+## Before you start
+
+| You need | Notes |
+|---|---|
+| A Linux server | Ubuntu 22.04/24.04 or Debian 12 recommended. 4 vCPU / 8 GB RAM / 80 GB disk is the target size (2 GB RAM is the hard minimum). Root or `sudo` access. |
+| A domain name (public mode) | Create an **A record** (for example `chat.example.com`) that points at the server's public IP address **before** running the script, so HTTPS certificates can be issued. |
+| Open ports | The script opens them on the host firewall. If your provider has its own firewall (cloud security group), allow the same ports there: `22` (SSH) `80/tcp` `443/tcp` `443/udp` `3478/udp` `7881/tcp` `50000-50100/udp`. |
+| No other web server | Ports 80 and 443 must be free (stop nginx/apache if they are installed). |
+
+No domain, or a home/office network? Use **LAN mode** (see below).
+
+## Install
+
+```bash
+git clone <your repository url> kenareham
+cd kenareham
+sudo ./setup-server.sh --domain chat.example.com
+```
+
+Unattended (no questions), for scripts and provisioning tools:
+
+```bash
+sudo ./setup-server.sh --domain chat.example.com --yes
+```
+
+Preview everything it would do without changing anything:
+
+```bash
+./setup-server.sh --dry-run --domain chat.example.com
+```
+
+When it finishes it prints the address to open and a **one-time owner setup token**. Open `https://<your domain>/setup`, paste the token and create the owner account. The first build takes a few minutes.
+
+## What the script does
+
+1. **Checks the machine:** RAM, disk space, ports 80/443 free, internet access.
+2. **Installs Docker Engine + Compose** from Docker's official repository (skipped if already installed; other Linux families use Docker's convenience installer).
+3. **Docker log rotation:** container logs are capped (5 files x 10 MB) so the disk cannot fill. Your own `/etc/docker/daemon.json` is never overwritten.
+4. **Firewall (ufw, or firewalld):** deny everything incoming except SSH (rate-limited; your current SSH port is detected and kept open so you are not locked out), 80, 443, and the voice/video ports. Docker publishes only 80 and 443; the database, Redis and the API are never reachable from outside.
+5. **fail2ban:** 5 failed SSH logins in 10 minutes bans the address for an hour.
+6. **Automatic security updates** (Debian/Ubuntu): installed automatically, never reboots by itself, and leaves Docker packages alone so a Docker upgrade never restarts your containers unexpectedly.
+7. **Configuration:** runs `./install.sh`, which creates `.env`, random passwords and the **master encryption key** in `deploy/secrets/`, and the LiveKit (video) config.
+8. **Builds and starts** the containers, waits until the API is healthy, checks the HTTPS entrance, and prints the setup token.
+
+It is safe to run again: finished steps are skipped and existing secrets are never replaced. A log is written to `/var/log/kenareham-setup.log`.
+
+### Options
+
+| Option | Meaning |
+|---|---|
+| `--domain NAME` | public domain, or the hostname/IP clients use in LAN mode |
+| `--mode public\|lan` | public = Let's Encrypt HTTPS (default for a real domain); lan = internal certificate |
+| `--node-ip IP` | address clients use for voice/video in LAN mode (detected if omitted) |
+| `--ssh-port PORT` | SSH port to keep open (detected if omitted) |
+| `-y`, `--yes` | no questions |
+| `--skip-docker`, `--skip-firewall`, `--skip-fail2ban`, `--skip-auto-updates`, `--skip-dns-check` | skip a step |
+| `--no-start` | configure only; start later with `./kenareham.sh up` |
+| `--dry-run` | print every command instead of running it |
+
+## LAN mode (no public domain)
+
+```bash
+sudo ./setup-server.sh --mode lan --domain 192.168.1.10 --yes
+./kenareham.sh ca        # writes kenareham-root-ca.crt
+```
+
+The server uses its own certificate authority, so every device must trust `kenareham-root-ca.crt` once (HTTPS is mandatory: browsers block camera and microphone without it). Install it as a trusted root certificate on Windows, macOS, Android, iOS or Linux.
+
+## Back up the master key
+
+```bash
+sudo cp deploy/secrets/master_key /somewhere/safe/offline
+```
+
+Everything stored in the database (messages) is encrypted with this key. **If it is lost, the data cannot be read, and it cannot be recovered.** Keep it separate from database dumps.
+
+## Day-to-day: `./kenareham.sh`
+
+| Command | What it does |
+|---|---|
+| `./kenareham.sh status` | containers and their health |
+| `./kenareham.sh logs [service]` | follow the logs (`api`, `caddy`, `postgres`, `redis`, `livekit`) |
+| `./kenareham.sh token` | show the owner setup token (only valid before the owner exists) |
+| `./kenareham.sh update` | back up the database, pull the latest code, rebuild, restart |
+| `./kenareham.sh doctor` | check secrets, config, container health, HTTPS answer, disk, firewall, exposed ports |
+| `./kenareham.sh backup-db` | write a compressed SQL dump to `./backups/` |
+| `./kenareham.sh up` / `down` / `restart` | start / stop / restart |
+| `./kenareham.sh ca` | export the LAN-mode root certificate |
+
+The script re-runs itself with `sudo` when it needs to read the secrets.
+
+## Troubleshooting
+
+| Symptom | Likely cause and fix |
+|---|---|
+| `Port 80/443 is already in use` | another web server is running: stop it (`sudo systemctl stop nginx apache2`) and run again |
+| Browser shows a certificate error on a real domain | DNS does not point at this server yet, or the provider firewall blocks 80/443; Caddy retries automatically. See `./kenareham.sh logs caddy` |
+| `The API is unhealthy` | `./kenareham.sh logs api`. A wrong or unreadable file in `deploy/secrets/` is the usual cause; `./kenareham.sh doctor` checks them |
+| Video calls fail (when voice/video ships) | `3478/udp`, `7881/tcp` and `50000-50100/udp` must be open in the provider firewall too |
+| Locked out of SSH | the script keeps your current SSH port open; if you use a different port later, `sudo ufw allow <port>/tcp` |
+| Forgot the setup token | `./kenareham.sh token` |
+
+## Status of this guide
+
+The scripts were checked with `bash -n`, `shellcheck`, `--dry-run` on simulated Ubuntu, Debian, Mint and Rocky systems, and a simulation with a fake `docker`. They have **not yet been run on a real server with real Docker**: expect to report small fixes from the first real install.

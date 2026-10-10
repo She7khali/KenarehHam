@@ -342,6 +342,81 @@ describe('channels and overwrites', () => {
   });
 });
 
+describe('category permission inheritance', () => {
+  const setup = async () => {
+    const w = await makeWorld(t);
+    const cat = (await detail(w.alice, w.serverId)).channels.find((c: any) => c.type === 'category').id as string;
+    const put = (channel: string, body: object) => w.alice.req('PUT', `/api/channels/${channel}/overwrites`, body);
+    const names = async (c: Client) => (await detail(c, w.serverId)).channels.map((x: any) => x.name);
+    return { w, cat, put, names };
+  };
+
+  it('a category overwrite applies to the channels inside it', async () => {
+    const { w, cat, put, names } = await setup();
+    expect(await names(w.bob)).toContain('general');
+    await put(cat, { targetType: 'role', targetId: w.everyoneId, allow: '0', deny: P(Permission.ViewChannel) });
+    expect(await names(w.bob)).not.toContain('general'); // hidden through the category
+    expect(await names(w.alice)).toContain('general'); // the owner is unaffected
+    expect((await w.bob.get(`/api/channels/${w.generalId}/messages`)).statusCode).toBe(404);
+    expect((await w.bob.post(`/api/channels/${w.generalId}/messages`, { content: 'hi' })).statusCode).toBe(404);
+  });
+
+  it('a more specific channel overwrite (member) can open it again', async () => {
+    const { w, cat, put } = await setup();
+    await put(cat, { targetType: 'role', targetId: w.everyoneId, allow: '0', deny: P(Permission.ViewChannel) });
+    await put(w.generalId, { targetType: 'member', targetId: w.ids.bob, allow: P(Permission.ViewChannel), deny: '0' });
+    expect((await w.bob.get(`/api/channels/${w.generalId}/messages`)).statusCode).toBe(200);
+    expect((await w.carol.get(`/api/channels/${w.generalId}/messages`)).statusCode).toBe(404);
+  });
+
+  it('on the same role the channel wins per bit and the rest is inherited', async () => {
+    const { w, cat, put } = await setup();
+    // category: everyone may not send and may not read history
+    await put(cat, { targetType: 'role', targetId: w.everyoneId, allow: '0', deny: P(Permission.SendMessages, Permission.ReadHistory) });
+    expect((await w.bob.post(`/api/channels/${w.generalId}/messages`, { content: 'x' })).statusCode).toBe(403);
+    // channel: allow sending again, say nothing about history
+    await put(w.generalId, { targetType: 'role', targetId: w.everyoneId, allow: P(Permission.SendMessages), deny: '0' });
+    expect((await w.bob.post(`/api/channels/${w.generalId}/messages`, { content: 'now allowed' })).statusCode).toBe(201);
+    expect((await w.bob.get(`/api/channels/${w.generalId}/messages`)).statusCode).toBe(403); // history still inherited deny
+    const ch = (await detail(w.bob, w.serverId)).channels.find((c: any) => c.name === 'general');
+    expect(BigInt(ch.permissions) & Permission.SendMessages).toBe(Permission.SendMessages);
+    expect(BigInt(ch.permissions) & Permission.ReadHistory).toBe(0n);
+  });
+
+  it('an empty channel row does not undo the category rule', async () => {
+    const { w, cat, put } = await setup();
+    await put(cat, { targetType: 'role', targetId: w.everyoneId, allow: '0', deny: P(Permission.SendMessages) });
+    await put(w.generalId, { targetType: 'role', targetId: w.everyoneId, allow: '0', deny: '0' });
+    expect((await w.bob.post(`/api/channels/${w.generalId}/messages`, { content: 'x' })).statusCode).toBe(403);
+  });
+
+  it('channels outside the category are not affected, and removing the category rule restores access', async () => {
+    const { w, cat, put, names } = await setup();
+    const loose = json(await w.alice.post(`/api/servers/${w.serverId}/channels`, { name: 'lobby', type: 'text' })).id;
+    await put(cat, { targetType: 'role', targetId: w.everyoneId, allow: '0', deny: P(Permission.ViewChannel) });
+    expect(await names(w.bob)).toContain('lobby');
+    expect((await w.bob.get(`/api/channels/${loose}/messages`)).statusCode).toBe(200);
+    await w.alice.del(`/api/channels/${cat}/overwrites/role/${w.everyoneId}`);
+    expect(await names(w.bob)).toContain('general');
+  });
+
+  it('deleting the category drops the inherited rules', async () => {
+    const { w, cat, put } = await setup();
+    await put(cat, { targetType: 'role', targetId: w.everyoneId, allow: '0', deny: P(Permission.ViewChannel) });
+    expect((await w.bob.get(`/api/channels/${w.generalId}/messages`)).statusCode).toBe(404);
+    await w.alice.del(`/api/channels/${cat}`);
+    expect((await w.bob.get(`/api/channels/${w.generalId}/messages`)).statusCode).toBe(200);
+  });
+
+  it('you cannot allow through a category what you do not hold', async () => {
+    const { w, cat } = await setup();
+    const mgr = await makeRole(w.alice, w, 'Builder', P(Permission.ManageChannels));
+    await give(w.alice, w, w.ids.bob, [mgr]);
+    const res = await w.bob.req('PUT', `/api/channels/${cat}/overwrites`, { targetType: 'role', targetId: w.everyoneId, allow: P(Permission.BanMembers), deny: '0' });
+    expect(res.statusCode).toBe(403);
+  });
+});
+
 describe('membership lifecycle', () => {
   it('leave, kick and server deletion', async () => {
     const w = await makeWorld(t);

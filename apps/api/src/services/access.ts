@@ -110,6 +110,42 @@ export async function loadOverwrites(ctx: AppContext, channelIds: string[]): Pro
   return map;
 }
 
+/**
+ * A channel inherits its category's overwrites. Per target (role or member) the channel's explicit
+ * bits win and bits it leaves unset are inherited, so an empty row on a channel never cancels
+ * the category's rules.
+ */
+export function mergeOverwrites(parent: OverwriteInput[], own: OverwriteInput[]): OverwriteInput[] {
+  const key = (o: OverwriteInput) => `${o.targetType}:${o.targetId}`;
+  const out = new Map<string, OverwriteInput>();
+  for (const p of parent) out.set(key(p), { ...p });
+  for (const o of own) {
+    const p = out.get(key(o));
+    out.set(
+      key(o),
+      p
+        ? { ...o, allow: o.allow | (p.allow & ~o.deny), deny: o.deny | (p.deny & ~o.allow) }
+        : { ...o },
+    );
+  }
+  return [...out.values()];
+}
+
+/** Overwrites that actually apply to each channel (its own merged over its category's). */
+export async function loadEffectiveOverwrites(
+  ctx: AppContext,
+  chans: Array<{ id: string; parentId: string | null }>,
+): Promise<Map<string, OverwriteInput[]>> {
+  const ids = [...new Set(chans.flatMap((c) => (c.parentId ? [c.id, c.parentId] : [c.id])))];
+  const raw = await loadOverwrites(ctx, ids);
+  const out = new Map<string, OverwriteInput[]>();
+  for (const c of chans) {
+    const own = raw.get(c.id) ?? [];
+    out.set(c.id, c.parentId ? mergeOverwrites(raw.get(c.parentId) ?? [], own) : own);
+  }
+  return out;
+}
+
 export interface ChannelAccess {
   channel: Channel;
   m: MemberCtx;
@@ -125,7 +161,7 @@ export async function channelAccess(ctx: AppContext, userId: string, channelId: 
     if (e?.status === 404) throw notFound('channel_not_found');
     throw e;
   });
-  const ow = (await loadOverwrites(ctx, [channelId])).get(channelId) ?? [];
+  const ow = (await loadEffectiveOverwrites(ctx, [channel])).get(channelId) ?? [];
   const perms = channelPermsFor(m, ow);
   if (!has(perms, Permission.ViewChannel)) throw notFound('channel_not_found');
   return { channel, m, perms };

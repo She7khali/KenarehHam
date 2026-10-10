@@ -1,0 +1,535 @@
+#!/usr/bin/env bash
+# =============================================================================
+# Kenareham server setup
+#
+# Run this once on a fresh Linux server (Ubuntu or Debian recommended). It:
+#   1. checks the machine (RAM, disk, free ports, internet)
+#   2. installs Docker Engine + the Compose plugin (official Docker repository)
+#   3. rotates Docker logs so the disk never fills up
+#   4. secures the host: firewall (ufw/firewalld), fail2ban for SSH, automatic security updates
+#   5. generates all secrets and the configuration (./install.sh)
+#   6. builds and starts Kenareham, waits until it is healthy, and prints your one-time setup token
+#
+# It is safe to run again: finished steps are skipped and existing secrets are never replaced.
+#
+# Usage:
+#   sudo ./setup-server.sh                                   # interactive
+#   sudo ./setup-server.sh --domain chat.example.com --yes   # unattended, public server
+#   sudo ./setup-server.sh --mode lan --domain 192.168.1.10 --yes
+#   ./setup-server.sh --dry-run --domain chat.example.com    # show what would happen, change nothing
+#
+# Options:
+#   --domain NAME        public domain (public mode) or hostname/IP clients use (lan mode)
+#   --mode public|lan    public = Let's Encrypt HTTPS (default when --domain is a name);
+#                        lan    = no public domain, internal certificate authority
+#   --node-ip IP         address clients use to reach voice/video (lan mode; detected if omitted)
+#   --ssh-port PORT      SSH port to keep open in the firewall (detected if omitted)
+#   -y, --yes            do not ask questions; accept the defaults
+#   --skip-docker        do not install Docker (it must already be installed)
+#   --skip-firewall      do not touch the firewall
+#   --skip-fail2ban      do not install fail2ban
+#   --skip-auto-updates  do not enable automatic security updates
+#   --skip-dns-check     do not compare the domain's DNS with this server's public IP
+#   --no-start           configure only; do not build or start the containers
+#   --dry-run            print every command instead of running it
+#   -h, --help           show this help
+# =============================================================================
+# shellcheck disable=SC2015  # "cmd && ok || bad": ok/bad only print, so they cannot fail
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+# ---------- options ----------------------------------------------------------
+ORIGINAL_ARGS=("$@")
+DOMAIN=""
+MODE=""
+NODE_IP=""
+SSH_PORT=""
+ASSUME_YES=0
+DRY_RUN=0
+DO_DOCKER=1
+DO_FIREWALL=1
+DO_FAIL2BAN=1
+DO_AUTO_UPDATES=1
+DO_DNS_CHECK=1
+DO_START=1
+
+usage() { sed -n '2,/^# ====.*$/p' "$0" | sed '1d;$d' | sed 's/^# \{0,1\}//'; }
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --domain) DOMAIN="${2:?--domain needs a value}"; shift 2 ;;
+    --mode) MODE="${2:?--mode needs a value}"; shift 2 ;;
+    --node-ip) NODE_IP="${2:?--node-ip needs a value}"; shift 2 ;;
+    --ssh-port) SSH_PORT="${2:?--ssh-port needs a value}"; shift 2 ;;
+    -y|--yes) ASSUME_YES=1; shift ;;
+    --skip-docker) DO_DOCKER=0; shift ;;
+    --skip-firewall) DO_FIREWALL=0; shift ;;
+    --skip-fail2ban) DO_FAIL2BAN=0; shift ;;
+    --skip-auto-updates) DO_AUTO_UPDATES=0; shift ;;
+    --skip-dns-check) DO_DNS_CHECK=0; shift ;;
+    --no-start) DO_START=0; shift ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
+  esac
+done
+
+# ---------- output helpers ---------------------------------------------------
+if [[ -t 1 ]]; then
+  BOLD=$'\033[1m'; DIM=$'\033[2m'; RED=$'\033[31m'; GREEN=$'\033[32m'; YELLOW=$'\033[33m'; GOLD=$'\033[38;5;178m'; RESET=$'\033[0m'
+else
+  BOLD=""; DIM=""; RED=""; GREEN=""; YELLOW=""; GOLD=""; RESET=""
+fi
+STEP=0
+step() { STEP=$((STEP + 1)); printf '\n%s== %s. %s ==%s\n' "$GOLD$BOLD" "$STEP" "$*" "$RESET"; }
+info() { printf '   %s\n' "$*"; }
+ok()   { printf '   %s✔%s %s\n' "$GREEN" "$RESET" "$*"; }
+warn() { printf '   %s! %s%s\n' "$YELLOW" "$*" "$RESET" >&2; }
+die()  { printf '\n%sERROR:%s %s\n' "$RED$BOLD" "$RESET" "$*" >&2; exit 1; }
+
+# Run a command, or only print it in --dry-run mode.
+run() {
+  if [[ "$DRY_RUN" == 1 ]]; then
+    printf '   %s[dry-run]%s' "$DIM" "$RESET"
+    printf ' %q' "$@"
+    printf '\n'
+  else
+    "$@"
+  fi
+}
+
+# Write stdin to a file (dry-run: show the path and content).
+write_file() {
+  local path="$1" mode="${2:-644}"
+  local content; content="$(cat)"
+  if [[ "$DRY_RUN" == 1 ]]; then
+    printf '   %s[dry-run]%s write %s (mode %s):\n' "$DIM" "$RESET" "$path" "$mode"
+    printf '%s\n' "$content" | sed 's/^/        | /'
+  else
+    mkdir -p "$(dirname "$path")"
+    printf '%s\n' "$content" > "$path"
+    chmod "$mode" "$path"
+  fi
+}
+
+confirm() { # confirm "question" [default y|n]
+  local q="$1" def="${2:-y}" ans
+  [[ "$ASSUME_YES" == 1 ]] && return 0
+  [[ -t 0 ]] || return 0
+  local hint="[Y/n]"; [[ "$def" == n ]] && hint="[y/N]"
+  read -rp "   $q $hint " ans
+  ans="${ans:-$def}"
+  [[ "$ans" =~ ^[Yy] ]]
+}
+
+# ---------- root ---------------------------------------------------------------
+require_root() {
+  if [[ "$DRY_RUN" == 1 || "${KN_SKIP_ROOT:-}" == 1 || "${EUID:-$(id -u)}" -eq 0 ]]; then return; fi
+  command -v sudo >/dev/null || die "Run this script as root (sudo is not installed)."
+  info "Root access is needed; re-running with sudo..."
+  exec sudo -E bash "$0" "${ORIGINAL_ARGS[@]}"
+}
+
+# ---------- environment detection ---------------------------------------------
+OS_ID=""; OS_LIKE=""; OS_CODENAME=""; OS_PRETTY=""; PKG=""; FAMILY=""
+
+detect_os() {
+  local f="${KN_OS_RELEASE:-/etc/os-release}"
+  [[ -r "$f" ]] || die "Cannot read $f: this does not look like a Linux server."
+  # shellcheck disable=SC1090
+  . "$f"
+  OS_ID="${ID:-unknown}"; OS_LIKE="${ID_LIKE:-}"; OS_PRETTY="${PRETTY_NAME:-$OS_ID}"
+  OS_CODENAME="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
+  case " $OS_ID $OS_LIKE " in
+    *" ubuntu "*) FAMILY=ubuntu ;;
+    *" debian "*) FAMILY=debian ;;
+    *" rhel "*|*" fedora "*|*" centos "*) FAMILY=rhel ;;
+    *) FAMILY=other ;;
+  esac
+  if command -v apt-get >/dev/null 2>&1; then PKG=apt
+  elif command -v dnf >/dev/null 2>&1; then PKG=dnf
+  elif command -v yum >/dev/null 2>&1; then PKG=yum
+  else PKG=none; fi
+  PKG="${KN_PKG:-$PKG}" # test hook
+}
+
+pkg_install() {
+  case "$PKG" in
+    apt) run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@" ;;
+    dnf) run dnf install -y "$@" ;;
+    yum) run yum install -y "$@" ;;
+    *) die "No supported package manager found; install these yourself: $*" ;;
+  esac
+}
+
+primary_ip() {
+  ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit }}' || true
+}
+
+public_ip() {
+  curl -fsS --max-time 6 https://api.ipify.org 2>/dev/null || curl -fsS --max-time 6 https://ifconfig.me 2>/dev/null || true
+}
+
+port_in_use() { # port_in_use 443
+  command -v ss >/dev/null 2>&1 || return 1
+  ss -ltnH 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$1$"
+}
+
+# ---------- 1. preflight -------------------------------------------------------
+preflight() {
+  step "Checking this machine"
+  detect_os
+  info "System: $OS_PRETTY ($FAMILY family, package manager: $PKG)"
+
+  case "$(uname -m)" in
+    x86_64|aarch64|arm64) ok "CPU architecture $(uname -m)" ;;
+    *) warn "Unusual CPU architecture $(uname -m): Docker images may not exist for it." ;;
+  esac
+
+  if [[ -r /proc/meminfo ]]; then
+    local mem_mb; mem_mb=$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)
+    if   (( mem_mb < 1500 )); then die "Only ${mem_mb} MB RAM. Kenareham needs at least 2 GB (8 GB recommended for 100-500 users)."
+    elif (( mem_mb < 3500 )); then warn "${mem_mb} MB RAM is enough to start, but video calls and many users want 8 GB."
+    else ok "${mem_mb} MB RAM"; fi
+  fi
+
+  local free_gb; free_gb=$(df -P / | awk 'NR==2 {printf "%d", $4/1024/1024}')
+  if   (( free_gb < 8 ));  then die "Only ${free_gb} GB free on /. At least 10 GB is needed (images, database, uploads)."
+  elif (( free_gb < 20 )); then warn "${free_gb} GB free on /: plan for growth (uploads, database, backups)."
+  else ok "${free_gb} GB free disk space"; fi
+
+  for p in 80 443; do
+    if port_in_use "$p"; then
+      local who; who=$(ss -ltnpH 2>/dev/null | awk -v p=":$p" '$4 ~ p"$" {print $6}' | head -1)
+      die "Port $p is already in use (${who:-unknown process}). Stop that service (for example nginx or apache) and run again."
+    fi
+  done
+  ok "Ports 80 and 443 are free"
+
+  if curl -fsS --max-time 8 -o /dev/null https://download.docker.com 2>/dev/null; then ok "Internet access"; else
+    warn "Cannot reach download.docker.com. If this server has no internet, install Docker by hand and use --skip-docker."
+  fi
+}
+
+# ---------- 2. docker ----------------------------------------------------------
+install_docker() {
+  step "Docker"
+  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+    ok "Docker and the Compose plugin are already installed ($(docker --version 2>/dev/null | head -1))"
+    return
+  fi
+  [[ "$DO_DOCKER" == 1 ]] || die "Docker (with the compose plugin) is not installed and --skip-docker was given."
+
+  info "Installing Docker Engine from Docker's official repository..."
+  pkg_install ca-certificates curl gnupg
+  if [[ "$PKG" == apt && ( "$FAMILY" == ubuntu || "$FAMILY" == debian ) ]]; then
+    local distro="$OS_ID"
+    [[ "$distro" == ubuntu || "$distro" == debian ]] || distro="$FAMILY" # derivatives (Mint, Pop!_OS, ...)
+    [[ -n "$OS_CODENAME" ]] || die "Cannot determine the release codename for $OS_PRETTY."
+    run install -m 0755 -d /etc/apt/keyrings
+    run curl -fsSL "https://download.docker.com/linux/$distro/gpg" -o /etc/apt/keyrings/docker.asc
+    run chmod a+r /etc/apt/keyrings/docker.asc
+    local arch; arch="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
+    write_file /etc/apt/sources.list.d/docker.list 644 <<EOF
+deb [arch=$arch signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$distro $OS_CODENAME stable
+EOF
+    run apt-get update
+    pkg_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  else
+    warn "$OS_PRETTY is not Debian/Ubuntu: using Docker's convenience installer (https://get.docker.com)."
+    confirm "Continue?" y || die "Cancelled."
+    if [[ "$DRY_RUN" == 1 ]]; then info "[dry-run] curl -fsSL https://get.docker.com | sh"; else curl -fsSL https://get.docker.com | sh; fi
+  fi
+
+  run systemctl enable --now docker
+  if [[ "$DRY_RUN" != 1 ]]; then
+    docker compose version >/dev/null 2>&1 || die "Docker was installed but the compose plugin is missing."
+    ok "Installed $(docker --version)"
+  fi
+}
+
+configure_docker_daemon() {
+  step "Docker log rotation"
+  local f="${KN_DAEMON_JSON:-/etc/docker/daemon.json}" # override is for tests
+  if [[ -s "$f" ]]; then
+    ok "$f already exists: leaving your Docker settings alone"
+    return
+  fi
+  write_file "$f" 644 <<'EOF'
+{
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "5" }
+}
+EOF
+  run systemctl restart docker
+  ok "Container logs are capped at 5 x 10 MB each"
+}
+
+# ---------- 3. host security ---------------------------------------------------
+detect_ssh_port() {
+  if [[ -n "$SSH_PORT" ]]; then return; fi
+  # the port this very session is using is the safest to keep open
+  if [[ -n "${SSH_CONNECTION:-}" ]]; then SSH_PORT="$(awk '{print $4}' <<<"$SSH_CONNECTION")"; fi
+  if [[ -z "$SSH_PORT" ]] && command -v ss >/dev/null 2>&1; then
+    SSH_PORT="$(ss -ltnpH 2>/dev/null | awk '/sshd/ {n = split($4, a, ":"); print a[n]; exit}')"
+  fi
+  if [[ -z "$SSH_PORT" && -r /etc/ssh/sshd_config ]]; then
+    SSH_PORT="$(awk 'tolower($1) == "port" {print $2; exit}' /etc/ssh/sshd_config)"
+  fi
+  SSH_PORT="${SSH_PORT:-22}"
+}
+
+setup_firewall() {
+  step "Firewall"
+  [[ "$DO_FIREWALL" == 1 ]] || { info "Skipped (--skip-firewall)"; return; }
+  detect_ssh_port
+  info "SSH port to keep open: $SSH_PORT"
+
+  # Ports: web (80/443, 443/udp = HTTP/3), voice/video (TURN 3478/udp, TCP fallback 7881, media 50000-50100/udp)
+  if [[ "$PKG" == apt ]]; then
+    command -v ufw >/dev/null 2>&1 || pkg_install ufw
+    if [[ "$DRY_RUN" != 1 ]] && ufw status 2>/dev/null | grep -q "Status: active"; then
+      info "ufw is already active: adding the Kenareham rules to it"
+    elif ! confirm "Enable the ufw firewall (SSH on port $SSH_PORT stays open)?" y; then
+      warn "Firewall left unchanged. Open these ports yourself: $SSH_PORT/tcp 80/tcp 443/tcp 443/udp 3478/udp 7881/tcp 50000:50100/udp"
+      return
+    fi
+    run ufw default deny incoming
+    run ufw default allow outgoing
+    run ufw limit "$SSH_PORT/tcp" comment 'SSH (rate limited)'
+    run ufw allow 80/tcp comment 'Kenareham HTTP (certificates)'
+    run ufw allow 443/tcp comment 'Kenareham HTTPS'
+    run ufw allow 443/udp comment 'Kenareham HTTP/3'
+    run ufw allow 3478/udp comment 'Kenareham TURN'
+    run ufw allow 7881/tcp comment 'Kenareham media TCP fallback'
+    run ufw allow 50000:50100/udp comment 'Kenareham media'
+    # Caddy (in a container) talks to LiveKit on the host through Docker's private networks only.
+    run ufw allow from 172.16.0.0/12 to any port 7880 proto tcp comment 'LiveKit signaling (Docker networks only)'
+    run ufw --force enable
+    ok "ufw is active"
+  elif command -v firewall-cmd >/dev/null 2>&1; then
+    run firewall-cmd --permanent --add-port="$SSH_PORT/tcp"
+    for p in 80/tcp 443/tcp 443/udp 3478/udp 7881/tcp 50000-50100/udp; do run firewall-cmd --permanent --add-port="$p"; done
+    run firewall-cmd --reload
+    ok "firewalld rules added"
+  else
+    warn "No supported firewall tool found. Open these ports yourself: $SSH_PORT/tcp 80/tcp 443/tcp 443/udp 3478/udp 7881/tcp 50000-50100/udp"
+  fi
+  info "Note: only ports 80 and 443 are published by Docker; the database, Redis and the API are never reachable from outside."
+}
+
+setup_fail2ban() {
+  step "Brute-force protection (fail2ban)"
+  [[ "$DO_FAIL2BAN" == 1 ]] || { info "Skipped (--skip-fail2ban)"; return; }
+  [[ "$PKG" == apt || "$PKG" == dnf || "$PKG" == yum ]] || { warn "Skipped: unsupported package manager"; return; }
+  detect_ssh_port
+  command -v fail2ban-client >/dev/null 2>&1 || pkg_install fail2ban
+  write_file /etc/fail2ban/jail.d/kenareham.local 644 <<EOF
+# Managed by Kenareham setup-server.sh
+[DEFAULT]
+bantime  = 1h
+findtime = 10m
+maxretry = 5
+
+[sshd]
+enabled = true
+port    = $SSH_PORT
+backend = systemd
+EOF
+  run systemctl enable --now fail2ban
+  run systemctl restart fail2ban
+  ok "SSH: 5 failed logins in 10 minutes bans the address for 1 hour"
+}
+
+setup_auto_updates() {
+  step "Automatic security updates"
+  [[ "$DO_AUTO_UPDATES" == 1 ]] || { info "Skipped (--skip-auto-updates)"; return; }
+  if [[ "$PKG" != apt ]]; then warn "Skipped: automatic updates are only configured on Debian/Ubuntu."; return; fi
+  command -v unattended-upgrade >/dev/null 2>&1 || pkg_install unattended-upgrades
+  write_file /etc/apt/apt.conf.d/20auto-upgrades 644 <<'EOF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+EOF
+  # Docker upgrades restart every container: leave those to you (see ./kenareham.sh update).
+  write_file /etc/apt/apt.conf.d/51kenareham-unattended 644 <<'EOF'
+// Managed by Kenareham setup-server.sh
+Unattended-Upgrade::Package-Blacklist { "docker-ce"; "docker-ce-cli"; "containerd.io"; "docker-compose-plugin"; "docker-buildx-plugin"; };
+Unattended-Upgrade::Automatic-Reboot "false";
+EOF
+  ok "Security updates install automatically; the server is never rebooted on its own"
+}
+
+# ---------- 4. kenareham configuration ------------------------------------------
+valid_ipv4() { [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; }
+
+choose_mode_and_domain() {
+  step "Kenareham configuration"
+  if [[ -f .env ]]; then
+    local cur_mode cur_domain
+    cur_mode="$(grep -E '^KENAREHAM_MODE=' .env | cut -d= -f2-)"
+    cur_domain="$(grep -E '^KENAREHAM_DOMAIN=' .env | cut -d= -f2-)"
+    ok "Already configured (.env): mode=$cur_mode domain=$cur_domain. Keeping your secrets and settings."
+    MODE="$cur_mode"; DOMAIN="$cur_domain"
+    return
+  fi
+
+  if [[ -z "$MODE" ]]; then
+    if [[ -n "$DOMAIN" ]] && ! valid_ipv4 "$DOMAIN" && [[ "$DOMAIN" == *.* && "$DOMAIN" != *.local && "$DOMAIN" != *.lan ]]; then
+      MODE=public
+    elif [[ "$ASSUME_YES" == 1 || ! -t 0 ]]; then
+      die "Cannot decide public or lan mode: pass --mode public|lan (and --domain)."
+    else
+      echo "   1) public: this server has a domain name and is reachable from the internet (automatic HTTPS)"
+      echo "   2) lan   : no public domain (home/office network or VPN); uses an internal certificate"
+      local c; read -rp "   Choose [1/2]: " c
+      case "$c" in 1) MODE=public ;; 2) MODE=lan ;; *) die "Invalid choice." ;; esac
+    fi
+  fi
+  [[ "$MODE" == public || "$MODE" == lan ]] || die "--mode must be 'public' or 'lan'."
+
+  if [[ -z "$DOMAIN" ]]; then
+    [[ "$ASSUME_YES" == 1 || ! -t 0 ]] && die "--domain is required when running unattended."
+    if [[ "$MODE" == public ]]; then read -rp "   Domain name (e.g. chat.example.com): " DOMAIN
+    else read -rp "   Hostname or IP clients will use (e.g. 192.168.1.10): " DOMAIN; fi
+  fi
+  [[ -n "$DOMAIN" ]] || die "A domain/hostname is required."
+
+  if [[ "$MODE" == public ]]; then
+    valid_ipv4 "$DOMAIN" && die "Public mode needs a domain name, not an IP address (use --mode lan for a bare IP)."
+    check_dns
+  else
+    [[ -n "$NODE_IP" ]] || NODE_IP="$(primary_ip)"
+    [[ -n "$NODE_IP" ]] && info "Voice/video address: $NODE_IP" || warn "Could not detect this server's LAN address: pass --node-ip."
+  fi
+}
+
+check_dns() {
+  [[ "$DO_DNS_CHECK" == 1 ]] || return 0
+  local want have
+  want="$(public_ip)"
+  have="$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{print $1; exit}')"
+  if [[ -z "$have" ]]; then
+    warn "$DOMAIN does not resolve yet. Point its A record at ${want:-the public IP of this server}; HTTPS certificates are issued once it does."
+  elif [[ -n "$want" && "$have" != "$want" ]]; then
+    warn "$DOMAIN points to $have but the public address of this server looks like $want."
+    warn "Let's Encrypt will fail until the A record matches. (Behind NAT or a proxy? Use --skip-dns-check.)"
+    confirm "Continue anyway?" y || die "Cancelled: fix the DNS record and run again."
+  else
+    ok "$DOMAIN resolves to this server (${have})"
+  fi
+}
+
+run_installer() {
+  if [[ -f .env ]]; then return; fi
+  if [[ "$DRY_RUN" == 1 ]]; then
+    info "[dry-run] KENAREHAM_MODE=$MODE KENAREHAM_DOMAIN=$DOMAIN KENAREHAM_NODE_IP=${NODE_IP:-} ./install.sh --if-missing"
+    info "          would create .env, deploy/secrets/* (random passwords + master key) and deploy/livekit/livekit.yaml"
+    return
+  fi
+  KN_FROM_SETUP=1 KENAREHAM_MODE="$MODE" KENAREHAM_DOMAIN="$DOMAIN" KENAREHAM_NODE_IP="${NODE_IP:-}" bash ./install.sh --if-missing
+}
+
+# ---------- 5. start ------------------------------------------------------------
+dc() { run docker compose "$@"; }
+
+start_stack() {
+  step "Building and starting Kenareham"
+  [[ "$DO_START" == 1 ]] || { info "Skipped (--no-start). Start later with: docker compose up -d --build"; return; }
+  info "First build downloads and compiles everything: this takes a few minutes."
+  if ! dc up -d --build; then
+    if [[ "$DRY_RUN" != 1 ]]; then
+      docker compose ps || true
+      docker compose logs --tail 40 || true
+    fi
+    die "Starting the containers failed. The log above shows why; fix it and run this script again."
+  fi
+}
+
+service_health() { # echoes healthy|starting|unhealthy|none|missing
+  local id; id="$(docker compose ps -q "$1" 2>/dev/null | head -1)"
+  [[ -n "$id" ]] || { echo missing; return; }
+  docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null || echo missing
+}
+
+wait_until_ready() {
+  step "Waiting for Kenareham to become healthy"
+  [[ "$DO_START" == 1 ]] || { info "Skipped"; return; }
+  if [[ "$DRY_RUN" == 1 ]]; then info "[dry-run] wait up to 3 minutes for postgres, redis and api to report healthy, then GET https://$DOMAIN/api/health"; return; fi
+
+  local deadline=$((SECONDS + 180)) st
+  while (( SECONDS < deadline )); do
+    st="$(service_health api)"
+    [[ "$st" == healthy ]] && break
+    if [[ "$st" == exited || "$st" == dead || "$st" == unhealthy ]]; then
+      docker compose logs --tail 40 api || true
+      die "The API is $st. See the log above (a common cause: a wrong or unreadable secret file)."
+    fi
+    printf '   waiting for the API (%s)...\r' "$st"
+    sleep 3
+  done
+  [[ "$(service_health api)" == healthy ]] || { docker compose logs --tail 40 api || true; die "The API did not become healthy within 3 minutes."; }
+  ok "API is healthy                       "
+
+  # Through the reverse proxy, as a browser would reach it (certificate checks skipped: it may still be being issued).
+  local body
+  body="$(curl -ksS --max-time 15 --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/api/health" 2>/dev/null || true)"
+  if [[ "$body" == *'"status":"ok"'* ]]; then ok "HTTPS entrance answers at https://$DOMAIN"; else
+    warn "The API is up but https://$DOMAIN did not answer yet. Caddy may still be getting the certificate."
+    warn "Check:  docker compose logs caddy"
+  fi
+}
+
+# ---------- 6. summary ------------------------------------------------------------
+print_summary() {
+  step "All done"
+  local token=""
+  if [[ "$DRY_RUN" != 1 && "$DO_START" == 1 ]]; then
+    token="$(docker compose logs --no-log-prefix api 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '/one-time token/ {found=1; next} found && NF {print $1; exit}' || true)"
+  fi
+  echo
+  echo "   ${BOLD}Open:${RESET}  https://${DOMAIN}/setup"
+  if [[ -n "$token" ]]; then
+    echo "   ${BOLD}One-time owner setup token:${RESET}  ${GOLD}${token}${RESET}"
+    echo "   (create the owner account with it; it stops working once an owner exists)"
+  else
+    echo "   If the owner account is not created yet, the token is in:  docker compose logs api | grep -A4 'first-time setup'"
+  fi
+  echo
+  echo "   ${BOLD}Back this up now, somewhere safe and offline:${RESET}  $SCRIPT_DIR/deploy/secrets/master_key"
+  echo "   Without it the stored messages cannot be decrypted, and it cannot be recovered."
+  echo
+  echo "   Manage the server:  ./kenareham.sh status | logs | update | doctor"
+  if [[ "$MODE" == lan ]]; then
+    echo
+    echo "   LAN mode: every device must trust the internal certificate once."
+    echo "   Export it with  ./kenareham.sh ca  and install kenareham-root-ca.crt on the devices."
+  fi
+  [[ "$DRY_RUN" == 1 ]] && echo && echo "   ${YELLOW}This was a dry run: nothing was changed.${RESET}"
+  true
+}
+
+# ---------- main ------------------------------------------------------------------
+main() {
+  require_root
+  if [[ "$DRY_RUN" != 1 && "${KN_SKIP_ROOT:-}" != 1 && -w /var/log ]]; then
+    exec > >(tee -a /var/log/kenareham-setup.log) 2>&1
+    echo "(log: /var/log/kenareham-setup.log)"
+  fi
+  printf '%sKenareham server setup%s%s\n' "$GOLD$BOLD" "$RESET" "$([[ "$DRY_RUN" == 1 ]] && echo '  (dry run)')"
+
+  preflight
+  install_docker
+  configure_docker_daemon
+  setup_firewall
+  setup_fail2ban
+  setup_auto_updates
+  choose_mode_and_domain
+  run_installer
+  start_stack
+  wait_until_ready
+  print_summary
+}
+
+main "$@"

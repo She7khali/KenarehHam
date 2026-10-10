@@ -290,6 +290,15 @@ function ChannelsTab({ serverId, detail, members }: { serverId: string; detail: 
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const chans = detail.channels;
+  // same grouping as the sidebar: loose channels first, then each category followed by its children
+  const byPosition = (a: Channel, b: Channel) => a.position - b.position;
+  const ordered = [
+    ...chans.filter((c) => c.type !== 'category' && !c.parentId).sort(byPosition).map((c) => ({ c, depth: 0 })),
+    ...chans
+      .filter((c) => c.type === 'category')
+      .sort(byPosition)
+      .flatMap((cat) => [{ c: cat, depth: 0 }, ...chans.filter((x) => x.parentId === cat.id).sort(byPosition).map((c) => ({ c, depth: 1 }))]),
+  ];
   const refresh = () => qc.invalidateQueries({ queryKey: ['server', serverId] });
   const current = chans.find((c) => c.id === selected);
 
@@ -297,8 +306,13 @@ function ChannelsTab({ serverId, detail, members }: { serverId: string; detail: 
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 240px) 1fr', gap: '1rem' }}>
       <div className="stack">
         {error && <Alert>{error}</Alert>}
-        {chans.map((c) => (
-          <button key={c.id} className={`channel${c.id === selected ? ' active' : ''}`} onClick={() => setSelected(c.id)}>
+        {ordered.map(({ c, depth }) => (
+          <button
+            key={c.id}
+            className={`channel${c.id === selected ? ' active' : ''}`}
+            style={depth ? { paddingInlineStart: '1.6rem' } : undefined}
+            onClick={() => setSelected(c.id)}
+          >
             <span className="hash">{c.type === 'category' ? '▾' : c.type === 'voice' ? '🔊' : '#'}</span>
             <span className="name">{c.name}</span>
           </button>
@@ -331,6 +345,7 @@ function ChannelEditor({ channel, detail, members, onChanged, onDeleted, setErro
     }
   };
 
+  const parent = channel.parentId ? detail.channels.find((c) => c.id === channel.parentId) : undefined;
   const rows = ow.data?.overwrites ?? [];
   const nameOf = (o: Overwrite) =>
     o.targetType === 'role' ? (detail.roles.find((r) => r.id === o.targetId)?.name ?? o.targetId) : (members.find((m) => m.userId === o.targetId)?.displayName ?? o.targetId);
@@ -357,31 +372,31 @@ function ChannelEditor({ channel, detail, members, onChanged, onDeleted, setErro
         </button>
       </div>
 
-      {channel.type !== 'category' && (
-        <>
-          <h3>{t('settings.overwrites')}</h3>
-          <p className="muted small">{t('settings.overwritesHelp')}</p>
-          {rows.map((o) => (
-            <OverwriteRow key={`${o.targetType}:${o.targetId}`} o={o} title={nameOf(o)} channelId={channel.id} perms={channel.type === 'voice' ? CHANNEL_PERMS : CHANNEL_PERMS.filter((p) => !['Connect', 'Speak', 'Video', 'MuteMembers'].includes(p))} guard={guard} />
-          ))}
-          <div className="row">
-            <select value={adding} onChange={(e) => setAdding(e.target.value)} aria-label={t('settings.addOverwrite')} style={{ maxWidth: 260 }}>
-              <option value="">{t('settings.addOverwrite')}</option>
-              {freeRoles.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-            <button
-              disabled={!adding}
-              onClick={() => void guard(async () => { await api.put(`/api/channels/${channel.id}/overwrites`, { targetType: 'role', targetId: adding, allow: '0', deny: '0' }); setAdding(''); })}
-            >
-              {t('settings.add')}
-            </button>
-          </div>
-        </>
-      )}
+      <>
+        <h3>{t('settings.overwrites')}</h3>
+        <p className="muted small">{t('settings.overwritesHelp')}</p>
+        {channel.type === 'category' && <p className="muted small">{t('settings.categoryHelp')}</p>}
+        {parent && <p className="muted small">{t('settings.inheritsFrom', { name: parent.name })}</p>}
+        {rows.map((o) => (
+          <OverwriteRow key={`${o.targetType}:${o.targetId}`} o={o} title={nameOf(o)} channelId={channel.id} perms={channel.type === 'text' ? CHANNEL_PERMS.filter((p) => !['Connect', 'Speak', 'Video', 'MuteMembers'].includes(p)) : CHANNEL_PERMS} guard={guard} />
+        ))}
+        <div className="row">
+          <select value={adding} onChange={(e) => setAdding(e.target.value)} aria-label={t('settings.addOverwrite')} style={{ maxWidth: 260 }}>
+            <option value="">{t('settings.addOverwrite')}</option>
+            {freeRoles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+          <button
+            disabled={!adding}
+            onClick={() => void guard(async () => { await api.put(`/api/channels/${channel.id}/overwrites`, { targetType: 'role', targetId: adding, allow: '0', deny: '0' }); setAdding(''); })}
+          >
+            {t('settings.add')}
+          </button>
+        </div>
+      </>
     </div>
   );
 }

@@ -89,10 +89,14 @@ Referral codes (join the platform, admin-made) are separate from server invites 
 
 - **Access model:** `loadMember` -> `MemberCtx` (server, my roles, @everyone, all roles) -> `serverPerms` / `channelPermsFor` (shared `computePermissions` with the channel's overwrites; no ViewChannel = 0 = invisible). Used by REST handlers (`requireMember`, `channelAccess`) and by socket subscriptions.
 - **Ownership and roles:** each server has exactly one owner (full rights), an implicit @everyone role (position 0, default `DEFAULT_EVERYONE` permissions) and user roles ordered by `position`. Permissions are decimal strings of a bigint bitfield (19 flags). Rules in DECISIONS ADR-034.
-- **Channels:** `category | text | voice`; a text channel may sit under a category; per-channel overwrites for roles or members; voice channels exist as data but cannot be joined until M5 (the UI shows them greyed).
+- **Channels:** `category | text | voice`; a text channel may sit under a category and inherits the category's overwrites (merged per bit, ADR-039); per-channel overwrites for roles or members; voice channels exist as data but cannot be joined until M5 (the UI shows them greyed).
 - **Messages:** sealed body (`content_enc`), author, timestamps; list is keyset-paginated on the ULID id; unread via `read_states`.
 - **Realtime flow:** browser opens one WebSocket (session cookie) -> joins `user:<id>` and `srv:<id>` rooms -> the open server view subscribes every readable text channel (`ch:<id>`) -> `POST /channels/:id/messages` stores the sealed message then emits `message.new` to `ch:<id>`. Any change to roles/overwrites/membership calls `revalidateServer` / `removeUserFromServer` / `dropServer`, which drop sockets from rooms they may no longer read. A revoked session disconnects its sockets (`SessionService.onRevoke`).
 - **Platform vs server admin:** platform admins manage accounts and can suspend servers, but are not members and see no message content (reported-message review arrives in M3, ADR-028).
 - **Client state:** react-query for server detail/members/lists, a reducer per open channel for messages, one `SocketProvider` for presence and invalidations.
 
 - **Web:** SPA with react-router; `AuthProvider` holds `me` and `public-config` queries; fresh installs (`needsSetup`) redirect everything to `/setup`; admin routes gated by role in UI and API.
+
+## Server setup and operations (scripts)
+
+`setup-server.sh` (host preparation + start) -> `install.sh` (secrets, `.env`, `deploy/livekit/livekit.yaml`) -> `docker compose up -d --build`. Secrets live in `deploy/secrets/` (directory 700, files 644 so the non-root API container can read the bind-mounted files). `kenareham.sh` is the operator tool; `doctor` verifies secrets, compose validity, container health, the HTTPS health answer, disk, firewall, and that ports 5432/6379/3000 are not exposed. Details and options: `docs/INSTALL.md`, decisions ADR-040.

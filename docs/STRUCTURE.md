@@ -6,7 +6,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 .
 ├── CLAUDE.md                  Rules + maintenance protocol for Claude (auto-read)
 ├── CHANGELOG.md               Per-version change log with weight tags
-├── package.json               Root: workspace scripts, version source of truth (0.3.0)
+├── package.json               Root: workspace scripts, version source of truth (0.3.1)
 ├── pnpm-workspace.yaml        Workspaces: apps/*, packages/*
 ├── pnpm-lock.yaml             Lockfile
 ├── tsconfig.base.json         Shared strict TS config
@@ -14,7 +14,9 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 ├── .env.example               Template for .env (mode, domain, TLS)
 ├── .claude/launch.json        Dev servers for the in-app browser: kenareham-api (:3000), kenareham-web (:5173)
 ├── docker-compose.yml         Prod stack: caddy(+web), api, postgres, redis, livekit (UNVERIFIED, no Docker on dev PC)
-├── install.sh                 Installer: picks public/lan mode, generates secrets/.env/livekit.yaml (UNVERIFIED)
+├── setup-server.sh            ONE-COMMAND server setup: Docker, firewall, fail2ban, auto-updates, config, build, start, health wait, token (dry-run + simulation tested; not yet run on real Docker)
+├── install.sh                 Configuration only: mode/domain, secrets (dir 700, files 644), .env, livekit.yaml; non-interactive via env (tested for real)
+├── kenareham.sh               Day-to-day tool: status, logs, update, token, doctor, backup-db, ca, up/down/restart
 ├── scripts/
 │   └── bump-version.mjs       Syncs the version across all package.json files (--dry to preview)
 ├── deploy/
@@ -60,7 +62,8 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── services/auth.ts     register, login, login 2FA, change/reset password, 2FA setup/enable/disable
 │   │       ├── services/setup.ts    first-owner bootstrap token + completeSetup
 │   │       ├── services/admin.ts    overview, referral codes, users, audit, settings, role rules, can-create-servers
-│   │       ├── services/access.ts   MemberCtx loading, server/channel permission evaluation, hierarchy helpers
+│   │       ├── services/access.ts   MemberCtx loading, server/channel permission evaluation (with category inheritance), hierarchy helpers
+│   │       ├── services/access.test.ts mergeOverwrites unit tests
 │   │       ├── services/servers.ts  servers, members, kick/ban, roles (+order), channels, overwrites, invites, admin server list
 │   │       ├── services/messages.ts send/list/edit/delete/mark-read (encrypted bodies)
 │   │       ├── http/guards.ts       cookie helpers, requireAuth / requireAdmin
@@ -92,6 +95,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   └── worker/                (planned) BullMQ jobs: push, thumbnails, cleanup, backups
 └── docs/
     ├── README.md              Index of memory docs
+    ├── INSTALL.md             Server installation guide (setup-server.sh, LAN mode, troubleshooting)
     ├── STATUS.md              Current state and next steps
     ├── STRUCTURE.md           This file
     ├── ARCHITECTURE.md        Services, flows, security design, data model
@@ -122,6 +126,9 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 | UI strings (add both languages!) | `apps/web/src/locales/en.json`, `fa.json` |
 | TLS modes / security headers | `deploy/caddy/Caddyfile` |
 | Secret generation | `install.sh` |
+| Whole-server setup / firewall / Docker install | `setup-server.sh` (guide: `docs/INSTALL.md`) |
+| Managing a running server | `kenareham.sh` |
+| Category -> channel permission inheritance | `apps/api/src/services/access.ts` (`mergeOverwrites`) |
 | Container hardening | `docker-compose.yml` (`x-hardened` anchor) |
 | Version bump | `scripts/bump-version.mjs` |
 
