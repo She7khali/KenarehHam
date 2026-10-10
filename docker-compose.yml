@@ -11,7 +11,11 @@ x-hardened: &hardened
 services:
   caddy:
     <<: *hardened
-    image: caddy:2.8-alpine
+    # Caddy + the built web app (static files in /srv)
+    build:
+      context: .
+      dockerfile: deploy/caddy/Dockerfile
+    image: kenareham/caddy:local
     cap_add: ["NET_BIND_SERVICE"]
     # LiveKit runs on the host network; this lets Caddy reach it on Linux.
     extra_hosts: ["host.docker.internal:host-gateway"]
@@ -26,6 +30,29 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     networks: [edge, internal]
+
+  api:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: kenareham/api:local
+    environment:
+      NODE_ENV: production
+      PUBLIC_ORIGIN: https://${KENAREHAM_DOMAIN}
+      DATABASE_URL: postgres://kenareham@postgres:5432/kenareham
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      REDIS_URL: redis://redis:6379
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
+      MASTER_KEY_FILE: /run/secrets/master_key
+    secrets: [db_password, redis_password, master_key]
+    read_only: true
+    tmpfs: ["/tmp"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    mem_limit: 512m
+    networks: [internal]
 
   postgres:
     <<: *hardened

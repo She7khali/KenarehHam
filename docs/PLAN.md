@@ -1,3 +1,5 @@
+> **Note (2026-10-11):** implementation deviates from this plan in three places: Drizzle instead of Prisma, plain Fastify + zod instead of NestJS, hand-written CSS instead of Tailwind. See DECISIONS ADR-014 to ADR-016. The rest is unchanged.
+
 # Kenareham: Master Plan
 
 ## 1. Context

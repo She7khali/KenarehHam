@@ -1,12 +1,34 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **0.1.0**.
+Newest first. Current version: **0.2.0**.
 
 ## [Unreleased]
 
-- [Light] Docs: add the project memory system: `CLAUDE.md`, `docs/{README,STATUS,STRUCTURE,ARCHITECTURE,DECISIONS,VERSIONING,PLAN}.md`, this changelog.
-- [Light] Added: `scripts/bump-version.mjs` keeps all package versions in sync (`pnpm version:bump` script in root `package.json`).
+(nothing yet)
+
+## [0.2.0] - 2026-10-11
+
+Milestone 1: authentication, referral-code registration, first-admin setup, admin dashboard, web app shell. Summary weight: Medium. API: 64 tests, web: 3 tests, shared: 10 tests, all passing; the app was also driven end to end in a browser (setup, referral code, register, 2FA, recovery code, sign-out, admin pages, Persian RTL).
+
+- [Medium] Added: API server on Fastify 5 + zod: app factory, security hooks (global per-IP flood limit, Origin/Sec-Fetch-Site CSRF check, helmet, `Cache-Control: no-store`, redacted logs), central error handler (files: `apps/api/src/app.ts`, `main.ts`, `bootstrap.ts`, `config.ts`, `context.ts`, `http/*`).
+- [Medium] Added: Drizzle ORM schema + generated migration for users, referral_codes, referral_uses, password_resets, settings, audit_log; PGlite (embedded Postgres) for dev/tests, node-postgres in production (files: `apps/api/src/db/*`, `apps/api/drizzle/`).
+- [Medium] Security: Argon2id password hashing (OWASP parameters), opaque Redis/memory sessions with hashed secrets, sliding idle + absolute timeouts, device list and revocation, `__Host-` `HttpOnly` `SameSite=Strict` cookie (files: `security/password.ts`, `security/sessions.ts`, `http/guards.ts`).
+- [Medium] Security: login brute-force limits with three independent counters (user+IP, user, IP), referral-code-guess and setup-token limits, dummy hash for unknown users to equalize timing (files: `security/rate-limit.ts`, `services/auth.ts`).
+- [Medium] Security: TOTP two-step verification (RFC 6238, own implementation tested against RFC vectors), replay protection, secret sealed with `Keyring`, 8 hashed single-use recovery codes (files: `security/totp.ts`, `services/auth.ts`).
+- [Medium] Added: referral-code registration with an atomic single-statement claim (race-safe), expiry, revoke, max uses, usage history, bulk create up to 50; registration on/off switch (files: `services/auth.ts`, `services/admin.ts`).
+- [Medium] Added: first-admin bootstrap through a one-time token printed in the server log; creates the `owner` account once (files: `services/setup.ts`).
+- [Medium] Added: admin-issued single-use password-reset codes (24 h) so no email is needed; change-password revokes other sessions (files: `services/admin.ts`, `services/auth.ts`).
+- [Medium] Security: tamper-evident hash-chained audit log with advisory-lock serialized writes and a verify endpoint; role hierarchy owner > admin > user enforced server-side (files: `audit.ts`, `services/admin.ts`).
+- [Medium] Added: admin API (overview, referrals, users list/search/pagination, user detail, disable/enable, force logout, reset password/2FA, role change, audit, settings) (files: `http/routes-admin.ts`).
+- [Medium] Added: web app (React 19 + Vite + TanStack Query + react-router): setup, login (with 2FA/recovery), register (invite links prefill the code), reset password, home, account (profile, password, 2FA with QR, sessions, theme), admin dashboard (overview, referrals, users, audit with integrity check, settings) (files: `apps/web/src/**`).
+- [Medium] Added: English and Persian UI with RTL, dark/light themes, locale-key parity tests (files: `apps/web/src/i18n.ts`, `locales/*.json`, `i18n.test.ts`).
+- [Medium] Added: production Dockerfiles (API; Caddy image carrying the built web app), `api` service in compose, Caddy routes `/api/*` and SPA fallback (files: `apps/api/Dockerfile`, `deploy/caddy/Dockerfile`, `docker-compose.yml`, `deploy/caddy/Caddyfile`, `.dockerignore`). **Unverified: Docker not installed on dev PC.**
+- [Light] Changed: `install.sh` no longer generates an unused `session_secret` and prints how to read the setup token (files: `install.sh`).
+- [Light] Added: `.claude/launch.json` dev-server configs; `scripts/bump-version.mjs` + `version:bump` script; project memory system `CLAUDE.md`, `docs/*`, this changelog (docs-only, shipped earlier in `4e3f3dc`).
+- [Light] Fixed: sign-out left a stale user in the query cache and bounced `/login` back to `/` (found during browser testing) (files: `apps/web/src/auth.tsx`).
+
+Plan deviations (see DECISIONS ADR-014 to ADR-016): Drizzle instead of Prisma, plain Fastify + zod instead of NestJS, hand-written CSS instead of Tailwind.
 
 ## [0.1.0] - 2026-10-11 (commit 025dd79)
 

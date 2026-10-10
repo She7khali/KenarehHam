@@ -1,0 +1,233 @@
+import { and, count, desc, eq, gt, ilike, isNull, lt, or, sql } from 'drizzle-orm';
+import { verifyAuditChain, writeAudit } from '../audit';
+import type { AppContext } from '../context';
+import { auditLog, passwordResets, referralCodes, referralUses, users, type User } from '../db/schema';
+import { badRequest, forbidden, notFound } from '../lib/errors';
+import { newId, randomCode, sha256Hex } from '../lib/ids';
+import { codeKey, getSetting, putSetting, toUserDto } from './common';
+
+type Actor = User;
+
+/** Admins manage normal users; only the owner manages admins; nobody manages the owner or themselves destructively. */
+export function assertCanManage(actor: Actor, target: User): void {
+  if (actor.id === target.id) throw forbidden('cannot_manage_self', 'You cannot do this to your own account.');
+  if (target.role === 'owner') throw forbidden('cannot_manage_owner', 'The owner account cannot be modified.');
+  if (actor.role === 'owner') return;
+  if (actor.role === 'admin' && target.role === 'user') return;
+  throw forbidden('insufficient_role', 'Only the owner can manage administrators.');
+}
+
+async function loadUser(ctx: AppContext, id: string): Promise<User> {
+  const [u] = await ctx.db.select().from(users).where(eq(users.id, id));
+  if (!u) throw notFound('user_not_found');
+  return u;
+}
+
+const audit = (ctx: AppContext, actor: Actor, action: string, targetType: string, targetId: string, meta: Record<string, unknown> = {}) =>
+  writeAudit(ctx.db, { actorId: actor.id, action, targetType, targetId, meta }, new Date(ctx.now()));
+
+// ---- overview ----
+
+export async function overview(ctx: AppContext) {
+  const [{ total }] = await ctx.db.select({ total: count() }).from(users);
+  const [{ disabled }] = await ctx.db.select({ disabled: count() }).from(users).where(eq(users.status, 'disabled'));
+  const [{ admins }] = await ctx.db.select({ admins: count() }).from(users).where(or(eq(users.role, 'admin'), eq(users.role, 'owner')));
+  const now = new Date(ctx.now());
+  const [{ activeCodes }] = await ctx.db
+    .select({ activeCodes: count() })
+    .from(referralCodes)
+    .where(and(isNull(referralCodes.revokedAt), or(isNull(referralCodes.expiresAt), gt(referralCodes.expiresAt, now)), lt(referralCodes.uses, referralCodes.maxUses)));
+  const dbOk = await ctx.db.execute(sql`select 1`).then(() => true, () => false);
+  const kvOk = await ctx.kv.ping().catch(() => false);
+  return {
+    users: { total: Number(total), disabled: Number(disabled), admins: Number(admins) },
+    referralCodes: { active: Number(activeCodes) },
+    health: { database: dbOk, cache: kvOk },
+    registrationEnabled: await getSetting(ctx.db, 'registration_enabled', true),
+    server: { version: ctx.config.version, uptimeSec: Math.round(process.uptime()), node: process.version },
+  };
+}
+
+// ---- referral codes ----
+
+export async function createReferralCodes(
+  ctx: AppContext,
+  actor: Actor,
+  input: { note: string; maxUses: number; expiresInDays: number | null; count: number },
+) {
+  const now = new Date(ctx.now());
+  const expiresAt = input.expiresInDays ? new Date(now.getTime() + input.expiresInDays * 86_400_000) : null;
+  const rows = Array.from({ length: input.count }, () => ({
+    id: newId(ctx.now()),
+    code: randomCode(3, 4, 'KNR'),
+    note: input.note,
+    maxUses: input.maxUses,
+    expiresAt,
+    createdBy: actor.id,
+    createdAt: now,
+  }));
+  await ctx.db.insert(referralCodes).values(rows);
+  await audit(ctx, actor, 'referral.create', 'referral', rows[0].id, { count: rows.length, maxUses: input.maxUses, note: input.note });
+  return rows.map((r) => referralDto({ ...r, uses: 0, revokedAt: null }));
+}
+
+function referralDto(r: typeof referralCodes.$inferSelect) {
+  return {
+    id: r.id,
+    code: r.code,
+    note: r.note,
+    maxUses: r.maxUses,
+    uses: r.uses,
+    expiresAt: r.expiresAt?.toISOString() ?? null,
+    revokedAt: r.revokedAt?.toISOString() ?? null,
+    createdBy: r.createdBy,
+    createdAt: r.createdAt.toISOString(),
+  };
+}
+
+export async function listReferralCodes(ctx: AppContext, opts: { before?: string; limit: number }) {
+  const rows = await ctx.db
+    .select()
+    .from(referralCodes)
+    .where(opts.before ? lt(referralCodes.id, opts.before) : undefined)
+    .orderBy(desc(referralCodes.id))
+    .limit(opts.limit + 1);
+  const page = rows.slice(0, opts.limit);
+  return { items: page.map(referralDto), nextCursor: rows.length > opts.limit ? page[page.length - 1].id : null };
+}
+
+export async function revokeReferralCode(ctx: AppContext, actor: Actor, id: string) {
+  const res = await ctx.db
+    .update(referralCodes)
+    .set({ revokedAt: new Date(ctx.now()) })
+    .where(and(eq(referralCodes.id, id), isNull(referralCodes.revokedAt)))
+    .returning({ id: referralCodes.id });
+  if (res.length === 0) throw notFound('referral_not_found', 'Code not found or already revoked.');
+  await audit(ctx, actor, 'referral.revoke', 'referral', id);
+}
+
+export async function referralUsage(ctx: AppContext, id: string) {
+  const rows = await ctx.db
+    .select({ userId: users.id, username: users.username, displayName: users.displayName, usedAt: referralUses.usedAt })
+    .from(referralUses)
+    .innerJoin(users, eq(users.id, referralUses.userId))
+    .where(eq(referralUses.codeId, id))
+    .orderBy(desc(referralUses.usedAt));
+  return rows.map((r) => ({ ...r, usedAt: r.usedAt.toISOString() }));
+}
+
+// ---- users ----
+
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => '\\' + c);
+
+export async function listUsers(ctx: AppContext, opts: { q?: string; before?: string; limit: number }) {
+  const conds = [];
+  if (opts.q) {
+    const pat = `%${escapeLike(opts.q.toLowerCase())}%`;
+    conds.push(or(ilike(users.usernameLower, pat), ilike(users.displayName, pat)));
+  }
+  if (opts.before) conds.push(lt(users.id, opts.before));
+  const rows = await ctx.db
+    .select()
+    .from(users)
+    .where(conds.length ? and(...conds) : undefined)
+    .orderBy(desc(users.id))
+    .limit(opts.limit + 1);
+  const page = rows.slice(0, opts.limit);
+  return { items: page.map(toUserDto), nextCursor: rows.length > opts.limit ? page[page.length - 1].id : null };
+}
+
+export async function getUserDetail(ctx: AppContext, id: string) {
+  const u = await loadUser(ctx, id);
+  return { user: toUserDto(u), sessions: await ctx.sessions.list(id) };
+}
+
+export async function setUserStatus(ctx: AppContext, actor: Actor, id: string, status: 'active' | 'disabled') {
+  const target = await loadUser(ctx, id);
+  assertCanManage(actor, target);
+  await ctx.db.update(users).set({ status }).where(eq(users.id, id));
+  if (status === 'disabled') await ctx.sessions.revokeAll(id); // takes effect immediately
+  await audit(ctx, actor, status === 'disabled' ? 'user.disable' : 'user.enable', 'user', id);
+}
+
+export async function forceLogout(ctx: AppContext, actor: Actor, id: string) {
+  const target = await loadUser(ctx, id);
+  assertCanManage(actor, target);
+  const n = await ctx.sessions.revokeAll(id);
+  await audit(ctx, actor, 'user.force_logout', 'user', id, { sessions: n });
+  return n;
+}
+
+export async function issuePasswordReset(ctx: AppContext, actor: Actor, id: string) {
+  const target = await loadUser(ctx, id);
+  assertCanManage(actor, target);
+  const code = randomCode(2, 5, 'RST');
+  const now = new Date(ctx.now());
+  const expiresAt = new Date(now.getTime() + 24 * 3600_000);
+  await ctx.db.transaction(async (tx) => {
+    // Only one live reset code per user.
+    await tx.update(passwordResets).set({ usedAt: now }).where(and(eq(passwordResets.userId, id), isNull(passwordResets.usedAt)));
+    await tx.insert(passwordResets).values({ id: newId(ctx.now()), userId: id, codeHash: sha256Hex(codeKey(code)), expiresAt, createdBy: actor.id, createdAt: now });
+  });
+  await audit(ctx, actor, 'user.password_reset_issued', 'user', id);
+  return { code, expiresAt: expiresAt.toISOString() };
+}
+
+export async function resetUserTwoFactor(ctx: AppContext, actor: Actor, id: string) {
+  const target = await loadUser(ctx, id);
+  assertCanManage(actor, target);
+  await ctx.db.update(users).set({ totpEnabled: false, totpSecretEnc: null, recoveryCodes: [] }).where(eq(users.id, id));
+  await ctx.sessions.revokeAll(id);
+  await audit(ctx, actor, 'user.2fa_reset', 'user', id);
+}
+
+export async function setUserRole(ctx: AppContext, actor: Actor, id: string, role: 'admin' | 'user') {
+  if (actor.role !== 'owner') throw forbidden('owner_only', 'Only the owner can change roles.');
+  const target = await loadUser(ctx, id);
+  assertCanManage(actor, target);
+  await ctx.db.update(users).set({ role }).where(eq(users.id, id));
+  await audit(ctx, actor, 'user.role_change', 'user', id, { from: target.role, to: role });
+}
+
+// ---- audit & settings ----
+
+export async function listAudit(ctx: AppContext, opts: { before?: number; action?: string; actorId?: string; limit: number }) {
+  const conds = [];
+  if (opts.before) conds.push(lt(auditLog.seq, opts.before));
+  if (opts.action) conds.push(eq(auditLog.action, opts.action));
+  if (opts.actorId) conds.push(eq(auditLog.actorId, opts.actorId));
+  const rows = await ctx.db
+    .select({
+      seq: auditLog.seq,
+      at: auditLog.at,
+      action: auditLog.action,
+      actorId: auditLog.actorId,
+      actorName: users.username,
+      targetType: auditLog.targetType,
+      targetId: auditLog.targetId,
+      meta: auditLog.meta,
+    })
+    .from(auditLog)
+    .leftJoin(users, eq(users.id, auditLog.actorId))
+    .where(conds.length ? and(...conds) : undefined)
+    .orderBy(desc(auditLog.seq))
+    .limit(opts.limit + 1);
+  const page = rows.slice(0, opts.limit);
+  return {
+    items: page.map((r) => ({ ...r, at: r.at.toISOString() })),
+    nextCursor: rows.length > opts.limit ? page[page.length - 1].seq : null,
+  };
+}
+
+export const auditVerify = (ctx: AppContext) => verifyAuditChain(ctx.db);
+
+export async function getAdminSettings(ctx: AppContext) {
+  return { registrationEnabled: await getSetting(ctx.db, 'registration_enabled', true) };
+}
+
+export async function updateAdminSettings(ctx: AppContext, actor: Actor, input: { registrationEnabled?: boolean }) {
+  if (input.registrationEnabled === undefined) throw badRequest('nothing_to_update');
+  await putSetting(ctx.db, 'registration_enabled', input.registrationEnabled);
+  await audit(ctx, actor, 'settings.update', 'settings', 'registration_enabled', { value: input.registrationEnabled });
+  return getAdminSettings(ctx);
+}

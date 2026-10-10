@@ -1,0 +1,8 @@
+**/node_modules
+**/dist
+.git
+.env
+deploy/secrets
+deploy/livekit/livekit.yaml
+docs
+*.md

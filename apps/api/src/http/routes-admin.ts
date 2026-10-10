@@ -1,0 +1,87 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { AppContext } from '../context';
+import * as admin from '../services/admin';
+import { makeGuards } from './guards';
+
+const idParam = z.object({ id: z.string().min(1).max(40) });
+const limitQ = z.coerce.number().int().min(1).max(100).default(50);
+
+export function adminRoutes(ctx: AppContext) {
+  const { requireAdmin } = makeGuards(ctx);
+
+  return async (app: FastifyInstance) => {
+    app.addHook('preHandler', requireAdmin);
+    const actor = (req: { auth?: { user: import('../db/schema').User } }) => req.auth!.user;
+
+    app.get('/admin/overview', async () => admin.overview(ctx));
+
+    // referral codes
+    app.get('/admin/referrals', async (req) => {
+      const q = z.object({ before: z.string().max(40).optional(), limit: limitQ }).parse(req.query);
+      return admin.listReferralCodes(ctx, q);
+    });
+    app.post('/admin/referrals', async (req, reply) => {
+      const body = z
+        .object({
+          note: z.string().trim().max(120).default(''),
+          maxUses: z.number().int().min(1).max(1000).default(1),
+          expiresInDays: z.number().int().min(1).max(365).nullable().default(7),
+          count: z.number().int().min(1).max(50).default(1),
+        })
+        .parse(req.body ?? {});
+      return reply.code(201).send({ items: await admin.createReferralCodes(ctx, actor(req), body) });
+    });
+    app.post('/admin/referrals/:id/revoke', async (req, reply) => {
+      const { id } = idParam.parse(req.params);
+      await admin.revokeReferralCode(ctx, actor(req), id);
+      return reply.code(204).send();
+    });
+    app.get('/admin/referrals/:id/uses', async (req) => {
+      const { id } = idParam.parse(req.params);
+      return { items: await admin.referralUsage(ctx, id) };
+    });
+
+    // users
+    app.get('/admin/users', async (req) => {
+      const q = z.object({ q: z.string().trim().max(64).optional(), before: z.string().max(40).optional(), limit: limitQ }).parse(req.query);
+      return admin.listUsers(ctx, q);
+    });
+    app.get('/admin/users/:id', async (req) => admin.getUserDetail(ctx, idParam.parse(req.params).id));
+    app.post('/admin/users/:id/disable', async (req, reply) => {
+      await admin.setUserStatus(ctx, actor(req), idParam.parse(req.params).id, 'disabled');
+      return reply.code(204).send();
+    });
+    app.post('/admin/users/:id/enable', async (req, reply) => {
+      await admin.setUserStatus(ctx, actor(req), idParam.parse(req.params).id, 'active');
+      return reply.code(204).send();
+    });
+    app.post('/admin/users/:id/logout', async (req) => ({ revoked: await admin.forceLogout(ctx, actor(req), idParam.parse(req.params).id) }));
+    app.post('/admin/users/:id/reset-password', async (req) => admin.issuePasswordReset(ctx, actor(req), idParam.parse(req.params).id));
+    app.post('/admin/users/:id/reset-2fa', async (req, reply) => {
+      await admin.resetUserTwoFactor(ctx, actor(req), idParam.parse(req.params).id);
+      return reply.code(204).send();
+    });
+    app.post('/admin/users/:id/role', async (req, reply) => {
+      const body = z.object({ role: z.enum(['admin', 'user']) }).parse(req.body);
+      await admin.setUserRole(ctx, actor(req), idParam.parse(req.params).id, body.role);
+      return reply.code(204).send();
+    });
+
+    // audit
+    app.get('/admin/audit', async (req) => {
+      const q = z
+        .object({ before: z.coerce.number().int().optional(), action: z.string().max(64).optional(), actorId: z.string().max(40).optional(), limit: limitQ })
+        .parse(req.query);
+      return admin.listAudit(ctx, q);
+    });
+    app.get('/admin/audit/verify', async () => admin.auditVerify(ctx));
+
+    // settings
+    app.get('/admin/settings', async () => admin.getAdminSettings(ctx));
+    app.put('/admin/settings', async (req) => {
+      const body = z.object({ registrationEnabled: z.boolean().optional() }).parse(req.body);
+      return admin.updateAdminSettings(ctx, actor(req), body);
+    });
+  };
+}

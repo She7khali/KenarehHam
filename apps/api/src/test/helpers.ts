@@ -1,0 +1,112 @@
+import { sql } from 'drizzle-orm';
+import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import { buildApp } from '../app';
+import { createRuntime, type Runtime } from '../bootstrap';
+import { loadConfig } from '../config';
+import { MemoryKV } from '../kv';
+import { initSetupToken } from '../services/setup';
+import { users } from '../db/schema';
+import { eq } from 'drizzle-orm';
+
+export interface TestApp {
+  app: FastifyInstance;
+  rt: Runtime;
+  kv: MemoryKV;
+  /** wipe all data between tests */
+  reset(): Promise<void>;
+  close(): Promise<void>;
+}
+
+export const PASSWORD = 'correct-horse-battery';
+export const ORIGIN = 'http://localhost:5173';
+
+export async function makeTestApp(): Promise<TestApp> {
+  const config = loadConfig({
+    NODE_ENV: 'test',
+    PUBLIC_ORIGIN: ORIGIN,
+    ARGON_MEMORY_KIB: '1024', // cheap hashing for tests only
+    ARGON_TIME_COST: '1',
+  });
+  const kv = new MemoryKV();
+  const rt = await createRuntime(config, { kv });
+  const app = await buildApp(rt.ctx);
+  await app.ready();
+  return {
+    app,
+    rt,
+    kv,
+    async reset() {
+      await rt.ctx.db.execute(
+        sql`truncate table audit_log, password_resets, referral_uses, referral_codes, settings, users restart identity cascade`,
+      );
+      kv.flush();
+      rt.ctx.now = Date.now;
+      rt.ctx.setup.token = null;
+    },
+    async close() {
+      await app.close();
+      await rt.close();
+    },
+  };
+}
+
+export function cookieOf(res: LightMyRequestResponse): string | undefined {
+  const c = res.cookies.find((x) => x.name === 'kn_session');
+  return c && c.value ? `kn_session=${c.value}` : undefined;
+}
+
+export function json<T = any>(res: LightMyRequestResponse): T {
+  return res.json() as T;
+}
+
+export class Client {
+  constructor(
+    private t: TestApp,
+    public cookie?: string,
+    public ip = '10.0.0.1',
+  ) {}
+
+  async req(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body?: unknown, headers: Record<string, string> = {}) {
+    const res = await this.t.app.inject({
+      method,
+      url,
+      remoteAddress: this.ip,
+      headers: { ...(this.cookie ? { cookie: this.cookie } : {}), ...headers },
+      payload: body as never,
+    });
+    const c = cookieOf(res);
+    if (c) this.cookie = c;
+    return res;
+  }
+  get = (url: string) => this.req('GET', url);
+  post = (url: string, body?: unknown, headers?: Record<string, string>) => this.req('POST', url, body ?? {}, headers);
+  put = (url: string, body?: unknown) => this.req('PUT', url, body);
+  del = (url: string) => this.req('DELETE', url);
+}
+
+/** Create the owner through the real setup flow and return a logged-in client. */
+export async function setupOwner(t: TestApp, username = 'owner', ip = '10.0.0.1'): Promise<Client> {
+  const token = await initSetupToken(t.rt.ctx);
+  const c = new Client(t, undefined, ip);
+  const res = await c.post('/api/setup', { token, username, displayName: 'The Owner', password: PASSWORD });
+  if (res.statusCode !== 201) throw new Error(`setup failed: ${res.body}`);
+  return c;
+}
+
+export async function createCode(admin: Client, opts: Record<string, unknown> = {}): Promise<{ id: string; code: string }> {
+  const res = await admin.post('/api/admin/referrals', { count: 1, maxUses: 1, expiresInDays: 7, ...opts });
+  if (res.statusCode !== 201) throw new Error(`createCode failed: ${res.body}`);
+  return json(res).items[0];
+}
+
+export async function registerUser(t: TestApp, admin: Client, username: string, ip = '10.0.1.1'): Promise<Client> {
+  const { code } = await createCode(admin);
+  const c = new Client(t, undefined, ip);
+  const res = await c.post('/api/auth/register', { username, displayName: username, password: PASSWORD, referralCode: code });
+  if (res.statusCode !== 201) throw new Error(`register failed: ${res.body}`);
+  return c;
+}
+
+export async function promote(t: TestApp, username: string, role: 'admin' | 'user' | 'owner') {
+  await t.rt.ctx.db.update(users).set({ role }).where(eq(users.usernameLower, username.toLowerCase()));
+}

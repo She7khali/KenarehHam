@@ -1,0 +1,95 @@
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+type Env = Record<string, string | undefined>;
+
+/** Reads NAME, or the contents of the file named by NAME_FILE (Docker secrets). */
+export function readSecret(env: Env, name: string): string | undefined {
+  const file = env[`${name}_FILE`];
+  if (file) return readFileSync(file, 'utf8').trim();
+  return env[name];
+}
+
+export interface Config {
+  env: 'production' | 'development' | 'test';
+  host: string;
+  port: number;
+  /** Exact browser origin of the web app, e.g. https://chat.example.com */
+  publicOrigin: string;
+  cookieSecure: boolean;
+  trustProxy: boolean;
+  /** undefined -> embedded PGlite (development only) */
+  databaseUrl?: string;
+  databasePassword?: string;
+  /** directory for embedded PGlite; undefined -> in-memory */
+  dataDir?: string;
+  /** undefined -> in-memory KV (development only) */
+  redisUrl?: string;
+  redisPassword?: string;
+  masterKeys: Record<number, Buffer>;
+  /** true when the master key was generated for this process (data will be unreadable after restart) */
+  ephemeralMasterKey: boolean;
+  session: { idleSec: number; absoluteSec: number };
+  argon: { memoryCost: number; timeCost: number };
+  logLevel: string;
+  version: string;
+}
+
+export function loadConfig(env: Env = process.env, version = '0.0.0'): Config {
+  const nodeEnv = env.NODE_ENV === 'production' ? 'production' : env.NODE_ENV === 'test' ? 'test' : 'development';
+  const prod = nodeEnv === 'production';
+
+  const publicOrigin = (env.PUBLIC_ORIGIN ?? 'http://localhost:5173').replace(/\/+$/, '');
+  const cookieSecure = env.COOKIE_SECURE ? env.COOKIE_SECURE === 'true' : prod;
+
+  const databaseUrl = env.DATABASE_URL || undefined;
+  const redisUrl = env.REDIS_URL || undefined;
+
+  const masterHex = readSecret(env, 'MASTER_KEY');
+  let masterKey: Buffer;
+  let ephemeral = false;
+  if (masterHex) {
+    if (!/^[0-9a-fA-F]{64}$/.test(masterHex)) throw new Error('MASTER_KEY must be 64 hex characters (32 bytes)');
+    masterKey = Buffer.from(masterHex, 'hex');
+  } else {
+    masterKey = randomBytes(32);
+    ephemeral = true;
+  }
+
+  if (prod) {
+    const problems: string[] = [];
+    if (!databaseUrl) problems.push('DATABASE_URL is required in production');
+    if (!redisUrl) problems.push('REDIS_URL is required in production');
+    if (ephemeral) problems.push('MASTER_KEY (or MASTER_KEY_FILE) is required in production');
+    if (!cookieSecure) problems.push('COOKIE_SECURE must be true in production');
+    if (!publicOrigin.startsWith('https://')) problems.push('PUBLIC_ORIGIN must be https:// in production');
+    if (problems.length) throw new Error(`Refusing to start with an insecure configuration:\n - ${problems.join('\n - ')}`);
+  }
+
+  return {
+    env: nodeEnv,
+    host: env.HOST ?? (prod ? '0.0.0.0' : '127.0.0.1'),
+    port: Number(env.PORT ?? 3000),
+    publicOrigin,
+    cookieSecure,
+    trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY === 'true' : prod,
+    databaseUrl,
+    databasePassword: readSecret(env, 'DB_PASSWORD'),
+    dataDir: env.DATA_DIR || undefined,
+    redisUrl,
+    redisPassword: readSecret(env, 'REDIS_PASSWORD'),
+    masterKeys: { 0: masterKey },
+    ephemeralMasterKey: ephemeral,
+    session: {
+      idleSec: Number(env.SESSION_IDLE_SEC ?? 7 * 24 * 3600),
+      absoluteSec: Number(env.SESSION_ABSOLUTE_SEC ?? 30 * 24 * 3600),
+    },
+    argon: {
+      // OWASP minimum for Argon2id: 19 MiB, t=2, p=1
+      memoryCost: Number(env.ARGON_MEMORY_KIB ?? 19456),
+      timeCost: Number(env.ARGON_TIME_COST ?? 2),
+    },
+    logLevel: env.LOG_LEVEL ?? (nodeEnv === 'test' ? 'silent' : 'info'),
+    version,
+  };
+}

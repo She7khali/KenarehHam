@@ -1,6 +1,6 @@
 # Architecture
 
-Target design (from the approved plan). Items marked **[built]** exist in code today, **[unverified]** are written but never run, everything else is planned.
+Target design (from the approved plan, with deviations in DECISIONS ADR-014 to ADR-016). Items marked **[built]** exist in code and are tested, **[unverified]** are written but never run on a Docker host, everything else is planned.
 
 ## Services
 
@@ -8,14 +8,16 @@ Target design (from the approved plan). Items marked **[built]** exist in code t
 Internet / LAN
      |
   Caddy :80/:443  [unverified]  TLS: Let's Encrypt (public) | internal CA (lan)
-     |-- /                -> static React build (web)               (planned)
-     |-- /api, /socket.io -> api (NestJS+Fastify, Socket.IO)        (planned)
+     |-- /                -> static React build (inside the caddy image) [built, unverified in Docker]
+     |-- /api             -> api (Fastify 5 + zod + Drizzle)             [built]
+     |-- /socket.io       -> api (Socket.IO realtime)                    (planned, M2)
      '-- /rtc             -> livekit :7880 (host network)           [unverified]
 
  Docker network "internal" (internal: true, nothing published)
    postgres 16   data                                              [unverified]
    redis 7       sessions, pub/sub, rate limits, BullMQ            [unverified]
-   api, worker   app logic, jobs                                   (planned)
+   api           auth, admin, (later) chat logic                    [built, unverified in Docker]
+   worker        jobs                                               (planned)
    clamav        optional upload scanning                          (planned)
    backup        scheduled age-encrypted dumps                     (planned)
  LiveKit: network_mode host, media ports published (UDP 50000-50100, TCP 7881, TURN 3478)
@@ -31,16 +33,18 @@ Published ports: 80, 443 (Caddy), LiveKit media/TURN. Postgres, Redis, API are n
 
 | Layer | Design | State |
 |---|---|---|
-| Transport | HTTPS only, HSTS, CSP, frame deny, no CDN/third-party | Caddyfile [unverified] |
-| Passwords | Argon2id | planned (M1) |
-| Sessions | Opaque, stored in Redis, `HttpOnly; Secure; SameSite=Strict`, revocable, idle + absolute timeout | planned (M1) |
-| 2FA | TOTP optional; recovery codes; passkeys v1.1 | planned |
+| Transport | HTTPS only, HSTS, CSP, frame deny, no CDN/third-party | Caddyfile [unverified]; API refuses to start in production without https origin, secure cookie, DB, Redis, master key **[built]** |
+| CSRF | SameSite=Strict + Origin / Sec-Fetch-Site check on unsafe methods | **[built]** |
+| Abuse limits | Global 600 req/min/IP; login: user+IP 5 per 15 min, user 30/h, IP 40/15 min; referral guesses 10/h/IP; reset codes 10/h/IP + 5/h/user; setup token 10/h/IP | **[built]** |
+| Passwords | Argon2id (`@node-rs/argon2`, 19 MiB / t=2 / p=1), min 10 chars, no username inside, dummy hash for unknown users | **[built]** |
+| Sessions | Opaque `<sid>.<secret>`, only a hash of the secret stored in Redis, `__Host-` `HttpOnly; Secure; SameSite=Strict`, revocable, idle 7 d sliding + absolute 30 d | **[built]** |
+| 2FA | TOTP (own RFC 6238 code), replay-protected, secret sealed by Keyring, 8 hashed single-use recovery codes; passkeys v1.1 | **[built]** |
 | Message bodies | AES-256-GCM per message, AAD = row id, key from HKDF(master, purpose) | **[built]** `Keyring` |
-| Key management | Master key(s) from Docker secret; key id byte allows rotation (`needsRotation`) | **[built]** (loading from secret planned) |
+| Key management | Master key from Docker secret (`MASTER_KEY_FILE`); key id byte allows rotation (`needsRotation`) | **[built]** (single key loaded; rotation tooling planned) |
 | Search | HMAC blind index per (channel, normalized word); exact word match only | **[built]** primitive; table planned (M3) |
 | Attachments | Per-file key wrapped by master key; served only via API after permission check | planned (M3) |
 | Authorization | One permission engine used by REST and WebSocket handlers | **[built]** `computePermissions` |
-| Admin | Can manage accounts, **cannot read message content**; all actions in audit log | planned (M1) |
+| Admin | Can manage accounts, **cannot read message content**; role hierarchy owner > admin > user; all actions in a hash-chained audit log | **[built]** (content part arrives with messages) |
 | Containers | non-root, `cap_drop ALL`, `no-new-privileges`, internal network, resource limits | partly in compose [unverified] |
 | Push | Generic payloads only (push relay is a third party) | planned (M6) |
 
@@ -54,13 +58,13 @@ Purposes derived from the master key via HKDF-SHA256: `messages`, `search-index`
 
 Bigint bitfield (19 flags: ViewChannel ... Administrator). Evaluation order: owner -> base (@everyone | roles) -> Administrator bypass -> @everyone overwrite -> role overwrites (combined) -> member overwrite. If a channel context has no ViewChannel, the result is `0n`.
 
-## Planned data model (Prisma/PostgreSQL)
+## Data model (Drizzle/PostgreSQL; users, referral_codes, referral_uses, password_resets, settings, audit_log are built, the rest planned)
 
 `User`, `ReferralCode`, `ReferralUse`, `Server`, `ServerMember`, `Role`, `Channel` (text|voice|category), `PermissionOverwrite`, `ServerInvite`, `Message` (`content_enc`, `reply_to`, `thread_id`, `edited_at`, `deleted_at`), `SearchToken`, `Thread`, `Attachment`, `Reaction`, `Mention`, `DmChannel`, `DmParticipant`, `ReadState`, `PushSubscription`, `AuditLog`, `Setting`. Sessions live in Redis. IDs are time-sortable (ULID/snowflake).
 
 Referral codes (join the platform, admin-made) are separate from server invites (join one server).
 
-## Key flows (planned)
+## Key flows (register, first admin, password recovery are built; the rest planned)
 
 - **Register:** username + password + display name + referral code -> atomic code validation (not expired, uses left, not revoked) -> create user -> log `ReferralUse`.
 - **First admin:** one-time setup token printed at first start (or CLI); no default password.
@@ -71,3 +75,14 @@ Referral codes (join the platform, admin-made) are separate from server invites 
 ## Capacity target
 
 100-500 users, one VPS (guess: 4 vCPU / 8 GB / 80 GB SSD), voice/video groups about 10-25. To be confirmed by the owner.
+
+## Authentication and admin design (built in M1)
+
+- **Process:** `main.ts` -> `loadConfig` -> `createRuntime` (db, kv, keyring, sessions, hasher) -> `buildApp` -> `initSetupToken`. All services take an `AppContext` (`context.ts`) so tests can inject an embedded DB and in-memory KV with a controllable clock (`ctx.now`).
+- **Databases:** production = node-postgres pool (`DATABASE_URL` + `DB_PASSWORD_FILE`); dev/tests = PGlite when `DATABASE_URL` is unset (refused in production). Migrations are plain SQL from drizzle-kit, applied at startup (`migrate()`).
+- **KV:** `KV` interface (get/set/del/incr/ttl/expire/sets). `RedisKV` in production (`REDIS_URL` + `REDIS_PASSWORD_FILE`), `MemoryKV` otherwise. Keys: `sess:<sid>`, `user-sess:<userId>`, `2fa:<challenge>`, `totp-pending:<userId>`, `totp-used:<userId>:<step>`, `rl:*` counters.
+- **Registration atomicity:** one `UPDATE referral_codes SET uses=uses+1 WHERE code=? AND not revoked AND not expired AND uses<max_uses RETURNING id` inside the same transaction that inserts the user, `referral_uses` and the audit row. A taken username rolls the whole transaction back, so the code is not consumed.
+- **Audit chain:** `hash = sha256(prevHash | id | at | actor | action | targetType | targetId | stableJSON(meta))`, writes serialized with `pg_advisory_xact_lock(7001)`; `verifyAuditChain` walks `seq` order. Setup uses lock 7002.
+- **Roles:** `owner` (exactly one, created by setup) > `admin` > `user`. Checked in `assertCanManage` (`services/admin.ts`) on every admin mutation; the UI mirrors but does not enforce.
+- **Password recovery without email:** admin issues `RST-XXXXX-XXXXX` (50 bits, sha256-hashed in DB, 24 h, one live code per user); user redeems on `/reset-password`. Recovery codes only bypass 2FA, not the password.
+- **Web:** SPA with react-router; `AuthProvider` holds `me` and `public-config` queries; fresh installs (`needsSetup`) redirect everything to `/setup`; admin routes gated by role in UI and API.

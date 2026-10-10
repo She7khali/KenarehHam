@@ -6,7 +6,7 @@ Kenareham is a self-hosted, privacy-first, Discord-style chat app (servers, chan
 
 1. [docs/STATUS.md](docs/STATUS.md): what exists right now, what is next, open questions. **Start here.**
 2. [docs/README.md](docs/README.md): index of all memory docs and which question each one answers.
-3. Then only the doc you need: [STRUCTURE](docs/STRUCTURE.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [DECISIONS](docs/DECISIONS.md), [PLAN](docs/PLAN.md), [VERSIONING](docs/VERSIONING.md), [CHANGELOG](CHANGELOG.md).
+3. Then only the doc you need: [STRUCTURE](docs/STRUCTURE.md), [API](docs/API.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [DECISIONS](docs/DECISIONS.md), [PLAN](docs/PLAN.md), [VERSIONING](docs/VERSIONING.md), [CHANGELOG](CHANGELOG.md).
 
 ## Maintenance protocol (mandatory)
 
@@ -16,7 +16,7 @@ After **every** change that adds, removes, moves or changes behavior of code, co
 2. **docs/STRUCTURE.md**: update if any file or folder was added, removed, renamed or its purpose changed.
 3. **docs/STATUS.md**: update "Current state", "Next steps", "Known issues / unverified".
 4. **docs/DECISIONS.md**: append an entry when a non-obvious choice was made (technology, security trade-off, rejected alternative).
-5. **docs/ARCHITECTURE.md**: update if services, data model, flows or security design changed.
+5. **docs/ARCHITECTURE.md** and **docs/API.md**: update if services, data model, flows, security design or HTTP routes changed.
 6. When a release is cut (user asks, or a milestone completes): follow docs/VERSIONING.md, run `node scripts/bump-version.mjs <patch|minor|major>`, move `[Unreleased]` into a dated version section.
 
 Never record secrets, keys or passwords in any doc. Mark things not yet run or verified as "unverified" rather than implying they work.

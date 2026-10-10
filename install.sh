@@ -39,8 +39,7 @@ mkdir -p deploy/secrets
 gen() { [[ -f "deploy/secrets/$1" ]] || openssl rand -hex "$2" > "deploy/secrets/$1"; }
 gen db_password 24
 gen redis_password 24
-gen session_secret 32
-gen master_key 32          # 32 bytes -> 64 hex chars. BACK THIS UP: without it, messages cannot be decrypted.
+gen master_key 32          # 32 bytes -> 64 hex chars. BACK THIS UP: without it, encrypted data cannot be read.
 gen livekit_api_key 8
 gen livekit_api_secret 32
 
@@ -68,7 +67,9 @@ EOF
 
 echo
 echo "Done. Next:"
-echo "  docker compose up -d"
+echo "  docker compose up -d --build"
+echo "  docker compose logs api | grep -A4 'first-time setup'   # prints your one-time owner setup token"
+echo "Then open https://$DOMAIN/setup to create the owner account."
 echo
 echo "Open these firewall ports: 80/tcp, 443/tcp+udp, 3478/udp, 7881/tcp, 50000-50100/udp"
 echo "IMPORTANT: back up deploy/secrets/master_key somewhere safe and offline."

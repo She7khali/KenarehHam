@@ -1,0 +1,89 @@
+export interface Issue {
+  path: string;
+  message: string;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public issues: Issue[] = [],
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const hasBody = method !== 'GET' && method !== 'DELETE';
+  const res = await fetch(url, {
+    method,
+    credentials: 'same-origin',
+    headers: hasBody ? { 'content-type': 'application/json' } : undefined,
+    body: hasBody ? JSON.stringify(body ?? {}) : undefined,
+  });
+  if (res.status === 204) return undefined as T;
+  let data: any = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* non-JSON error body */
+  }
+  if (!res.ok) {
+    const e = data?.error;
+    throw new ApiError(res.status, e?.code ?? 'unknown', e?.message ?? res.statusText, e?.issues ?? []);
+  }
+  return data as T;
+}
+
+export const api = {
+  get: <T>(url: string) => request<T>('GET', url),
+  post: <T = void>(url: string, body?: unknown) => request<T>('POST', url, body),
+  put: <T>(url: string, body?: unknown) => request<T>('PUT', url, body),
+  patch: <T>(url: string, body?: unknown) => request<T>('PATCH', url, body),
+  del: <T = void>(url: string) => request<T>('DELETE', url),
+};
+
+export interface User {
+  id: string;
+  username: string;
+  displayName: string;
+  role: 'owner' | 'admin' | 'user';
+  status: 'active' | 'disabled';
+  locale: string;
+  totpEnabled: boolean;
+  mustChangePassword: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface PublicConfig {
+  version: string;
+  needsSetup: boolean;
+  registrationEnabled: boolean;
+}
+
+export interface SessionInfo {
+  sid: string;
+  createdAt: number;
+  lastSeenAt: number;
+  ip: string;
+  userAgent: string;
+  current?: boolean;
+}
+
+export interface ReferralCode {
+  id: string;
+  code: string;
+  note: string;
+  maxUses: number;
+  uses: number;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | number | null;
+}

@@ -25,11 +25,15 @@
 		reverse_proxy host.docker.internal:7880
 	}
 
-	# TODO(M1): api service
-	# handle /api/* { reverse_proxy api:3000 }
-	# handle /socket.io/* { reverse_proxy api:3000 }
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+	# TODO(M2): handle /socket.io/* { reverse_proxy api:3000 }
 
+	# Single-page app: serve the built web app, fall back to index.html for client-side routes.
 	handle {
-		respond "Kenareham is starting up." 200
+		root * /srv
+		try_files {path} /index.html
+		file_server
 	}
 }
