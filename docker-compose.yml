@@ -1,0 +1,89 @@
+# Kenareham: production stack (infrastructure services; app services are added per milestone).
+# Generate .env and secrets first with ./install.sh
+
+name: kenareham
+
+x-hardened: &hardened
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+
+services:
+  caddy:
+    <<: *hardened
+    image: caddy:2.8-alpine
+    cap_add: ["NET_BIND_SERVICE"]
+    # LiveKit runs on the host network; this lets Caddy reach it on Linux.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      KENAREHAM_DOMAIN: ${KENAREHAM_DOMAIN}
+      KENAREHAM_TLS: ${KENAREHAM_TLS:-}
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge, internal]
+
+  postgres:
+    <<: *hardened
+    image: postgres:16-alpine
+    cap_add: ["CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE"]
+    environment:
+      POSTGRES_USER: kenareham
+      POSTGRES_DB: kenareham
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kenareham"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [internal]
+
+  redis:
+    <<: *hardened
+    image: redis:7-alpine
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$(cat /run/secrets/redis_password)\" --appendonly yes"]
+    secrets: [redis_password]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$(cat /run/secrets/redis_password)\" ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [internal]
+
+  livekit:
+    <<: *hardened
+    image: livekit/livekit-server:v1.8
+    command: ["--config", "/etc/livekit/livekit.yaml"]
+    # Media must reach clients directly: host networking is the supported production setup for LiveKit.
+    network_mode: host
+    volumes:
+      - ./deploy/livekit/livekit.yaml:/etc/livekit/livekit.yaml:ro
+
+secrets:
+  db_password:
+    file: ./deploy/secrets/db_password
+  redis_password:
+    file: ./deploy/secrets/redis_password
+  master_key:
+    file: ./deploy/secrets/master_key
+
+networks:
+  edge: {}
+  # internal: no route to the outside world, and nothing here is published to the host.
+  internal:
+    internal: true
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+  pg_data: {}
+  redis_data: {}

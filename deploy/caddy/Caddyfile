@@ -1,0 +1,35 @@
+{
+	# Public mode: Let's Encrypt (automatic). LAN mode: KENAREHAM_TLS="internal" -> Caddy's own CA.
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+{$KENAREHAM_DOMAIN:localhost} {
+	tls {$KENAREHAM_TLS:}
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(self), microphone=(self), display-capture=(self), geolocation=()"
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' wss://{host}; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	# LiveKit signaling (WebSocket). LiveKit runs on the host network.
+	handle /rtc* {
+		reverse_proxy host.docker.internal:7880
+	}
+
+	# TODO(M1): api service
+	# handle /api/* { reverse_proxy api:3000 }
+	# handle /socket.io/* { reverse_proxy api:3000 }
+
+	handle {
+		respond "Kenareham is starting up." 200
+	}
+}

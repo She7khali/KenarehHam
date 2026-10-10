@@ -1,0 +1,14 @@
+{
+  "name": "kenareham",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@9.15.4",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "lint": "pnpm -r lint",
+    "dev:api": "pnpm --filter @kenareham/api dev",
+    "dev:web": "pnpm --filter @kenareham/web dev"
+  }
+}
