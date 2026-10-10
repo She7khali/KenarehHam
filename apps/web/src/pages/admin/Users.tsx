@@ -166,6 +166,16 @@ function UserModal({ id, onClose }: { id: string; onClose: () => void }) {
                   {t('admin.users.reset2fa')}
                 </button>
               )}
+              {u.role === 'user' && (
+                <label className="switch small" style={{ flexBasis: '100%' }}>
+                  <input
+                    type="checkbox"
+                    checked={u.canCreateServersFlag}
+                    onChange={(e) => act(() => api.post(`/api/admin/users/${id}/can-create-servers`, { value: e.target.checked }))}
+                  />
+                  <span>{t('admin.users.canCreate')}</span>
+                </label>
+              )}
               {me?.role === 'owner' && (
                 <button className="small" onClick={() => act(() => api.post(`/api/admin/users/${id}/role`, { role: u.role === 'admin' ? 'user' : 'admin' }))}>
                   {u.role === 'admin' ? t('admin.users.makeUser') : t('admin.users.makeAdmin')}

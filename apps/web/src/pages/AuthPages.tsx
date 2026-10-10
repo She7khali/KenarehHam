@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { Prefs } from '../components/Prefs';
@@ -54,9 +54,10 @@ export function LoginPage() {
   const [code, setCode] = useState('');
   const [recovery, setRecovery] = useState(false);
 
+  const from = (useLocation().state as { from?: string } | null)?.from ?? '/';
   const finish = async () => {
     await refresh();
-    nav('/', { replace: true });
+    nav(from, { replace: true });
   };
 
   const onLogin = (e: FormEvent) => {

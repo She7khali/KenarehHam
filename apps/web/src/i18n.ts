@@ -17,8 +17,9 @@ function saved(): Lang | null {
   }
 }
 
+/** Owner decision: English unless the user explicitly chose another language. */
 function detect(): Lang {
-  return saved() ?? (navigator.language?.toLowerCase().startsWith('fa') ? 'fa' : 'en');
+  return saved() ?? 'en';
 }
 
 export function applyLang(lang: Lang) {

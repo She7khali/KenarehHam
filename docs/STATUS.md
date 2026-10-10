@@ -1,62 +1,72 @@
 # Status
 
-Last updated: 2026-10-11 · Version: **0.2.0** · Milestone: **M1 complete** (M0 remainder: CI still open)
+Last updated: 2026-10-11 · Version: **0.3.0** · Milestone: **M2 complete** (M0 remainder: CI still open)
 
 ## Current state
 
 | Area | State |
 |---|---|
-| Monorepo (pnpm workspaces) | Done. Verified (`corepack pnpm@9.15.4 install`). |
-| `packages/shared`: permissions + search normalization | Done. **Verified:** 10 tests. |
-| `apps/api`: auth, referral registration, setup, admin API, audit chain, TOTP | Done. **Verified:** 64 tests (Postgres semantics via PGlite), typecheck, built bundle boots (`node dist/main.js`). |
-| `apps/web`: setup/login/register/2FA/account/admin dashboard, en+fa RTL, dark/light | Done. **Verified:** typecheck, 3 locale tests, production build, and a manual end-to-end run in the in-app browser (see below). |
-| Docker: `docker-compose.yml`, API + Caddy Dockerfiles, Caddyfile, `install.sh` | Written. **Unverified:** Docker is not installed on the dev PC. Compose YAML parses and hardening/networks were checked statically only. |
-| Real Postgres (node-postgres path) and real Redis (`RedisKV`) | **Unverified:** only PGlite and MemoryKV were exercised. |
+| Monorepo (pnpm workspaces) | Done. `corepack pnpm@9.15.4 ...` |
+| `packages/shared`: permissions (+wire helpers), search normalization | Done. **Verified:** 13 tests. |
+| `apps/api`: auth, referral registration, setup, admin, audit chain, TOTP | Done (M1). |
+| `apps/api`: servers, roles, channels, overwrites, invites, bans, encrypted messages, unread, Socket.IO realtime | Done (M2). **Verified:** 115 API tests total (Postgres semantics via PGlite, real WebSocket clients), type-check, production bundle builds. Revocation logic was mutation-tested. |
+| `apps/web`: auth + admin (M1), chat UI, settings, black-and-gold theme (M2) | Done. **Verified:** type-check, 6 tests (locale parity + every used key exists), production build (160 kB gzip), manual two-user browser run. |
+| Docker: compose, API + Caddy Dockerfiles, Caddyfile, `install.sh` | Written. **Unverified:** Docker is not installed on the dev PC. |
+| Real Postgres (node-postgres) and real Redis (`RedisKV`) | **Unverified:** only PGlite and MemoryKV were exercised. |
 | CI (lint, test, audit, Trivy) | Not started. |
-| Worker (`apps/worker`) | Not started. |
-| Servers/channels/messages/DMs/voice | Not started (M2+). |
+| Worker (`apps/worker`), uploads, search, threads, reactions, mentions, reports | Not started (M3). |
+| DMs, voice/video, push, backups | Not started (M4-M7). |
 
-Manual browser run that passed (embedded DB): setup token -> owner created -> referral code created -> invite link prefilled -> member registered -> member blocked from `/admin` (UI redirect + API 403) -> Persian RTL layout -> 2FA setup with QR + 8 recovery codes -> login requires second factor, wrong code rejected, recovery code (lowercase) accepted -> sign-out -> owner sees users and audit log, integrity check OK (7 entries).
+Manual browser run that passed (M2, embedded DB): setup -> create server through the UI -> send message -> second user (script: register with referral code, join by invite, WebSocket) -> live member list + presence -> live message, edit ("(edited)") and delete -> typing indicator -> create channel through the UI -> unread dot while viewing another channel, cleared on open -> role created and a channel made read-only for @everyone through the settings UI, then confirmed enforced by the API (403 for the member, read access kept) -> Persian RTL layout -> light theme -> phone layout with drawer. Bugs found this way and fixed: presence set caused an infinite render loop; mobile drawer left a strip over the chat.
 
-Git: commits `025dd79` (M0 scaffold), `4e3f3dc` (memory docs). **The M1 work is uncommitted** until the owner asks. Author identity is not configured in git (one-off identity used for commits).
+Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1). **M2 and the owner-decision docs are uncommitted** until the owner asks.
+
+## Owner decisions (answered 2026-10-11; details in DECISIONS ADR-024 to ADR-031)
+
+| Topic | Decision | Where it lands |
+|---|---|---|
+| Deployment | Public VPS with a domain (LAN mode kept) | install default |
+| Size | 4 vCPU / 8 GB, 100-500 users, calls of about 10-25 | limits, ClamAV fits |
+| Default language | English | done |
+| Who creates servers | Admins + members they approve | done (M2) |
+| Look | Black and gold, fancy | done (M2) |
+| Moderation | Members report; the reported message goes automatically to an admin review queue; admins never browse content | M3 (reports queue) |
+| Retention | Per server; platform owner can force a platform-wide maximum | M3 worker + admin setting |
+| E2EE | DMs and group DMs only, chosen at creation, fixed per conversation; none for channels; after v1 | M4 schema needs `encryption_mode` |
+| Antivirus | Optional ClamAV; owner sets platform default, per-server override, per-user force | M3 uploads |
 
 ## Next steps (in order)
 
-1. Commit M1 (when the owner asks).
-2. **Verify on a Docker host:** `./install.sh`, `docker compose up -d --build`, read the setup token from `docker compose logs api`, run both TLS modes. This exercises real Postgres/Redis, `pnpm deploy`, the Caddy image and the `/api` proxy. Fix whatever breaks.
+1. **Owner decision:** commit M2, and confirm before starting M3.
+2. **Verify on a Docker host:** `./install.sh`, `docker compose up -d --build`, read the setup token from `docker compose logs api`, both TLS modes. Exercises real Postgres/Redis, `pnpm deploy`, the Caddy image and the `/api` + `/socket.io` proxying (WebSocket through Caddy is untested).
 3. **M0 remainder:** CI (lint, test, `pnpm audit`, Trivy).
-4. **M2:** servers, channels, roles (permission engine already exists in `packages/shared`), Socket.IO realtime with Redis adapter, messages stored with `Keyring`, typing/presence/unread. Add `/socket.io` route to the Caddyfile.
-5. Open design item for M3: re-index job after master-key rotation (see Known issues).
+4. **M3 (rich chat):** replies, threads, reactions, mentions (+mention counts, rail unread badges), encrypted file uploads (ClamAV policy), blind-index search + re-index job design, message report queue for admins (ADR-028), per-server retention + platform override (worker), edit/delete polish.
+5. **M4:** DMs and group DMs (schema with `encryption_mode`), read states.
 
 ## Known issues / unverified
 
-- LiveKit uses `network_mode: host`, so its signaling port 7880 may be reachable directly and bypass Caddy. Bind it to the Docker gateway or firewall it, then test on Docker.
-- Caddy reaches LiveKit via `host.docker.internal:7880` (`extra_hosts: host-gateway`); unverified. LiveKit is not used by the app yet (M5).
-- `use_external_ip` in livekit.yaml is set by mode in `install.sh`; LAN mode may also need an explicit `node_ip`.
-- Docker image tags are pinned by tag, not yet by digest.
-- `Keyring.blindIndex` derives its key from the *current* master key, so rotating the master key requires re-indexing search tokens (message bodies stay readable). Design the re-index job in M3 (see ADR-006).
-- Config loads one master key (id 0) only; multi-key rotation needs config support before the first rotation (`Keyring` itself supports it).
-- `must_change_password` column exists but is not enforced anywhere yet.
-- No account deletion yet (needs the retention rules from open question 6).
-- Sessions TTL in Redis relies on the KV clock; the absolute timeout is checked in app code with `ctx.now`/`SessionService.now`.
-- `RedisKV.incr` sets the TTL in a second command (repaired on the next call if a crash happens between them).
-- Web dev: the dev API prints `http://localhost:5173/setup`; `PUBLIC_ORIGIN` must match the browser origin or every POST fails with `bad_origin`.
-- Screenshots in the in-app browser were sometimes blank/stale; `read_page`, `find` and `get_page_text` were reliable.
+- LiveKit uses `network_mode: host`; port 7880 may be reachable directly, bypassing Caddy. Not used by the app until M5.
+- Docker image tags are pinned by tag, not by digest. `use_external_ip`/`node_ip` for LAN mode untested.
+- `Keyring.blindIndex` derives from the *current* master key: rotating the key requires re-indexing search tokens (ADR-006). Config loads one master key (id 0) only.
+- Single API instance only: Socket.IO has no Redis adapter (ADR-035). Add `@socket.io/redis-adapter` before running more than one API process.
+- Channels do not inherit overwrites from their category; the overwrite UI manages role overwrites only (the API also supports per-member overwrites).
+- No ownership transfer for servers; no nicknames UI (`server_members.nickname` exists); owners cannot leave (must delete).
+- Voice channels exist as data and show greyed out; they cannot be joined (M5).
+- Unread is a dot per channel in the open server only; no mention counts and no rail badges for other servers yet.
+- Messages: plain text only (no markdown/links/emoji picker yet), 4000 chars, 10 per 10 s per user.
+- Account deletion is not designed yet (needs retention rules); `must_change_password` is not enforced; failed-login attempts are not audited by design.
+- Web bundle is one 523 kB chunk (160 kB gzip); code-splitting can wait.
+- The seeded category is named "Text channels" in English in the database (not translated).
+- The in-app browser's screenshots often lag behind the DOM; `read_page`/`find`/JS queries are reliable.
 
-## Open questions for the owner (from PLAN.md section 10)
+## Smaller open questions (ask when relevant)
 
-1. Domain name? Public VPS, LAN/VPN, or both?
-2. VPS specs (CPU, RAM, bandwidth)?
-3. Default language: English or Persian? Persian-first branding? (UI currently follows the browser language, English fallback.)
-4. Who can create servers: everyone, or admins/approved users?
-5. Can platform admins delete users' messages for abuse, or only suspend accounts?
-6. Message retention limit (auto-delete after N months)? (also needed to design account deletion)
-7. E2EE for DMs on the roadmap after v1?
-8. Enable ClamAV scanning if RAM allows?
+Account-deletion rules, call-size defaults, whether channel permissions should inherit from categories, per-user server limit (currently 10 owned), notification sounds.
 
 ## Environment notes
 
 - Windows 11, PowerShell/Git Bash. Node v24.20.0. pnpm is **not** installed globally: use `corepack pnpm@9.15.4 <cmd>`. Docker, Postgres and Redis are **not** installed.
-- Run all tests: `corepack pnpm@9.15.4 -r test`; typecheck: `corepack pnpm@9.15.4 -r lint`; web build: `corepack pnpm@9.15.4 --filter @kenareham/web build`.
-- Dev servers (no Docker needed, embedded in-memory Postgres, data lost on restart): use `.claude/launch.json` (`kenareham-api` on :3000, `kenareham-web` on :5173). The setup token is printed in the API log on every start while no user exists.
-- Test accounts used in manual runs were created in the in-memory dev DB only and are gone after restart.
+- Run all tests: `corepack pnpm@9.15.4 -r test`; typecheck: `-r lint`; builds: `-r build`.
+- Dev servers (no Docker, embedded in-memory Postgres, data lost on restart): `.claude/launch.json` (`kenareham-api` :3000, `kenareham-web` :5173). The setup token is printed in the API log while no user exists.
+- Manual multi-user tests: the browser pane holds one session, so a second user is simulated with a small Node script (register with a referral code, join by invite, `socket.io-client`); scripts live in the session scratchpad, not in the repo.
+- Test accounts exist only in the in-memory dev DB.

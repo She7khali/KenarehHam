@@ -1,0 +1,135 @@
+import { useQuery } from '@tanstack/react-query';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { api, type ServerSummary } from '../api';
+import { isAdmin, useAuth } from '../auth';
+import { Prefs } from '../components/Prefs';
+import { SocketProvider, useSocket } from '../socket';
+import { CreateJoinModal } from './Modals';
+
+interface NavState {
+  navOpen: boolean;
+  setNavOpen: (v: boolean) => void;
+}
+const NavCtx = createContext<NavState>({ navOpen: false, setNavOpen: () => {} });
+export const useNav = () => useContext(NavCtx);
+
+const initials = (name: string) => {
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? '?') + (parts.length > 1 ? (parts[1][0] ?? '') : '')).toUpperCase();
+};
+
+export function AppShell() {
+  return (
+    <SocketProvider>
+      <Shell />
+    </SocketProvider>
+  );
+}
+
+function Shell() {
+  const { t } = useTranslation();
+  const { user, logout } = useAuth();
+  const { connected } = useSocket();
+  const nav = useNavigate();
+  const loc = useLocation();
+  const [navOpen, setNavOpen] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [joinOpen, setJoinOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const serversQ = useQuery({ queryKey: ['servers'], queryFn: () => api.get<{ servers: ServerSummary[] }>('/api/me/servers') });
+  const servers = serversQ.data?.servers ?? [];
+  const activeServerId = /^\/s\/([^/]+)/.exec(loc.pathname)?.[1];
+
+  useEffect(() => setNavOpen(false), [loc.pathname]);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [menu]);
+
+  return (
+    <NavCtx.Provider value={{ navOpen, setNavOpen }}>
+      <div className={`app${navOpen ? ' nav-open' : ''}`}>
+        <nav className="rail" aria-label={t('chat.servers')}>
+          <Link to="/" className={`rail-btn${loc.pathname === '/' ? ' active' : ''}`} title={t('nav.home')} aria-label={t('nav.home')}>
+            K
+          </Link>
+          <div className="rail-sep" />
+          {servers.map((s) => (
+            <Link key={s.id} to={`/s/${s.id}`} className={`rail-btn${activeServerId === s.id ? ' active' : ''}`} title={s.name} aria-label={s.name}>
+              {initials(s.name)}
+            </Link>
+          ))}
+          <button className="rail-btn add" onClick={() => setJoinOpen(true)} title={t('chat.addServer')} aria-label={t('chat.addServer')}>
+            +
+          </button>
+          <div className="rail-spacer" />
+          <div style={{ position: 'relative' }} ref={menuRef}>
+            <button className="rail-btn" onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu} title={user?.displayName} aria-label={t('nav.account')}>
+              {(user?.displayName[0] ?? '?').toUpperCase()}
+              <span className="avatar" style={{ display: 'none' }} />
+            </button>
+            {menu && (
+              <div className="menu" role="menu" style={{ insetInlineStart: '110%', bottom: 0 }}>
+                <div className="small muted" style={{ padding: '.4rem .7rem' }}>
+                  {user?.displayName} <span className="ltr">@{user?.username}</span>
+                  <div>{connected ? '● ' + t('chat.connected') : '○ ' + t('chat.reconnecting')}</div>
+                </div>
+                <hr />
+                <button role="menuitem" onClick={() => { nav('/account'); setMenu(false); }}>
+                  {t('nav.account')}
+                </button>
+                {isAdmin(user) && (
+                  <button role="menuitem" onClick={() => { nav('/admin'); setMenu(false); }}>
+                    {t('nav.admin')}
+                  </button>
+                )}
+                <hr />
+                <div style={{ padding: '.3rem .7rem' }}>
+                  <Prefs />
+                </div>
+                <hr />
+                <button
+                  role="menuitem"
+                  className="danger"
+                  onClick={async () => {
+                    await logout();
+                    nav('/login', { replace: true });
+                  }}
+                >
+                  {t('nav.logout')}
+                </button>
+              </div>
+            )}
+          </div>
+        </nav>
+        {navOpen && <div className="nav-scrim" onClick={() => setNavOpen(false)} />}
+        <Outlet />
+      </div>
+      {joinOpen && <CreateJoinModal onClose={() => setJoinOpen(false)} />}
+    </NavCtx.Provider>
+  );
+}
+
+/** Frame for pages that are not a server (home, account, admin). */
+export function PageFrame() {
+  const { setNavOpen } = useNav();
+  return (
+    <section className="main">
+      <div className="chat-head mobile-bar">
+        <button className="small" onClick={() => setNavOpen(true)} aria-label="Menu">
+          ☰
+        </button>
+      </div>
+      <div className="main-scroll">
+        <div className="page">
+          <Outlet />
+        </div>
+      </div>
+    </section>
+  );
+}

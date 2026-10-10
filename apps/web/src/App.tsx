@@ -9,7 +9,10 @@ import { ReferralsPage } from './pages/admin/Referrals';
 import { UsersPage } from './pages/admin/Users';
 import { AccountPage } from './pages/Account';
 import { LoginPage, RegisterPage, ResetPasswordPage, SetupPage } from './pages/AuthPages';
-import { HomePage, Shell } from './pages/Shell';
+import { AppShell, PageFrame } from './chat/AppShell';
+import { ServerView } from './chat/ServerView';
+import { HomePage, JoinPage } from './pages/Home';
+import { ServersPage } from './pages/admin/Servers';
 
 export function App() {
   const { t } = useTranslation();
@@ -30,15 +33,20 @@ export function App() {
       <Route path="/register" element={guest(<RegisterPage />)} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
 
-      <Route element={user ? <Shell /> : <Navigate to="/login" replace state={{ from: loc.pathname }} />}>
-        <Route index element={<HomePage />} />
-        <Route path="account" element={<AccountPage />} />
-        <Route path="admin" element={isAdmin(user) ? <AdminLayout /> : <Navigate to="/" replace />}>
-          <Route index element={<OverviewPage />} />
-          <Route path="referrals" element={<ReferralsPage />} />
-          <Route path="users" element={<UsersPage />} />
-          <Route path="audit" element={<AuditPage />} />
-          <Route path="settings" element={<SettingsPage />} />
+      <Route element={user ? <AppShell /> : <Navigate to="/login" replace state={{ from: loc.pathname }} />}>
+        <Route path="s/:serverId/:channelId?" element={<ServerView />} />
+        <Route element={<PageFrame />}>
+          <Route index element={<HomePage />} />
+          <Route path="join/:code" element={<JoinPage />} />
+          <Route path="account" element={<AccountPage />} />
+          <Route path="admin" element={isAdmin(user) ? <AdminLayout /> : <Navigate to="/" replace />}>
+            <Route index element={<OverviewPage />} />
+            <Route path="referrals" element={<ReferralsPage />} />
+            <Route path="users" element={<UsersPage />} />
+            <Route path="servers" element={<ServersPage />} />
+            <Route path="audit" element={<AuditPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+          </Route>
         </Route>
       </Route>
 

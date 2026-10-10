@@ -15,7 +15,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const hasBody = method !== 'GET' && method !== 'DELETE';
+  const hasBody = method !== 'GET' && (method !== 'DELETE' || body !== undefined);
   const res = await fetch(url, {
     method,
     credentials: 'same-origin',
@@ -41,7 +41,7 @@ export const api = {
   post: <T = void>(url: string, body?: unknown) => request<T>('POST', url, body),
   put: <T>(url: string, body?: unknown) => request<T>('PUT', url, body),
   patch: <T>(url: string, body?: unknown) => request<T>('PATCH', url, body),
-  del: <T = void>(url: string) => request<T>('DELETE', url),
+  del: <T = void>(url: string, body?: unknown) => request<T>('DELETE', url, body),
 };
 
 export interface User {
@@ -53,6 +53,9 @@ export interface User {
   locale: string;
   totpEnabled: boolean;
   mustChangePassword: boolean;
+  canCreateServers: boolean;
+  /** the stored switch an admin toggles (admins always can create servers) */
+  canCreateServersFlag: boolean;
   createdAt: string;
   lastLoginAt: string | null;
 }
@@ -86,4 +89,77 @@ export interface ReferralCode {
 export interface Page<T> {
   items: T[];
   nextCursor: string | number | null;
+}
+
+// ---- servers & chat ----
+export interface ServerSummary {
+  id: string;
+  name: string;
+  description: string;
+  ownerId: string;
+  suspended: boolean;
+  createdAt: string;
+}
+
+export interface Role {
+  id: string;
+  name: string;
+  color: string | null;
+  permissions: string;
+  position: number;
+  isEveryone: boolean;
+}
+
+export interface Channel {
+  id: string;
+  serverId: string;
+  type: 'text' | 'voice' | 'category';
+  name: string;
+  topic: string;
+  position: number;
+  parentId: string | null;
+  permissions: string;
+  lastMessageId: string | null;
+  lastReadId: string | null;
+}
+
+export interface ServerDetail {
+  server: ServerSummary;
+  me: { permissions: string; isOwner: boolean; roleIds: string[]; highestPosition: number };
+  roles: Role[];
+  channels: Channel[];
+  memberCount: number;
+}
+
+export interface Member {
+  userId: string;
+  username: string;
+  displayName: string;
+  nickname: string | null;
+  joinedAt: string;
+  roleIds: string[];
+  isOwner: boolean;
+}
+
+export interface Msg {
+  id: string;
+  channelId: string;
+  author: { id: string; username: string; displayName: string };
+  content: string;
+  createdAt: string;
+  editedAt: string | null;
+  /** client-only state for optimistic sends */
+  pending?: boolean;
+  failed?: boolean;
+}
+
+export interface Invite {
+  id: string;
+  code: string;
+  maxUses: number | null;
+  uses: number;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdBy: string;
+  createdAt: string;
 }

@@ -111,3 +111,64 @@ Format: **Context -> Decision -> Alternatives rejected -> Consequences.**
 ### ADR-023: Production images: Caddy carries the web build
 - Date: 2026-10-11
 - Decision: `deploy/caddy/Dockerfile` builds the SPA and copies it into the Caddy image, so there is no separate `web` service. API image is multi-stage and uses `pnpm deploy --prod`. Both are **unverified** until built on a Docker host.
+
+---
+
+## Owner answers to the open questions (2026-10-11)
+
+Answers given by the owner after M1. Where the owner's wording was open to interpretation, the interpretation is stated and can be corrected.
+
+### ADR-024: Deployment = public VPS with a domain
+- Default install mode is `public` (Let's Encrypt). LAN mode stays supported and tested but is no longer the default.
+
+### ADR-025: Sizing target = 4 vCPU / 8 GB RAM
+- Plan for 100-500 users and video calls of about 10-25 people. ClamAV (about 1 GB) fits. Limits (upload size, call size) stay configurable in the admin dashboard.
+
+### ADR-026: Default UI language = English
+- Visitors get English unless they explicitly pick another language (saved in the browser; then synced to the profile). The previous "follow browser language" behaviour was removed (`apps/web/src/i18n.ts`). Persian stays fully supported; Persian-first branding is not wanted.
+
+### ADR-027: Server creation = admins, plus members the admins approve
+- Interpretation: a per-user flag `can_create_servers` (default off) that admins/owner can switch on in the admin dashboard; admins and the owner can always create servers. Needs a users-table migration and a toggle in the user modal (M2).
+
+### ADR-028: Moderation = member reports, admins review only the reported message
+- Owner's wording: a reported message is automatically sent to admins for checking.
+- Interpretation: a member reports a message (with an optional reason); the system automatically places that one message (decrypted for the reviewer, plus reporter/author/server/channel/time) in an admin "Reports" queue. Admins see only reported messages, never browse content. Actions: dismiss, delete the message, suspend the author; every view/action is written to the audit log. Server owners/moderators moderate inside their own servers as usual. Reports for E2EE DMs (ADR-030) must carry the reporter's attached copy.
+- Supersedes the assumption in ADR-009 that admins have no access at all: they have access only to reported messages.
+
+### ADR-029: Retention = per server, with a platform-wide override
+- Each server owner sets how long its messages/files are kept (including "forever"). The platform owner can force a platform-wide maximum from the admin dashboard that overrides any server setting. Enforced by the worker (M3+). Account-deletion rules are designed on top of this (to do).
+
+### ADR-030: E2EE = DMs and group DMs only, chosen when the conversation is created
+- Owner's wording: "E2EE for all messages but members can choose before starting a DM".
+- Decision (confirmed scope: DMs and group DMs only): at creation the member picks "Private (E2EE)" or "Standard"; the mode is fixed for that conversation. Server channels are never E2EE. E2EE conversations have no server-side search and no server-side moderation (see ADR-028). Standard DMs keep the server-side encryption of ADR-006.
+- Timing: implemented after v1, but the DM schema in M4 must already carry an `encryption_mode` column so nothing needs migrating later.
+
+### ADR-031: Antivirus = optional ClamAV service with owner-controlled policy
+- Interpretation: ClamAV ships as an optional compose service. The owner decides where scanning is required: a platform default (off/on), per-server override, and per-user "must scan" forcing. Uploads that must be scanned are rejected if the scanner is unreachable. Implemented with uploads in M3.
+
+---
+
+## Milestone 2 decisions (2026-10-11)
+
+### ADR-032: Black and gold visual identity
+- Source: owner ("gold and black and fancy"). Dark = near-black surfaces + warm ivory text + gold gradient accents; light = ivory + deep gold with a dark rail. Cinzel for headings/brand (Latin only; Persian falls back to Vazirmatn), Inter + Vazirmatn for body, all self-hosted via `@fontsource` so the strict CSP and the no-third-party rule hold. Colours are CSS variables in `styles.css`; change them there.
+
+### ADR-033: Authorization lives in one module; hidden things are 404
+- `services/access.ts` loads a member's roles and a channel's overwrites and calls the shared `computePermissions`. Every REST handler and every socket subscription goes through it. Non-members get 404 for servers, channels and messages (so existence is not leaked); 403 only when the caller can see the thing but lacks the right. Channels do not inherit category overwrites (kept simple; revisit if needed).
+
+### ADR-034: Role hierarchy = numeric positions (higher = more senior)
+- @everyone is 0, new roles start at 1 and push the rest up, so the first-created role ends up on top until reordered (`PUT /servers/:id/roles/order`). Rules: you can only create/edit/delete/assign/move roles strictly below your own highest role; you can only grant permissions you hold (Administrator holds all); kick/ban need to outrank the target; the server owner outranks everyone and cannot be kicked, banned or demoted.
+
+### ADR-035: Realtime = Socket.IO, single API instance, no Redis adapter yet
+- Rooms: `user:<id>`, `srv:<id>` (membership/presence/structure events), `ch:<id>` (messages, typing). Clients must `channel.subscribe`; the server checks view + read-history before joining the room and re-checks after any role, overwrite, ban, kick, suspension or deletion (`revalidateServer`, `removeUserFromServer`, `dropServer`). Presence = "user has at least one socket" via `fetchSockets()`.
+- The plan mentioned the Redis adapter; one VPS needs one API process, so it is deferred. Running several API instances requires adding `@socket.io/redis-adapter` first (rooms and `fetchSockets` then work cluster-wide).
+- Verified by mutation: sabotaging the kick logic or the revalidation logic makes the matching realtime test fail.
+
+### ADR-036: Messages are hard-deleted; plaintext never stored
+- Body is sealed with `Keyring` (purpose `messages`, AAD `msg:<id>`) so a row cannot be swapped. Edit re-seals. Delete removes the row. A message that cannot be decrypted renders as "[unreadable message]" instead of breaking the page. Search index (blind index) and the report queue (ADR-028) arrive in M3.
+
+### ADR-037: Unread = last-read id per user and channel
+- `read_states(user, channel, last_read_id)`; the server detail reports `lastMessageId` and `lastReadId` per visible channel; the UI shows a dot when last > read. Authors' own messages count as read. Mention counts come with mentions (M3). The client subscribes to all readable text channels of the open server to keep dots live; other servers' unread is not shown on the rail yet.
+
+### ADR-038: Server invites are separate from referral codes
+- A server invite (8 chars, optional expiry/max uses, revocable) only joins a server and needs an existing account; a referral code creates an account. Both use the same atomic claim pattern (single guarded UPDATE in the same transaction as the insert). Share link format: `/join/<code>`.

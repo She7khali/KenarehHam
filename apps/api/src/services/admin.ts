@@ -189,6 +189,13 @@ export async function setUserRole(ctx: AppContext, actor: Actor, id: string, rol
   await audit(ctx, actor, 'user.role_change', 'user', id, { from: target.role, to: role });
 }
 
+export async function setCanCreateServers(ctx: AppContext, actor: Actor, id: string, value: boolean) {
+  const target = await loadUser(ctx, id);
+  if (target.role !== 'user') throw badRequest('not_needed', 'Administrators can always create servers.');
+  await ctx.db.update(users).set({ canCreateServers: value }).where(eq(users.id, id));
+  await audit(ctx, actor, 'user.can_create_servers', 'user', id, { value });
+}
+
 // ---- audit & settings ----
 
 export async function listAudit(ctx: AppContext, opts: { before?: number; action?: string; actorId?: string; limit: number }) {

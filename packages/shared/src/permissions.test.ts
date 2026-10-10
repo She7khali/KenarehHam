@@ -92,3 +92,25 @@ describe('search normalization', () => {
     expect(tokenize('Hello, hello WORLD! a')).toEqual(['hello', 'world']);
   });
 });
+
+import { CHANNEL_PERMS, PERMISSION_GROUPS, parsePerms, permissionNames, permsToString } from './permissions';
+
+describe('permission wire format', () => {
+  it('round-trips through strings', () => {
+    const p = Permission.ViewChannel | Permission.ManageRoles;
+    expect(parsePerms(permsToString(p))).toBe(p);
+    expect(permissionNames(p).sort()).toEqual(['ManageRoles', 'ViewChannel']);
+  });
+
+  it('rejects junk and unknown bits', () => {
+    expect(() => parsePerms('abc')).toThrow();
+    expect(() => parsePerms('-1')).toThrow();
+    expect(() => parsePerms((1n << 40n).toString())).toThrow();
+  });
+
+  it('UI groups cover every permission exactly once', () => {
+    const listed = PERMISSION_GROUPS.flatMap((g) => g.perms).sort();
+    expect(listed).toEqual(Object.keys(Permission).sort());
+    expect(CHANNEL_PERMS.every((n) => n in Permission)).toBe(true);
+  });
+});

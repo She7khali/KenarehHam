@@ -1,4 +1,4 @@
-# HTTP API reference (v0.2.0)
+# HTTP API reference (v0.3.0)
 
 Base path `/api`. JSON in, JSON out. Errors: `{ "error": { "code": "snake_case", "message": "...", "issues"?: [{path,message}] } }`.
 Authentication: session cookie (`__Host-kn_session` over HTTPS, `kn_session` in dev), `HttpOnly; Secure; SameSite=Strict`.
@@ -33,6 +33,50 @@ Source of truth: `apps/api/src/http/routes-*.ts`. Update this file when routes c
 | POST | `/auth/2fa/enable` | `{code}` -> `{recoveryCodes:[8]}` (shown once) |
 | POST | `/auth/2fa/disable` | `{password, code}`; 204 |
 
+## Servers, channels, roles, invites (any signed-in user; server rights come from roles)
+
+Non-members get 404 for everything below; `403 server_suspended` while a server is suspended. "Perm" = server permission needed (owner and Administrator always pass).
+
+| Method | Path | Perm / notes |
+|---|---|---|
+| GET | `/me/servers` | servers I am in |
+| POST | `/servers` | `{name, description?}`; needs `canCreateServers` (admins/owner always); max 10 owned for members |
+| GET | `/servers/:id` | `{server, me:{permissions,isOwner,roleIds,highestPosition}, roles, channels[{...,permissions,lastMessageId,lastReadId}], memberCount}`; only channels I can view |
+| PATCH / DELETE | `/servers/:id` | ManageServer / owner only (`{confirmName}` must equal the name) |
+| POST | `/servers/:id/leave` | owner cannot leave |
+| GET | `/servers/:id/members` | `{members:[{userId,username,displayName,nickname,roleIds,isOwner,joinedAt}]}` |
+| GET | `/servers/:id/presence` | `{online:[userId]}` |
+| POST | `/servers/:id/members/:userId/kick` / `ban` | KickMembers / BanMembers, must outrank target; ban takes `{reason?}` |
+| GET | `/servers/:id/bans`, DELETE `/servers/:id/bans/:userId` | BanMembers |
+| PUT | `/servers/:id/members/:userId/roles` | `{roleIds}`; ManageRoles, roles below mine only |
+| POST | `/servers/:id/roles` | `{name,color?,permissions}`; ManageRoles; cannot grant what I lack |
+| PATCH / DELETE | `/servers/:id/roles/:roleId` | ManageRoles; @everyone: permissions only, not deletable |
+| PUT | `/servers/:id/roles/order` | `{roleIds}` every non-@everyone role, most senior first |
+| POST | `/servers/:id/channels` | `{name,type:text|voice|category,topic?,parentId?}`; ManageChannels; text names are lower-cased with dashes |
+| PATCH / DELETE | `/channels/:id` | ManageChannels (deleting a category keeps its children) |
+| GET / PUT | `/channels/:id/overwrites` | ManageChannels; `{targetType:role|member,targetId,allow,deny}` (decimal bit strings, must not overlap) |
+| DELETE | `/channels/:id/overwrites/:targetType/:targetId` | ManageChannels |
+| POST | `/servers/:id/invites` | CreateInvite; `{maxUses|null, expiresInHours|null}` -> `{code,...}` |
+| GET | `/servers/:id/invites`, DELETE `/servers/:id/invites/:inviteId` | ManageServer (creator may revoke own) |
+| GET | `/invites/:code` | preview `{server:{id,name,description},memberCount}` |
+| POST | `/invites/:code/join` | `{serverId, alreadyMember}`; banned -> 403 `banned`; atomic use count |
+
+### Messages
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/channels/:id/messages?before&limit<=100` | needs ViewChannel + ReadHistory; newest first `{items,hasMore}` |
+| POST | `/channels/:id/messages` | `{content}` 1-4000 chars after trim; SendMessages; 10 / 10 s per user |
+| PATCH | `/messages/:id` | author only |
+| DELETE | `/messages/:id` | author, or ManageMessages; hard delete |
+| POST | `/channels/:id/read` | `{messageId}`; never moves backwards |
+
+### Realtime (Socket.IO, path `/socket.io`, same session cookie, Origin must match)
+
+Client -> server: `channel.subscribe {channelId}` (ack `{ok}`), `channel.unsubscribe {channelId}`, `typing {channelId}` (max 1 per 2 s; needs SendMessages).
+Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId}`, `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
+More than 40 client events per 10 s disconnects the socket.
+
 ## Admin (role `admin` or `owner`; otherwise 401/403)
 
 | Method | Path | Notes |
@@ -49,6 +93,9 @@ Source of truth: `apps/api/src/http/routes-*.ts`. Update this file when routes c
 | POST | `/admin/users/:id/reset-password` | `{code, expiresAt}` (code shown once) |
 | POST | `/admin/users/:id/reset-2fa` | 204; also signs the user out |
 | POST | `/admin/users/:id/role` | `{role:"admin"|"user"}`; owner only |
+| POST | `/admin/users/:id/can-create-servers` | `{value:boolean}`; normal members only (400 `not_needed` for admins) |
+| GET | `/admin/servers` | `{servers:[{id,name,ownerName,members,suspended,createdAt}]}`, no message content |
+| POST | `/admin/servers/:id/suspend` / `unsuspend` | suspended servers refuse all member actions; sockets are dropped |
 | GET | `/admin/audit?limit&before&action&actorId` | newest first by `seq` |
 | GET | `/admin/audit/verify` | `{ok, checked, brokenAtSeq?}` |
 | GET/PUT | `/admin/settings` | `{registrationEnabled}` |
@@ -57,4 +104,4 @@ Role rules: nobody can act on themselves destructively or on the owner; admins m
 
 ## Audit actions currently written
 
-`setup.owner_created`, `user.register`, `auth.login`, `auth.password_changed`, `auth.password_reset_used`, `auth.2fa_enabled`, `auth.2fa_disabled`, `auth.recovery_code_used`, `referral.create`, `referral.revoke`, `user.disable`, `user.enable`, `user.force_logout`, `user.password_reset_issued`, `user.2fa_reset`, `user.role_change`, `settings.update`. Failed logins are deliberately not audited (log noise under attack); no secrets or IPs are stored.
+`setup.owner_created`, `user.register`, `auth.login`, `auth.password_changed`, `auth.password_reset_used`, `auth.2fa_enabled`, `auth.2fa_disabled`, `auth.recovery_code_used`, `referral.create`, `referral.revoke`, `user.disable`, `user.enable`, `user.force_logout`, `user.password_reset_issued`, `user.2fa_reset`, `user.role_change`, `user.can_create_servers`, `server.create`, `server.delete`, `server.suspend`, `server.unsuspend`, `settings.update`. Failed logins are deliberately not audited (log noise under attack); no secrets or IPs are stored.

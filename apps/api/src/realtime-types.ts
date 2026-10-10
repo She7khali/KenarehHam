@@ -1,0 +1,30 @@
+/** What services need from the realtime layer (implemented with Socket.IO in realtime.ts). */
+export interface Realtime {
+  toChannel(channelId: string, event: string, payload: unknown): void;
+  toServer(serverId: string, event: string, payload: unknown): void;
+  toUser(userId: string, event: string, payload: unknown): void;
+  /** Re-check every socket's channel subscriptions in this server (after role/overwrite changes). */
+  revalidateServer(serverId: string): Promise<void>;
+  addUserToServer(userId: string, serverId: string): Promise<void>;
+  removeUserFromServer(userId: string, serverId: string): Promise<void>;
+  /** Server deleted/suspended: remove every socket from it. */
+  dropServer(serverId: string): Promise<void>;
+  disconnectSession(sid: string): void;
+  onlineUserIds(serverId: string): Promise<string[]>;
+  close(): Promise<void>;
+}
+
+export const noopRealtime: Realtime = {
+  toChannel() {},
+  toServer() {},
+  toUser() {},
+  async revalidateServer() {},
+  async addUserToServer() {},
+  async removeUserFromServer() {},
+  async dropServer() {},
+  disconnectSession() {},
+  async onlineUserIds() {
+    return [];
+  },
+  async close() {},
+};

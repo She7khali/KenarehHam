@@ -105,3 +105,36 @@ export function computePermissions(input: ComputeInput): bigint {
 
   return perms;
 }
+
+// ---------------------------------------------------------------------------
+// Wire format + UI metadata
+// ---------------------------------------------------------------------------
+
+/** Permissions travel as decimal strings (JSON has no bigint). */
+export function permsToString(p: bigint): string {
+  return p.toString(10);
+}
+
+export function parsePerms(s: string): bigint {
+  if (!/^\d{1,20}$/.test(s)) throw new Error('Invalid permission value');
+  const v = BigInt(s);
+  if ((v & ~ALL_PERMISSIONS) !== 0n) throw new Error('Unknown permission bits');
+  return v;
+}
+
+export function permissionNames(p: bigint): PermissionName[] {
+  return (Object.keys(Permission) as PermissionName[]).filter((k) => has(p, Permission[k]));
+}
+
+/** Grouping used by the role editor UI. */
+export const PERMISSION_GROUPS: Array<{ id: string; perms: PermissionName[] }> = [
+  { id: 'general', perms: ['ViewChannel', 'CreateInvite'] },
+  { id: 'text', perms: ['SendMessages', 'ReadHistory', 'AttachFiles', 'AddReactions', 'MentionEveryone', 'CreateThreads', 'ManageMessages'] },
+  { id: 'voice', perms: ['Connect', 'Speak', 'Video', 'MuteMembers'] },
+  { id: 'admin', perms: ['ManageChannels', 'ManageRoles', 'ManageServer', 'KickMembers', 'BanMembers', 'Administrator'] },
+];
+
+/** Permissions that make sense as per-channel overwrites (no server-wide powers). */
+export const CHANNEL_PERMS: PermissionName[] = [
+  'ViewChannel', 'SendMessages', 'ReadHistory', 'AttachFiles', 'AddReactions', 'MentionEveryone', 'CreateThreads', 'ManageMessages', 'Connect', 'Speak', 'Video', 'MuteMembers',
+];

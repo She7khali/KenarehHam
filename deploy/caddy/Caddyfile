@@ -28,7 +28,10 @@
 	handle /api/* {
 		reverse_proxy api:3000
 	}
-	# TODO(M2): handle /socket.io/* { reverse_proxy api:3000 }
+	# Realtime: Caddy proxies the WebSocket upgrade automatically
+	handle /socket.io/* {
+		reverse_proxy api:3000
+	}
 
 	# Single-page app: serve the built web app, fall back to index.html for client-side routes.
 	handle {

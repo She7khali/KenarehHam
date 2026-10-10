@@ -6,7 +6,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 .
 ├── CLAUDE.md                  Rules + maintenance protocol for Claude (auto-read)
 ├── CHANGELOG.md               Per-version change log with weight tags
-├── package.json               Root: workspace scripts, version source of truth (0.2.0)
+├── package.json               Root: workspace scripts, version source of truth (0.3.0)
 ├── pnpm-workspace.yaml        Workspaces: apps/*, packages/*
 ├── pnpm-lock.yaml             Lockfile
 ├── tsconfig.base.json         Shared strict TS config
@@ -43,6 +43,8 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── config.ts            loadConfig, readSecret (NAME_FILE), refuses insecure production config
 │   │       ├── context.ts           AppContext / ReqMeta types
 │   │       ├── app.ts               buildApp(): hooks (flood limit, CSRF origin), error handler, route registration
+│   │       ├── realtime.ts          Socket.IO: auth by cookie, rooms, subscribe checks, revalidation, presence, typing
+│   │       ├── realtime-types.ts    Realtime interface + no-op default used by services/tests
 │   │       ├── crypto.ts            Keyring: AES-256-GCM seal/open, HKDF, rotation, blind index (+ .test.ts)
 │   │       ├── audit.ts             writeAudit (hash chain, advisory lock), verifyAuditChain, stableStringify
 │   │       ├── kv.ts                KV interface + MemoryKV (dev/tests) + RedisKV (prod)
@@ -57,12 +59,16 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── services/common.ts   DTOs (toUserDto), settings helpers, zod field schemas, codeKey
 │   │       ├── services/auth.ts     register, login, login 2FA, change/reset password, 2FA setup/enable/disable
 │   │       ├── services/setup.ts    first-owner bootstrap token + completeSetup
-│   │       ├── services/admin.ts    overview, referral codes, users, audit, settings, role rules
+│   │       ├── services/admin.ts    overview, referral codes, users, audit, settings, role rules, can-create-servers
+│   │       ├── services/access.ts   MemberCtx loading, server/channel permission evaluation, hierarchy helpers
+│   │       ├── services/servers.ts  servers, members, kick/ban, roles (+order), channels, overwrites, invites, admin server list
+│   │       ├── services/messages.ts send/list/edit/delete/mark-read (encrypted bodies)
 │   │       ├── http/guards.ts       cookie helpers, requireAuth / requireAdmin
 │   │       ├── http/routes-public.ts  /health, /public-config, /setup
 │   │       ├── http/routes-auth.ts    /auth/* endpoints
+│   │       ├── http/routes-servers.ts /me/servers, /servers/*, /channels/*, /invites/*, /messages/*
 │   │       ├── http/routes-admin.ts   /admin/* endpoints
-│   │       └── test/                helpers.ts + register.test.ts, auth.test.ts, admin.test.ts (integration, PGlite)
+│   │       └── test/                helpers.ts (+makeWorld) + register, auth, admin, servers, messages, realtime tests (PGlite + real sockets)
 │   ├── web/                   React 19 + Vite SPA
 │   │   ├── index.html, vite.config.ts (dev proxy /api -> :3000), tsconfig.json
 │   │   └── src/
@@ -71,15 +77,18 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── auth.tsx             AuthProvider/useAuth (me + public-config queries, logout)
 │   │       ├── i18n.ts, theme.ts    i18next (en/fa, RTL), dark/light
 │   │       ├── i18n.test.ts         Locale key/placeholder parity tests
+│   │       ├── i18n-usage.test.ts   Every t('key') used in source exists in en.json
+│   │       ├── socket.tsx           SocketProvider: one WebSocket, presence set, server/servers.changed -> cache invalidation
+│   │       ├── chat/                Chat application: AppShell (rail, user menu, PageFrame), ServerView (sidebar, members), ChatView (messages, composer), useMessages (reducer + live events), Modals (join/create/invite/channel/member), ServerSettings (roles, channels+overwrites, invites, bans)
 │   │       ├── styles.css           All styling (CSS variables, logical properties for RTL)
 │   │       ├── locales/en.json, fa.json
 │   │       ├── components/ui.tsx    TextField, Alert, Modal, CopyButton, error translation, fmtDate
 │   │       ├── components/Prefs.tsx Language + theme switchers
 │   │       └── pages/
 │   │           ├── AuthPages.tsx    Login (+2FA), Register, Setup, ResetPassword
-│   │           ├── Shell.tsx        Top bar layout + Home
+│   │           ├── Home.tsx         HomePage + JoinPage (/join/<code>)
 │   │           ├── Account.tsx      Profile, password, 2FA (QR), sessions, appearance
-│   │           └── admin/           AdminLayout, Overview, Referrals, Users, AuditAndSettings
+│   │           └── admin/           AdminLayout, Overview, Referrals, Users, Servers, AuditAndSettings
 │   └── worker/                (planned) BullMQ jobs: push, thumbnails, cleanup, backups
 └── docs/
     ├── README.md              Index of memory docs
@@ -101,7 +110,12 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 | Login, register, 2FA logic | `apps/api/src/services/auth.ts` |
 | Brute-force limits | `apps/api/src/security/rate-limit.ts` |
 | Session handling | `apps/api/src/security/sessions.ts`, `http/guards.ts` |
-| Admin operations and role hierarchy | `apps/api/src/services/admin.ts` |
+| Admin operations and platform role hierarchy | `apps/api/src/services/admin.ts` |
+| Server permissions / who can see what | `apps/api/src/services/access.ts` |
+| Server, role, channel, invite logic | `apps/api/src/services/servers.ts` |
+| Message encryption + rules | `apps/api/src/services/messages.ts` |
+| Realtime access control | `apps/api/src/realtime.ts` |
+| Colours / theme | `apps/web/src/styles.css` (CSS variables at the top) |
 | Audit hash chain | `apps/api/src/audit.ts` |
 | DB tables / migrations | `apps/api/src/db/schema.ts`, `apps/api/drizzle/` |
 | Endpoint list | `docs/API.md` |

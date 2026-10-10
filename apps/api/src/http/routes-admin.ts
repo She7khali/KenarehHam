@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context';
 import * as admin from '../services/admin';
+import * as servers from '../services/servers';
 import { makeGuards } from './guards';
 
 const idParam = z.object({ id: z.string().min(1).max(40) });
@@ -65,6 +66,23 @@ export function adminRoutes(ctx: AppContext) {
     app.post('/admin/users/:id/role', async (req, reply) => {
       const body = z.object({ role: z.enum(['admin', 'user']) }).parse(req.body);
       await admin.setUserRole(ctx, actor(req), idParam.parse(req.params).id, body.role);
+      return reply.code(204).send();
+    });
+
+    app.post('/admin/users/:id/can-create-servers', async (req, reply) => {
+      const body = z.object({ value: z.boolean() }).parse(req.body);
+      await admin.setCanCreateServers(ctx, actor(req), idParam.parse(req.params).id, body.value);
+      return reply.code(204).send();
+    });
+
+    // servers
+    app.get('/admin/servers', async () => ({ servers: await servers.adminListServers(ctx) }));
+    app.post('/admin/servers/:id/suspend', async (req, reply) => {
+      await servers.adminSetSuspended(ctx, actor(req), idParam.parse(req.params).id, true);
+      return reply.code(204).send();
+    });
+    app.post('/admin/servers/:id/unsuspend', async (req, reply) => {
+      await servers.adminSetSuspended(ctx, actor(req), idParam.parse(req.params).id, false);
       return reply.code(204).send();
     });
 

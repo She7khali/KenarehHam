@@ -6,6 +6,10 @@ import { App } from './App';
 import { AuthProvider } from './auth';
 import { initI18n } from './i18n';
 import { applyTheme, getTheme } from './theme';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/vazirmatn';
+import '@fontsource/cinzel/600.css';
+import '@fontsource/cinzel/700.css';
 import './styles.css';
 
 applyTheme(getTheme());

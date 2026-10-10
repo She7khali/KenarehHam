@@ -7,6 +7,7 @@ COPY packages/shared/package.json packages/shared/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile --filter @kenareham/web...
+COPY packages/shared packages/shared
 COPY apps/web apps/web
 RUN pnpm --filter @kenareham/web build
 

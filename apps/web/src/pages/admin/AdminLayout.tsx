@@ -7,6 +7,7 @@ export function AdminLayout() {
     ['/admin', 'overview', true],
     ['/admin/referrals', 'referrals'],
     ['/admin/users', 'users'],
+    ['/admin/servers', 'servers'],
     ['/admin/audit', 'audit'],
     ['/admin/settings', 'settings'],
   ];

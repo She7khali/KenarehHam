@@ -27,6 +27,9 @@ const TOUCH_INTERVAL_MS = 60_000;
  * so a leaked Redis dump cannot be replayed as a cookie. Idle timeout slides; absolute timeout does not.
  */
 export class SessionService {
+  /** Called whenever a session is revoked (lets the realtime layer drop its sockets). */
+  onRevoke?: (userId: string, sid: string) => void;
+
   constructor(
     private kv: KV,
     private opts: { idleSec: number; absoluteSec: number },
@@ -103,6 +106,7 @@ export class SessionService {
   async revoke(userId: string, sid: string): Promise<void> {
     await this.kv.del(this.key(sid));
     await this.kv.srem(this.userKey(userId), sid);
+    this.onRevoke?.(userId, sid);
   }
 
   async revokeAll(userId: string, exceptSid?: string): Promise<number> {

@@ -1,0 +1,64 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { io, type Socket } from 'socket.io-client';
+
+interface SocketState {
+  socket: Socket | null;
+  connected: boolean;
+  /** user ids currently online in any server I share with them */
+  online: Set<string>;
+  markOnline: (ids: string[]) => void;
+}
+
+const Ctx = createContext<SocketState>({ socket: null, connected: false, online: new Set(), markOnline: () => {} });
+
+/** One WebSocket per signed-in tab. Authenticated by the same HttpOnly session cookie as the REST API. */
+export function SocketProvider({ children }: { children: ReactNode }) {
+  const qc = useQueryClient();
+  const [socket, setSocket] = useState<Socket | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [online, setOnline] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    const s = io({ path: '/socket.io', transports: ['websocket'], withCredentials: true, reconnectionDelayMax: 5000 });
+    setSocket(s);
+    s.on('connect', () => setConnected(true));
+    s.on('disconnect', () => setConnected(false));
+    s.on('presence', (p: { userId: string; online: boolean }) =>
+      setOnline((prev) => {
+        if (prev.has(p.userId) === p.online) return prev; // nothing changed: keep the same Set (no re-render)
+        const next = new Set(prev);
+        if (p.online) next.add(p.userId);
+        else next.delete(p.userId);
+        return next;
+      }),
+    );
+    // membership changed for me (joined, kicked, server created/deleted/suspended): refresh the rail
+    s.on('servers.changed', () => void qc.invalidateQueries({ queryKey: ['servers'] }));
+    // something changed inside a server I am in: refresh its structure and member list
+    s.on('server.changed', (p: { serverId: string }) => {
+      void qc.invalidateQueries({ queryKey: ['server', p.serverId] });
+      void qc.invalidateQueries({ queryKey: ['members', p.serverId] });
+    });
+    return () => {
+      s.disconnect();
+      setSocket(null);
+      setConnected(false);
+    };
+  }, [qc]);
+
+  // Must be referentially stable: components put it in effect dependency lists.
+  const markOnline = useCallback(
+    (ids: string[]) =>
+      setOnline((prev) => {
+        if (ids.every((id) => prev.has(id))) return prev;
+        return new Set([...prev, ...ids]);
+      }),
+    [],
+  );
+
+  const value = useMemo<SocketState>(() => ({ socket, connected, online, markOnline }), [socket, connected, online, markOnline]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export const useSocket = () => useContext(Ctx);

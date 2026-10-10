@@ -1,11 +1,29 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **0.2.0**.
+Newest first. Current version: **0.3.0**.
 
 ## [Unreleased]
 
 (nothing yet)
+
+## [0.3.0] - 2026-10-11
+
+Milestone 2: servers, channels, roles and permissions, encrypted realtime text chat, typing, presence, unread markers, and the black-and-gold redesign. Summary weight: Medium. Tests: 134 (API 115, shared 13, web 6) plus a manual two-user browser run (live messages/edit/delete, typing, presence, unread dots, role + channel-override UI enforced by the server, Persian RTL, light theme, phone layout). Browser testing found and fixed two bugs (presence render loop, mobile drawer overflow).
+
+- [Medium] Added: servers with members, roles (permission bitfields, positions, @everyone), categories/text/voice channels, per-channel permission overwrites, server invites (separate from platform referral codes), kick/ban/unban, leave/delete server (files: `apps/api/src/services/servers.ts`, `access.ts`, `http/routes-servers.ts`, `db/schema.ts`, migration `0001_servers_and_messages.sql`).
+- [Medium] Security: central authorization (`services/access.ts`): one place computes a member's rights from roles + overwrites (reuses `computePermissions`); non-members get 404 (existence hidden); suspended servers blocked; role hierarchy rules (cannot grant what you lack, cannot touch roles/members at or above you, owner outranks all), role reordering.
+- [Medium] Security: messages stored encrypted (AES-256-GCM via `Keyring`, AAD `msg:<id>`), hard-deleted on delete; 10 messages / 10 s per-user limit; history/read/send/delete each permission-checked (files: `services/messages.ts`).
+- [Medium] Added: Socket.IO realtime on the same HTTP server and session cookie: message new/update/delete, typing, presence, server/membership change events; sockets can only join channels they may read and lose access when roles, overwrites, bans or kicks change; Origin check on upgrade; sockets die when their session is revoked; per-socket flood guard (files: `apps/api/src/realtime.ts`, `realtime-types.ts`).
+- [Medium] Added: unread tracking (per-user read state, last message id per channel), `can_create_servers` switch (admins/owner always can; members need an admin to enable), admin Servers page with suspend/restore (files: `services/admin.ts`, `http/routes-admin.ts`).
+- [Medium] Added: chat UI: server rail, channel sidebar with unread dots, message list with paging/optimistic send/edit/delete/typing indicator, members panel with presence, create/join/invite/member modals, server settings (overview, roles + permission editor + reordering, channels + overwrite editor, invites, bans), invite landing page `/join/<code>` (files: `apps/web/src/chat/*`, `pages/Home.tsx`, `pages/admin/Servers.tsx`).
+- [Medium] Changed: black-and-gold theme (Cinzel headings, Inter + Vazirmatn self-hosted fonts), ivory-and-gold light theme, responsive drawer layout for phones, RTL-safe logical CSS (files: `apps/web/src/styles.css`, `main.tsx`, `components/ui.tsx`).
+- [Medium] Added: about 150 new UI strings in English and Persian; tests that every `t('key')` used in the source exists and that both languages stay in sync (files: `locales/*.json`, `i18n-usage.test.ts`).
+- [Light] Added: permission wire helpers (`permsToString`, `parsePerms`, `permissionNames`, `PERMISSION_GROUPS`, `CHANNEL_PERMS`) shared by API and web (files: `packages/shared/src/permissions.ts`).
+- [Light] Changed: default UI language is now always English unless the user picked another (owner decision) (files: `apps/web/src/i18n.ts`).
+- [Light] Changed: Caddy proxies `/socket.io/*` (WebSocket); Vite dev proxy forwards WebSockets; the Caddy image build copies `packages/shared` (files: `deploy/caddy/Caddyfile`, `deploy/caddy/Dockerfile`, `apps/web/vite.config.ts`). **Unverified in Docker.**
+- [Light] Docs: recorded the owner's answers to all open questions as ADR-024 to ADR-031; STATUS decisions table; PLAN section 10 marked answered.
+- [Light] Fixed: presence update loop that froze the chat view ("Maximum update depth exceeded") (files: `apps/web/src/socket.tsx`); mobile drawer left a 50px strip over the chat (files: `styles.css`).
 
 ## [0.2.0] - 2026-10-11
 

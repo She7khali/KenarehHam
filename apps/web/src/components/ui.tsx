@@ -136,7 +136,7 @@ export function Brand() {
       <span className="logo" aria-hidden>
         K
       </span>
-      <span>{t('common.appName')}</span>
+      <span className="name">{t('common.appName')}</span>
     </div>
   );
 }

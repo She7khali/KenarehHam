@@ -19,6 +19,9 @@ export function toUserDto(u: User) {
     locale: u.locale,
     totpEnabled: u.totpEnabled,
     mustChangePassword: u.mustChangePassword,
+    canCreateServers: u.canCreateServers || u.role === 'admin' || u.role === 'owner',
+    /** the stored switch itself (admins see this to toggle it) */
+    canCreateServersFlag: u.canCreateServers,
     createdAt: u.createdAt.toISOString(),
     lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
   };

@@ -5,6 +5,7 @@ import type { AppContext } from './context';
 import { Keyring } from './crypto';
 import { openDb, type DbHandle } from './db/client';
 import { MemoryKV, RedisKV, type KV } from './kv';
+import { noopRealtime } from './realtime-types';
 import { PasswordHasher } from './security/password';
 import { SessionService } from './security/sessions';
 
@@ -33,6 +34,7 @@ export async function createRuntime(config: Config, overrides: { dbHandle?: DbHa
     sessions: new SessionService(kv, config.session),
     hasher: new PasswordHasher(config.argon),
     now: Date.now,
+    rt: noopRealtime,
     setup: { token: null },
   };
   return {

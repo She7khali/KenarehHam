@@ -58,7 +58,7 @@ Purposes derived from the master key via HKDF-SHA256: `messages`, `search-index`
 
 Bigint bitfield (19 flags: ViewChannel ... Administrator). Evaluation order: owner -> base (@everyone | roles) -> Administrator bypass -> @everyone overwrite -> role overwrites (combined) -> member overwrite. If a channel context has no ViewChannel, the result is `0n`.
 
-## Data model (Drizzle/PostgreSQL; users, referral_codes, referral_uses, password_resets, settings, audit_log are built, the rest planned)
+## Data model (Drizzle/PostgreSQL; built: users, referral_codes, referral_uses, password_resets, settings, audit_log, servers, server_members, roles, member_roles, channels, channel_overwrites, server_invites, server_bans, messages, read_states; planned: threads, attachments, reactions, mentions, DMs, search tokens, push subscriptions, reports)
 
 `User`, `ReferralCode`, `ReferralUse`, `Server`, `ServerMember`, `Role`, `Channel` (text|voice|category), `PermissionOverwrite`, `ServerInvite`, `Message` (`content_enc`, `reply_to`, `thread_id`, `edited_at`, `deleted_at`), `SearchToken`, `Thread`, `Attachment`, `Reaction`, `Mention`, `DmChannel`, `DmParticipant`, `ReadState`, `PushSubscription`, `AuditLog`, `Setting`. Sessions live in Redis. IDs are time-sortable (ULID/snowflake).
 
@@ -85,4 +85,14 @@ Referral codes (join the platform, admin-made) are separate from server invites 
 - **Audit chain:** `hash = sha256(prevHash | id | at | actor | action | targetType | targetId | stableJSON(meta))`, writes serialized with `pg_advisory_xact_lock(7001)`; `verifyAuditChain` walks `seq` order. Setup uses lock 7002.
 - **Roles:** `owner` (exactly one, created by setup) > `admin` > `user`. Checked in `assertCanManage` (`services/admin.ts`) on every admin mutation; the UI mirrors but does not enforce.
 - **Password recovery without email:** admin issues `RST-XXXXX-XXXXX` (50 bits, sha256-hashed in DB, 24 h, one live code per user); user redeems on `/reset-password`. Recovery codes only bypass 2FA, not the password.
+## Servers, channels and chat (built in M2)
+
+- **Access model:** `loadMember` -> `MemberCtx` (server, my roles, @everyone, all roles) -> `serverPerms` / `channelPermsFor` (shared `computePermissions` with the channel's overwrites; no ViewChannel = 0 = invisible). Used by REST handlers (`requireMember`, `channelAccess`) and by socket subscriptions.
+- **Ownership and roles:** each server has exactly one owner (full rights), an implicit @everyone role (position 0, default `DEFAULT_EVERYONE` permissions) and user roles ordered by `position`. Permissions are decimal strings of a bigint bitfield (19 flags). Rules in DECISIONS ADR-034.
+- **Channels:** `category | text | voice`; a text channel may sit under a category; per-channel overwrites for roles or members; voice channels exist as data but cannot be joined until M5 (the UI shows them greyed).
+- **Messages:** sealed body (`content_enc`), author, timestamps; list is keyset-paginated on the ULID id; unread via `read_states`.
+- **Realtime flow:** browser opens one WebSocket (session cookie) -> joins `user:<id>` and `srv:<id>` rooms -> the open server view subscribes every readable text channel (`ch:<id>`) -> `POST /channels/:id/messages` stores the sealed message then emits `message.new` to `ch:<id>`. Any change to roles/overwrites/membership calls `revalidateServer` / `removeUserFromServer` / `dropServer`, which drop sockets from rooms they may no longer read. A revoked session disconnects its sockets (`SessionService.onRevoke`).
+- **Platform vs server admin:** platform admins manage accounts and can suspend servers, but are not members and see no message content (reported-message review arrives in M3, ADR-028).
+- **Client state:** react-query for server detail/members/lists, a reducer per open channel for messages, one `SocketProvider` for presence and invalidations.
+
 - **Web:** SPA with react-router; `AuthProvider` holds `me` and `public-config` queries; fresh installs (`needsSetup`) redirect everything to `/setup`; admin routes gated by role in UI and API.

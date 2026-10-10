@@ -4,6 +4,8 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
 import type { AppContext } from './context';
 import { authRoutes } from './http/routes-auth';
+import { serverRoutes } from './http/routes-servers';
+import { attachRealtime } from './realtime';
 import { adminRoutes } from './http/routes-admin';
 import { publicRoutes } from './http/routes-public';
 import { HttpError, forbidden } from './lib/errors';
@@ -20,6 +22,14 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     },
     trustProxy: ctx.config.trustProxy,
     bodyLimit: 256 * 1024,
+  });
+
+  // Realtime (Socket.IO) shares the HTTP server and the session cookie.
+  const rt = attachRealtime(app, ctx);
+  ctx.rt = rt;
+  ctx.sessions.onRevoke = (_userId, sid) => rt.disconnectSession(sid);
+  app.addHook('onClose', async () => {
+    await rt.close();
   });
 
   await app.register(helmet);
@@ -75,6 +85,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       });
       await api.register(publicRoutes(ctx));
       await api.register(authRoutes(ctx));
+      await api.register(serverRoutes(ctx));
       await api.register(adminRoutes(ctx));
     },
     { prefix: '/api' },

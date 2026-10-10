@@ -37,7 +37,7 @@ export async function makeTestApp(): Promise<TestApp> {
     kv,
     async reset() {
       await rt.ctx.db.execute(
-        sql`truncate table audit_log, password_resets, referral_uses, referral_codes, settings, users restart identity cascade`,
+        sql`truncate table messages, read_states, channel_overwrites, member_roles, channels, roles, server_bans, server_invites, server_members, servers, audit_log, password_resets, referral_uses, referral_codes, settings, users restart identity cascade`,
       );
       kv.flush();
       rt.ctx.now = Date.now;
@@ -109,4 +109,47 @@ export async function registerUser(t: TestApp, admin: Client, username: string, 
 
 export async function promote(t: TestApp, username: string, role: 'admin' | 'user' | 'owner') {
   await t.rt.ctx.db.update(users).set({ role }).where(eq(users.usernameLower, username.toLowerCase()));
+}
+
+export const meId = async (c: Client): Promise<string> => json(await c.get('/api/auth/me')).user.id;
+
+/** A small world: platform owner, a server owned by "alice" (allowed to create servers), members bob and carol. */
+export interface World {
+  admin: Client;
+  alice: Client;
+  bob: Client;
+  carol: Client;
+  ids: { alice: string; bob: string; carol: string };
+  serverId: string;
+  generalId: string;
+  everyoneId: string;
+}
+
+export async function makeWorld(t: TestApp): Promise<World> {
+  const admin = await setupOwner(t);
+  const alice = await registerUser(t, admin, 'alice', '10.1.0.1');
+  const bob = await registerUser(t, admin, 'bob', '10.1.0.2');
+  const carol = await registerUser(t, admin, 'carol', '10.1.0.3');
+  const ids = { alice: await meId(alice), bob: await meId(bob), carol: await meId(carol) };
+  const en = await admin.post(`/api/admin/users/${ids.alice}/can-create-servers`, { value: true });
+  if (en.statusCode !== 204) throw new Error(`enable failed ${en.body}`);
+  const created = await alice.post('/api/servers', { name: 'Gold Hall' });
+  if (created.statusCode !== 201) throw new Error(`create server failed ${created.body}`);
+  const detail = json(created);
+  const serverId = detail.server.id as string;
+  const invite = json(await alice.post(`/api/servers/${serverId}/invites`, {})).code as string;
+  for (const c of [bob, carol]) {
+    const j = await c.post(`/api/invites/${invite}/join`);
+    if (j.statusCode !== 200) throw new Error(`join failed ${j.body}`);
+  }
+  return {
+    admin,
+    alice,
+    bob,
+    carol,
+    ids,
+    serverId,
+    generalId: detail.channels.find((c: any) => c.type === 'text').id,
+    everyoneId: detail.roles.find((r: any) => r.isEveryone).id,
+  };
 }

@@ -175,7 +175,7 @@ Each milestone ends in something runnable. M0 to M2 give a working private text-
 5. Antivirus scanning (ClamAV) is optional and off by default, because it needs about 1 GB RAM.
 6. Server invites (links to join a server) exist in addition to referral codes (which allow platform registration).
 
-## 10. Questions Still Open
+## 10. Questions (ALL ANSWERED 2026-10-11, see DECISIONS ADR-024 to ADR-031)
 
 1. Do you have a **domain name**, and will it be a public VPS or a LAN or VPN deployment, or both? The answer decides the default install mode.
 2. What are the **VPS specs** (CPU, RAM, bandwidth)? This determines the realistic video-call size.
