@@ -235,6 +235,7 @@ export function CreateChannelModal({ serverId, detail, parentId, onClose }: { se
 
 export function MemberModal({ serverId, detail, member, me, onClose }: { serverId: string; detail: ServerDetail; member: Member; me: User; onClose: () => void }) {
   const { t } = useTranslation();
+  const nav = useNavigate();
   const qc = useQueryClient();
   const errText = useErrorText();
   const perms = BigInt(detail.me.permissions);
@@ -264,6 +265,24 @@ export function MemberModal({ serverId, detail, member, me, onClose }: { serverI
     <Modal title={member.nickname ?? member.displayName} onClose={onClose}>
       {error && <Alert>{error}</Alert>}
       <p className="muted small ltr">@{member.username}</p>
+      {!isMe && (
+        <button
+          className="primary small"
+          onClick={async () => {
+            setError(null);
+            try {
+              const dm = await api.post<{ id: string }>('/api/dms', { userId: member.userId });
+              await qc.invalidateQueries({ queryKey: ['dms'] });
+              onClose();
+              nav(`/dm/${dm.id}`);
+            } catch (e) {
+              setError(errText(e));
+            }
+          }}
+        >
+          ✉&#xFE0E; {t('dm.message')}
+        </button>
+      )}
       {assignable.length > 0 && (
         <div>
           <h3>{t('chat.roles')}</h3>

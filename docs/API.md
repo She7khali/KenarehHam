@@ -1,4 +1,4 @@
-# HTTP API reference (v0.4.0)
+# HTTP API reference (v0.5.0)
 
 Base path `/api`. JSON in, JSON out. Errors: `{ "error": { "code": "snake_case", "message": "...", "issues"?: [{path,message}] } }`.
 Authentication: session cookie (`__Host-kn_session` over HTTPS, `kn_session` in dev), `HttpOnly; Secure; SameSite=Strict`.
@@ -79,10 +79,29 @@ Non-members get 404 for everything below; `403 server_suspended` while a server 
 | DELETE | `/attachments/:id` | uploader discards an unattached upload |
 | POST | `/messages/:id/report` | `{reason?}` max 300; 201; 5/hour per user; one report per (message, reporter); not your own message |
 
+### Direct messages (any signed-in user; you must be a participant, otherwise 404)
+
+A conversation is also a channel: message, reaction, attachment, read and report routes above work with its id. Not available there: threads (403), @everyone (plain text), deleting other people's messages (403).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/dms` | `{dms:[Dm]}` open conversations, latest activity first. Dm: `{id, type:"dm"|"group_dm", name (group only), encryptionMode, ownerId, participants:[{id,username,displayName}], lastMessageId, lastReadId, unread (cap 99), createdAt}` |
+| GET | `/dms/:id` | one conversation (also when you closed it) |
+| POST | `/dms` | 1:1: `{userId}` finds or creates, re-opens for you; group: `{memberIds:[2..9], name?}`; optional `encryption` ("server"; "e2ee" -> 501 `e2ee_not_available`). 201. Errors: 403 `dm_unavailable` (same for every reason), 400 `dm_self`, `group_too_small`, `group_too_big`. 20 new conversations / hour |
+| PATCH | `/dms/:id` | `{name}` group owner only (403 `not_group_owner`) |
+| POST | `/dms/:id/participants` | `{memberIds}` group owner only; each must be messageable by you; max 10 people |
+| DELETE | `/dms/:id/participants/:userId` | group owner removes someone (400 `use_leave` for yourself); they stop receiving messages at once |
+| POST | `/dms/:id/leave` | group only (400 `not_a_group` for 1:1); last person leaving deletes it |
+| POST | `/dms/:id/hide` | close for yourself only; a new message brings it back |
+| GET | `/dms/:id/search?q&before&limit` | whole-word search in that conversation |
+| GET | `/people?q=` | up to 20 people who share a server with you (username prefix or display-name substring), never yourself or blocked people; 60 / minute |
+| GET | `/me/blocks` | `{blocked:[{id,username,displayName}]}` |
+| PUT / DELETE | `/me/blocks/:id` | block (idempotent, 204; 400 `block_self`, 404 `user_not_found`; 30 / hour) / unblock |
+
 ### Realtime (Socket.IO, path `/socket.io`, same session cookie, Origin must match)
 
 Client -> server: `channel.subscribe {channelId}` (ack `{ok}`), `channel.unsubscribe {channelId}`, `typing {channelId}` (max 1 per 2 s; needs SendMessages).
-Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId,threadId?}`, `reaction.update {messageId,channelId,emoji,userId,added}`, `mention` (to the mentioned user), `report.new {id,serverId}` and `report.resolved {id}` (to admins only), `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
+Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId,threadId?}`, `reaction.update {messageId,channelId,emoji,userId,added}`, `mention` (to the mentioned user), `report.new {id,serverId}` and `report.resolved {id}` (to admins only), `dm.activity {channelId,messageId,authorId}` (to every participant of a conversation that got a message, subscribed or not), `dm.changed {channelId}` (conversation created, renamed, people changed), `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
 More than 40 client events per 10 s disconnects the socket.
 
 ## Admin (role `admin` or `owner`; otherwise 401/403)
@@ -109,7 +128,7 @@ More than 40 client events per 10 s disconnects the socket.
 | GET | `/admin/audit/verify` | `{ok, checked, brokenAtSeq?}` |
 | POST | `/admin/users/:id/force-scan` | `{value:boolean}`; every upload by that user is scanned; 204 |
 | POST | `/admin/servers/:id/scan` | `{value:boolean}`; require scans for that server's uploads; 204 |
-| GET | `/admin/reports?status=open|resolved|all&before&limit` | metadata only (no message text) |
+| GET | `/admin/reports?status=open|resolved|all&before&limit` | metadata only (no message text); each item has `kind` ("channel", "dm", "group_dm"); for DMs `serverId`/`serverName` are null |
 | GET | `/admin/reports/:id` | decrypts that one reported message; **audited** (`report.view`) |
 | POST | `/admin/reports/:id/resolve` | `{action: dismiss|delete_message|suspend_author|delete_and_suspend, note?}`; 204; audited |
 | GET/PUT | `/admin/settings` | `{registrationEnabled, uploadMaxMb (default 25), scanUploads, retentionMaxDays (null = no ceiling), scannerAvailable (read-only)}`; PUT takes any subset, `null` clears `retentionMaxDays` |

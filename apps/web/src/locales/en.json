@@ -102,7 +102,21 @@
     "retention_exceeds_platform": "The administrator limits how long messages may be kept.",
     "report_not_found": "Report not found.",
     "already_resolved": "This report was already handled.",
-    "report_unreadable": "This report cannot be opened."
+    "report_unreadable": "This report cannot be opened.",
+    "dm_unavailable": "You cannot message this person.",
+    "dm_self": "You cannot message yourself.",
+    "e2ee_not_available": "End-to-end encrypted conversations are not available yet.",
+    "invalid_encryption": "Unknown encryption mode.",
+    "group_too_small": "A group needs at least two other people.",
+    "group_too_big": "A group is limited to 10 people.",
+    "not_group_owner": "Only the person who made the group can do that.",
+    "not_a_group": "This is not a group conversation.",
+    "nothing_to_add": "Those people are already in the group.",
+    "use_leave": "Use “Leave group” to leave.",
+    "no_threads_in_dms": "Threads are not available in direct messages.",
+    "participant_not_found": "That person is not in this conversation.",
+    "user_not_found": "That person was not found.",
+    "block_self": "You cannot block yourself."
   },
   "login": {
     "title": "Welcome back",
@@ -195,6 +209,12 @@
       "revoke": "Sign out",
       "logoutAll": "Sign out everywhere",
       "lastSeen": "Last active"
+    },
+    "blocked": {
+      "title": "Blocked people",
+      "help": "People you blocked cannot message you and you cannot message them. They are not told.",
+      "empty": "You have not blocked anyone.",
+      "unblock": "Unblock"
     }
   },
   "admin": {
@@ -340,7 +360,9 @@
       "deleteMessage": "Delete message",
       "suspendAuthor": "Suspend author",
       "both": "Delete and suspend",
-      "confirm": "Do this now?"
+      "confirm": "Do this now?",
+      "dm": "Direct message",
+      "groupDm": "Group conversation"
     }
   },
   "join": {
@@ -517,5 +539,44 @@
     "reason": "What is wrong? (optional)",
     "reasonHint": "For example: harassment, spam, threats…",
     "submit": "Send report"
+  },
+  "dm": {
+    "title": "Direct messages",
+    "new": "New message",
+    "empty": "No conversations yet. Start one with the + button, or open a member’s profile in a server and choose Message.",
+    "none": "Pick a conversation, or start a new one.",
+    "beginning": "This is the beginning of your conversation with {{name}}.",
+    "beginningGroup": "This is the beginning of the group {{name}}.",
+    "close": "Close conversation",
+    "info": "Conversation details",
+    "people": "People",
+    "owner": "Group owner",
+    "leave": "Leave group",
+    "confirmLeave": "Leave this group? You will lose access to its history.",
+    "rename": "Group name",
+    "renamePlaceholder": "No name",
+    "addPeople": "Add people",
+    "remove": "Remove {{name}}",
+    "confirmRemove": "Remove {{name}} from this group?",
+    "message": "Message",
+    "block": "Block {{name}}",
+    "unblock": "Unblock {{name}}",
+    "confirmBlock": "Block {{name}}? Neither of you will be able to message the other.",
+    "blockedNote": "You blocked this person. You cannot message each other.",
+    "encryption": "Encryption",
+    "encryptionServer": "Encrypted on the server. End-to-end encrypted conversations are coming later.",
+    "standard": "Standard (encrypted on the server)",
+    "e2eeSoon": "Private, end to end (coming later)",
+    "searchPeople": "Search people you share a server with",
+    "noPeople": "Nobody found. You can only message people who share a server with you.",
+    "startMessage": "Start conversation",
+    "createGroup": "Create group",
+    "groupName": "Group name (optional)",
+    "pickMore": "Pick one person for a private chat, or two or more for a group.",
+    "limit": "A group holds up to {{count}} people.",
+    "picked": "Selected people",
+    "unpick": "Remove {{name}} from the selection",
+    "unreadCount": "{{count}} unread messages",
+    "placeholder": "Message {{name}}"
   }
 }

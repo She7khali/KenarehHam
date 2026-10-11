@@ -7,6 +7,8 @@ export interface Realtime {
   toAdmins(event: string, payload: unknown): void;
   /** Re-check every socket's channel subscriptions in this server (after role/overwrite changes). */
   revalidateServer(serverId: string): Promise<void>;
+  /** Re-check who may still listen to one channel (a person left a group conversation, it was deleted). */
+  revalidateChannel(channelId: string): Promise<void>;
   addUserToServer(userId: string, serverId: string): Promise<void>;
   removeUserFromServer(userId: string, serverId: string): Promise<void>;
   /** Server deleted/suspended: remove every socket from it. */
@@ -22,6 +24,7 @@ export const noopRealtime: Realtime = {
   toUser() {},
   toAdmins() {},
   async revalidateServer() {},
+  async revalidateChannel() {},
   async addUserToServer() {},
   async removeUserFromServer() {},
   async dropServer() {},

@@ -1,10 +1,25 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **0.4.0**.
+Newest first. Current version: **0.5.0**.
 
 ## [Unreleased]
 
+(nothing yet)
+
+## [0.5.0] - 2026-10-11
+
+Milestone 4: direct messages and group conversations. Summary weight: Medium (new capability, automatic additive migration `0003_direct_messages`, nothing for the owner to do by hand). Tests: 289 (API 243, web 33, shared 13), type-check and production build clean, plus a manual browser run with scripted users (start a conversation from a member profile, live messages and rail badge, group creation and owner controls, block/unblock with retry, report to the admin queue, Persian RTL, phone layout). Browser testing found and fixed: composer placeholder said "#name" in a DM, mis-styled radio buttons (global input style), a stale-closure bug when selecting several people at once, a redundant second close button.
+
+- [Medium] Added: direct messages (1:1, unique per pair) and group conversations (3 to 10 people, creator manages, ownership passes on when they leave, deleted with all messages and files when the last person leaves). A conversation is a `channels` row with no server, so replies, reactions, edits, mentions, encrypted attachments, read state and reports work unchanged; threads, @everyone and moderating other people's messages are not available (files: `apps/api/src/services/dms.ts`, `access.ts`, `messages.ts`, `http/routes-dms.ts`, `db/schema.ts`, migration `0003_direct_messages.sql`).
+- [Medium] Security: only people who share a server can start a conversation, and "no such user", "disabled", "no shared server" and "blocked" all return the same `dm_unavailable` error; strangers and platform admins get 404 for any conversation; blocking works in both directions and is not revealed to the other person; group names are sealed (AAD `dmname:<id>`); at most 20 new conversations per hour (files: `services/dms.ts`).
+- [Medium] Added: `encryption_mode` column on conversations; `'e2ee'` is rejected with 501 `e2ee_not_available` and the UI shows it as "coming later" (ADR-030).
+- [Medium] Added: per-conversation search (`GET /dms/:id/search`), people search limited to people you share a server with (`GET /people`), block list (`/me/blocks`), close conversation (hide for yourself; a new message brings it back) (files: `services/search.ts`, `routes-dms.ts`).
+- [Medium] Added: realtime `dm.activity` and `dm.changed` events, `Realtime.revalidateChannel` so a person removed from a group stops receiving messages immediately (files: `realtime.ts`, `realtime-types.ts`).
+- [Medium] Changed: reports can be about direct messages (report has no server; admin queue shows "Direct message"); the platform retention maximum also purges direct messages (files: `services/reports.ts`, `jobs.ts`). `runRetention` now also returns `dmMessages`.
+- [Medium] Added: web: "Direct messages" button with unread badge in the rail, conversation list, new message / group dialog with a people picker, details panel (people, rename, add, remove, leave, block, close), message button in the member profile, blocked-people list in Account, DM-aware chat view, composer, search and reports (files: `apps/web/src/chat/DmView.tsx`, `dm.ts`, `ChatView.tsx`, `Composer.tsx`, `SearchPanel.tsx`, `AppShell.tsx`, `pages/Account.tsx`, `pages/admin/Reports.tsx`).
+- [Light] Added: about 60 UI strings in English and Persian (files: `locales/*.json`).
+- [Light] Fixed: radio buttons inherited the full-width text-input style (files: `styles.css`); `dir="auto"` already set on message text applies to DMs too.
 - [Light] Docs: consistency audit of all memory files against the code after M3: STRUCTURE (version, file and table lists, test counts), ARCHITECTURE (diagram, security table, data model, flows), API (admin routes are POST, event payloads, settings, audit actions), DECISIONS (worker wording), STATUS, INSTALL (section order), and the 0.4.0 weight tags (Heavy was wrongly used for ordinary features).
 
 ## [0.4.0] - 2026-10-11

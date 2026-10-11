@@ -22,7 +22,8 @@ interface Pending {
 
 interface Props {
   channel: Channel;
-  serverId: string;
+  /** null for direct messages */
+  serverId: string | null;
   me: User;
   members: Member[];
   /** set when composing inside a thread */
@@ -53,6 +54,7 @@ export function Composer({ channel, serverId, me, members, threadId, replyTo, on
   const [emoji, setEmoji] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const placeholderKey = serverId === null ? 'dm.placeholder' : 'chat.placeholder';
   const lastTypingEmit = useRef(0);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -163,7 +165,7 @@ export function Composer({ channel, serverId, me, members, threadId, replyTo, on
         attachmentIds: attachments.map((a) => a.id),
       });
       dispatch({ type: 'replace', tmpId, msg: real });
-      if (!threadId) {
+      if (!threadId && serverId) {
         qc.setQueryData<ServerDetail>(['server', serverId], (d) =>
           d && { ...d, channels: d.channels.map((c) => (c.id === channel.id ? { ...c, lastMessageId: real.id, lastReadId: real.id } : c)) },
         );
@@ -287,8 +289,8 @@ export function Composer({ channel, serverId, me, members, threadId, replyTo, on
           value={text}
           disabled={!canSend}
           maxLength={MAX_LEN}
-          placeholder={canSend ? (threadId ? t('chat.threadPlaceholder') : t('chat.placeholder', { name: channel.name })) : t('chat.readOnly')}
-          aria-label={t('chat.placeholder', { name: channel.name })}
+          placeholder={canSend ? (threadId ? t('chat.threadPlaceholder') : t(placeholderKey, { name: channel.name })) : t('chat.readOnly')}
+          aria-label={t(placeholderKey, { name: channel.name })}
           onChange={(e) => onChange(e.target.value, e.target)}
           onClick={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
           onKeyUp={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}

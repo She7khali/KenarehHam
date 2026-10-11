@@ -176,12 +176,18 @@ export const channels = pgTable(
   'channels',
   {
     id: text('id').primaryKey(),
-    serverId: text('server_id')
-      .notNull()
-      .references(() => servers.id, { onDelete: 'cascade' }),
-    /** text | voice | category */
+    /** null for direct messages and group DMs (they belong to no server) */
+    serverId: text('server_id').references(() => servers.id, { onDelete: 'cascade' }),
+    /** text | voice | category | dm | group_dm */
     type: text('type').notNull(),
+    /** channel name; for group DMs it is sealed (purpose messages, AAD dmname:<id>) or '' */
     name: text('name').notNull(),
+    /** DMs only: 'server' (sealed with the server key, ADR-006) now; 'e2ee' is reserved for after v1 (ADR-030) */
+    encryptionMode: text('encryption_mode').notNull().default('server'),
+    /** group DMs only: the member who manages the participant list */
+    ownerId: text('owner_id'),
+    /** 1:1 DMs only: sorted "<idA>:<idB>"; unique, so a pair of people has at most one conversation */
+    pairKey: text('pair_key').unique(),
     topic: text('topic').notNull().default(''),
     position: integer('position').notNull().default(0),
     parentId: text('parent_id'),
@@ -386,7 +392,8 @@ export const reports = pgTable(
   'reports',
   {
     id: text('id').primaryKey(),
-    serverId: text('server_id').notNull(),
+    /** null when the message was in a direct message */
+    serverId: text('server_id'),
     channelId: text('channel_id').notNull(),
     messageId: text('message_id').notNull(),
     reporterId: text('reporter_id')
@@ -411,3 +418,41 @@ export const reports = pgTable(
 export type Attachment = typeof attachments.$inferSelect;
 export type Report = typeof reports.$inferSelect;
 export type Thread = typeof threads.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Direct messages (M4)
+// ---------------------------------------------------------------------------
+
+export const dmParticipants = pgTable(
+  'dm_participants',
+  {
+    channelId: text('channel_id')
+      .notNull()
+      .references(() => channels.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    joinedAt: ts('joined_at').notNull().defaultNow(),
+    /** the person closed this conversation; a new message brings it back */
+    hiddenAt: ts('hidden_at'),
+    addedBy: text('added_by'),
+  },
+  (t) => [primaryKey({ columns: [t.channelId, t.userId] }), index('dm_participants_user_idx').on(t.userId)],
+);
+
+/** blocker no longer receives (or can start) direct messages with blocked */
+export const userBlocks = pgTable(
+  'user_blocks',
+  {
+    blockerId: text('blocker_id')
+      .notNull()
+      .references(() => users.id),
+    blockedId: text('blocked_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.blockerId, t.blockedId] }), index('user_blocks_blocked_idx').on(t.blockedId)],
+);
+
+export type DmParticipant = typeof dmParticipants.$inferSelect;

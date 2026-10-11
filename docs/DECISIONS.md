@@ -215,3 +215,22 @@ Answers given by the owner after M1. Where the owner's wording was open to inter
 
 ### ADR-047: Reports hand admins one sealed message, nothing else
 - Per ADR-028: snapshot sealed with AAD `report:<id>`, one report per (message, reporter), 5 per hour per reporter. The queue shows metadata only; opening a report decrypts that single message and writes an audit entry. Actions: dismiss, delete message, suspend author, or both. Visible to platform admins only for now (open question: server moderators).
+
+---
+
+## M4 decisions (2026-10-11)
+
+### ADR-048: A conversation is a channel row without a server
+- `channels.server_id` is nullable; type `dm` or `group_dm`; `dm_participants` holds membership. Messages, reactions, mentions, attachments, search tokens, read states and reports all reference `channels.id`, so they work unchanged and cascade on delete. `channelAccess` is the single choke point and has a DM branch (participant check, fixed permission set `DM_PERMISSIONS`); the compiler found every place that assumed a server. Server-only routes (channel edit/delete/overwrites) return 404 for a DM id. Rejected: separate DM tables (duplicating messages, files, search, reports) and a polymorphic id without foreign keys (no cascades, manual cleanup).
+
+### ADR-049: Who may message whom
+- Both people share at least one server, neither blocked the other, the target is active. All failures return the same generic `dm_unavailable` so none of them (unknown user, disabled, no shared server, blocked) can be probed. Rationale: no strangers and no harassment from outside your communities, and no user directory. Blocking is symmetric in effect (neither can message) but only the blocker can see the block. In an existing group a block does not remove anybody (like Discord). Rejected for now: a friend-request step (open question in STATUS).
+
+### ADR-050: Group rules
+- 3 to 10 people; the creator owns the group (rename, add, remove); anyone can leave; when the owner leaves ownership passes to the longest-standing member; when the last person leaves the conversation and its files are deleted. 1:1 conversations cannot be left, only closed (hidden for you; a new message from anyone brings it back; the other person's conversation stays hidden until the first message). The group name is sealed (AAD `dmname:<id>`) because names can be sensitive.
+
+### ADR-051: End-to-end encryption stays reserved
+- Per ADR-030 the column `encryption_mode` exists (`server` now). Asking for `e2ee` returns 501 instead of silently downgrading, and the new-message dialog shows the option disabled ("coming later"). Standard conversations are sealed with the server key like channel messages, so reports, search and retention work.
+
+### ADR-052: Reports, retention and files in DMs
+- A participant can report a message; the report has no server (`reports.server_id` is nullable) and the admin queue labels it "Direct message". Admins still cannot open a conversation. The platform retention maximum purges DM messages (there is no per-conversation setting). Antivirus: the platform setting and the per-user force apply; server flags do not (there is no server).

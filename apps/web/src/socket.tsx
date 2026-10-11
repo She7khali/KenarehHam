@@ -37,6 +37,13 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     s.on('servers.changed', () => void qc.invalidateQueries({ queryKey: ['servers'] }));
     // someone mentioned me: refresh the rail badges
     s.on('mention', () => void qc.invalidateQueries({ queryKey: ['servers'] }));
+    // a conversation got a message, was created, or its people changed: refresh the list (and the open one)
+    const dmRefresh = (p?: { channelId?: string }) => {
+      void qc.invalidateQueries({ queryKey: ['dms'] });
+      if (p?.channelId) void qc.invalidateQueries({ queryKey: ['dm', p.channelId] });
+    };
+    s.on('dm.activity', dmRefresh);
+    s.on('dm.changed', dmRefresh);
     // admins: a new report arrived
     s.on('report.new', () => void qc.invalidateQueries({ queryKey: ['admin'] }));
     // something changed inside a server I am in: refresh its structure and member list

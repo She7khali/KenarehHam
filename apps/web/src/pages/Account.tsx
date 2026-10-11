@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, type SessionInfo } from '../api';
+import { api, type Person, type SessionInfo } from '../api';
 import { useAuth } from '../auth';
 import { Prefs } from '../components/Prefs';
 import { Alert, CopyButton, TextField, fmtDate, useErrorText } from '../components/ui';
@@ -26,6 +26,7 @@ export function AccountPage() {
           <PasswordCard />
           <TwoFactorCard />
           <SessionsCard />
+          <BlockedCard />
         </div>
       )}
       {tab === 'appearance' && (
@@ -282,6 +283,36 @@ function SessionsCard() {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+function BlockedCard() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const errText = useErrorText();
+  const q = useQuery({ queryKey: ['blocks'], queryFn: () => api.get<{ blocked: Person[] }>('/api/me/blocks') });
+  const unblock = useMutation({
+    mutationFn: (id: string) => api.del(`/api/me/blocks/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['blocks'] }),
+  });
+  const list = q.data?.blocked ?? [];
+  return (
+    <div className="card">
+      <h2>{t('account.blocked.title')}</h2>
+      <p className="muted small">{t('account.blocked.help')}</p>
+      {unblock.isError && <Alert>{errText(unblock.error)}</Alert>}
+      {list.length === 0 && !q.isLoading && <p className="muted">{t('account.blocked.empty')}</p>}
+      {list.map((p) => (
+        <div key={p.id} className="row" style={{ justifyContent: 'space-between', padding: '.3rem 0' }}>
+          <span>
+            {p.displayName} <span className="muted small ltr">@{p.username}</span>
+          </span>
+          <button className="small" disabled={unblock.isPending} onClick={() => unblock.mutate(p.id)}>
+            {t('account.blocked.unblock')}
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

@@ -9,7 +9,7 @@ import {
   type RoleInput,
 } from '@kenareham/shared';
 import type { AppContext } from '../context';
-import { channelOverwrites, channels, memberRoles, roles, serverMembers, servers, type Channel, type Role, type Server, type User } from '../db/schema';
+import { channelOverwrites, channels, dmParticipants, memberRoles, roles, serverMembers, servers, type Channel, type Role, type Server, type User } from '../db/schema';
 import { forbidden, notFound } from '../lib/errors';
 
 /** Everything needed to evaluate one member's rights inside one server. */
@@ -146,16 +146,32 @@ export async function loadEffectiveOverwrites(
   return out;
 }
 
+/** Everyone in a direct message gets exactly this: no threads, no @everyone, no moderation of other people's messages. */
+export const DM_PERMISSIONS: bigint =
+  Permission.ViewChannel | Permission.SendMessages | Permission.ReadHistory | Permission.AttachFiles | Permission.AddReactions;
+
+export const isDmType = (type: string) => type === 'dm' || type === 'group_dm';
+
 export interface ChannelAccess {
   channel: Channel;
-  m: MemberCtx;
+  /** the caller's membership of the server; null for direct messages (they belong to no server) */
+  m: MemberCtx | null;
   perms: bigint;
+  /** every participant of a direct message; null for server channels */
+  participantIds: string[] | null;
 }
 
 /** Loads a channel and the caller's rights in it. Hidden or foreign channels are reported as not found. */
 export async function channelAccess(ctx: AppContext, userId: string, channelId: string): Promise<ChannelAccess> {
   const [channel] = await ctx.db.select().from(channels).where(eq(channels.id, channelId));
   if (!channel) throw notFound('channel_not_found');
+  if (isDmType(channel.type)) {
+    const people = await ctx.db.select({ userId: dmParticipants.userId }).from(dmParticipants).where(eq(dmParticipants.channelId, channelId));
+    const ids = people.map((p) => p.userId);
+    if (!ids.includes(userId)) throw notFound('channel_not_found'); // strangers learn nothing
+    return { channel, m: null, perms: DM_PERMISSIONS, participantIds: ids };
+  }
+  if (!channel.serverId) throw notFound('channel_not_found');
   const m = await requireMember(ctx, channel.serverId, userId).catch((e) => {
     // Do not reveal channels of servers the user is not in.
     if (e?.status === 404) throw notFound('channel_not_found');
@@ -164,7 +180,7 @@ export async function channelAccess(ctx: AppContext, userId: string, channelId: 
   const ow = (await loadEffectiveOverwrites(ctx, [channel])).get(channelId) ?? [];
   const perms = channelPermsFor(m, ow);
   if (!has(perms, Permission.ViewChannel)) throw notFound('channel_not_found');
-  return { channel, m, perms };
+  return { channel, m, perms, participantIds: null };
 }
 
 export const canGrant = (actorPerms: bigint, wanted: bigint): boolean =>

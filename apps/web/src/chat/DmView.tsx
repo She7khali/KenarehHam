@@ -1,0 +1,464 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { api, ApiError, MAX_GROUP_MEMBERS, type Dm, type Person, type SearchHit } from '../api';
+import { useAuth } from '../auth';
+import { Alert, Field, Modal, TextField, useErrorText } from '../components/ui';
+import { useSocket } from '../socket';
+import { useNav } from './AppShell';
+import { ChatView, type JumpRequest } from './ChatView';
+import { dmChannel, dmMembers, dmTitle } from './dm';
+import { SearchPanel } from './SearchPanel';
+
+const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase();
+
+/** The conversation list, shared by the sidebar, the rail badge and the chat. */
+export function useDms() {
+  return useQuery({
+    queryKey: ['dms'],
+    queryFn: () => api.get<{ dms: Dm[] }>('/api/dms'),
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// choosing people
+// ---------------------------------------------------------------------------
+
+/** Search people you share a server with and pick some of them. */
+function PeoplePicker({ exclude, picked, onChange, max }: { exclude: string[]; picked: Person[]; onChange: Dispatch<SetStateAction<Person[]>>; max: number }) {
+  const { t } = useTranslation();
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<Person[]>([]);
+  const [searched, setSearched] = useState(false);
+
+  useEffect(() => {
+    const term = q.trim();
+    if (!term) {
+      setFound([]);
+      setSearched(false);
+      return;
+    }
+    let cancelled = false;
+    const id = setTimeout(async () => {
+      try {
+        const r = await api.get<{ people: Person[] }>(`/api/people?q=${encodeURIComponent(term)}`);
+        if (!cancelled) {
+          setFound(r.people);
+          setSearched(true);
+        }
+      } catch {
+        if (!cancelled) setFound([]);
+      }
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(id);
+    };
+  }, [q]);
+
+  const isPicked = (id: string) => picked.some((p) => p.id === id);
+  const toggle = (p: Person) => onChange((cur) => (cur.some((x) => x.id === p.id) ? cur.filter((x) => x.id !== p.id) : cur.length < max ? [...cur, p] : cur));
+  const visible = found.filter((p) => !exclude.includes(p.id));
+
+  return (
+    <div className="people-picker">
+      {picked.length > 0 && (
+        <div className="chips" aria-label={t('dm.picked')}>
+          {picked.map((p) => (
+            <button key={p.id} type="button" className="chip" onClick={() => toggle(p)} aria-label={t('dm.unpick', { name: p.displayName })}>
+              {p.displayName} ✕
+            </button>
+          ))}
+        </div>
+      )}
+      <TextField label={t('dm.searchPeople')} value={q} onChange={setQ} autoFocus maxLength={60} />
+      <div className="people-list" role="listbox" aria-multiselectable="true">
+        {visible.map((p) => (
+          <button key={p.id} type="button" role="option" aria-selected={isPicked(p.id)} className={`person${isPicked(p.id) ? ' picked' : ''}`} onClick={() => toggle(p)}>
+            <span className="avatar sm" aria-hidden>
+              {initial(p.displayName)}
+            </span>
+            <span className="nm">
+              {p.displayName} <span className="muted small ltr">@{p.username}</span>
+            </span>
+            {isPicked(p.id) && <span aria-hidden>✓</span>}
+          </button>
+        ))}
+        {searched && visible.length === 0 && <p className="muted small">{t('dm.noPeople')}</p>}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// new conversation / group
+// ---------------------------------------------------------------------------
+
+function NewDmModal({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const errText = useErrorText();
+  const [picked, setPicked] = useState<Person[]>([]);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const group = picked.length >= 2;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (picked.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const dm = group
+        ? await api.post<Dm>('/api/dms', { memberIds: picked.map((p) => p.id), name: name.trim() || undefined })
+        : await api.post<Dm>('/api/dms', { userId: picked[0].id });
+      await qc.invalidateQueries({ queryKey: ['dms'] });
+      onCreated(dm.id);
+      onClose();
+    } catch (err) {
+      setError(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={t('dm.new')} onClose={onClose}>
+      <form onSubmit={submit}>
+        {error && <Alert>{error}</Alert>}
+        <p className="muted small">{t('dm.pickMore')}</p>
+        <PeoplePicker exclude={[]} picked={picked} onChange={setPicked} max={MAX_GROUP_MEMBERS - 1} />
+        {group && <TextField label={t('dm.groupName')} value={name} onChange={setName} maxLength={60} />}
+        <fieldset className="enc-choice">
+          <legend>{t('dm.encryption')}</legend>
+          <label className="switch">
+            <input type="radio" name="enc" checked readOnly />
+            <span>{t('dm.standard')}</span>
+          </label>
+          <label className="switch disabled">
+            <input type="radio" name="enc" disabled />
+            <span>{t('dm.e2eeSoon')}</span>
+          </label>
+        </fieldset>
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button className="primary" disabled={busy || picked.length === 0}>
+            {group ? t('dm.createGroup') : t('dm.startMessage')}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function AddPeopleModal({ dm, onClose }: { dm: Dm; onClose: () => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const errText = useErrorText();
+  const [picked, setPicked] = useState<Person[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const room = MAX_GROUP_MEMBERS - dm.participants.length;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api.post(`/api/dms/${dm.id}/participants`, { memberIds: picked.map((p) => p.id) });
+      await qc.invalidateQueries({ queryKey: ['dms'] });
+      await qc.invalidateQueries({ queryKey: ['dm', dm.id] });
+      onClose();
+    } catch (err) {
+      setError(errText(err));
+    }
+  };
+
+  return (
+    <Modal title={t('dm.addPeople')} onClose={onClose}>
+      <form onSubmit={submit}>
+        {error && <Alert>{error}</Alert>}
+        <p className="muted small">{t('dm.limit', { count: MAX_GROUP_MEMBERS })}</p>
+        <PeoplePicker exclude={dm.participants.map((p) => p.id)} picked={picked} onChange={setPicked} max={room} />
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button className="primary" disabled={picked.length === 0}>
+            {t('dm.addPeople')}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// details panel: people, group management, blocking
+// ---------------------------------------------------------------------------
+
+function InfoPanel({ dm, meId, open, hidden, onClosed }: { dm: Dm; meId: string; open: boolean; hidden: boolean; onClosed: () => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const errText = useErrorText();
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState(dm.name ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const isGroup = dm.type === 'group_dm';
+  const isOwner = dm.ownerId === meId;
+  const other = dm.participants.find((p) => p.id !== meId);
+  const blocksQ = useQuery({ queryKey: ['blocks'], queryFn: () => api.get<{ blocked: Person[] }>('/api/me/blocks'), enabled: !isGroup });
+  const blocked = !!other && !!blocksQ.data?.blocked.some((b) => b.id === other.id);
+  useEffect(() => setName(dm.name ?? ''), [dm.id, dm.name]);
+
+  const run = async (fn: () => Promise<unknown>, done?: () => void) => {
+    setError(null);
+    try {
+      await fn();
+      await qc.invalidateQueries({ queryKey: ['dms'] });
+      await qc.invalidateQueries({ queryKey: ['dm', dm.id] });
+      await qc.invalidateQueries({ queryKey: ['blocks'] });
+      done?.();
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+
+  return (
+    <aside className={`members dm-info${open ? ' open' : ''}${hidden ? ' hidden-by-panel' : ''}`} aria-label={t('dm.info')}>
+      {error && <Alert>{error}</Alert>}
+      <h4>
+        {t('dm.people')} — {dm.participants.length}
+      </h4>
+      {dm.participants.map((p) => (
+        <div key={p.id} className="member" style={{ width: '100%' }}>
+          <span className="avatar sm" aria-hidden>
+            {initial(p.displayName)}
+          </span>
+          <span className="nm">
+            {p.displayName}
+            {p.id === dm.ownerId && <span title={t('dm.owner')}> 👑</span>}
+            <span className="muted small ltr" style={{ display: 'block' }}>
+              @{p.username}
+            </span>
+          </span>
+          {isGroup && isOwner && p.id !== meId && (
+            <button
+              className="small ghost"
+              aria-label={t('dm.remove', { name: p.displayName })}
+              title={t('dm.remove', { name: p.displayName })}
+              onClick={() => window.confirm(t('dm.confirmRemove', { name: p.displayName })) && void run(() => api.del(`/api/dms/${dm.id}/participants/${p.id}`))}
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      ))}
+
+      {isGroup && isOwner && (
+        <div className="stack" style={{ marginBlockStart: '.8rem' }}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(() => api.patch(`/api/dms/${dm.id}`, { name }));
+            }}
+          >
+            <Field label={t('dm.rename')}>{(id) => <input id={id} value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={t('dm.renamePlaceholder')} />}</Field>
+            <button className="small" disabled={name.trim() === (dm.name ?? '')}>
+              {t('common.save')}
+            </button>
+          </form>
+          {dm.participants.length < MAX_GROUP_MEMBERS && (
+            <button className="small" onClick={() => setAdding(true)}>
+              ＋ {t('dm.addPeople')}
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="stack" style={{ marginBlockStart: '1rem' }}>
+        {isGroup ? (
+          <button
+            className="small danger"
+            onClick={() => window.confirm(t('dm.confirmLeave')) && void run(() => api.post(`/api/dms/${dm.id}/leave`), onClosed)}
+          >
+            {t('dm.leave')}
+          </button>
+        ) : (
+          <>
+            <button className="small" onClick={() => void run(() => api.post(`/api/dms/${dm.id}/hide`), onClosed)}>
+              {t('dm.close')}
+            </button>
+            {other &&
+              (blocked ? (
+                <>
+                  <p className="muted small">{t('dm.blockedNote')}</p>
+                  <button className="small" onClick={() => void run(() => api.del(`/api/me/blocks/${other.id}`))}>
+                    {t('dm.unblock', { name: other.displayName })}
+                  </button>
+                </>
+              ) : (
+                <button
+                  className="small danger"
+                  onClick={() => window.confirm(t('dm.confirmBlock', { name: other.displayName })) && void run(() => api.put(`/api/me/blocks/${other.id}`))}
+                >
+                  {t('dm.block', { name: other.displayName })}
+                </button>
+              ))}
+          </>
+        )}
+      </div>
+      <p className="muted small" style={{ marginBlockStart: '1rem' }}>
+        🔒 {t('dm.encryptionServer')}
+      </p>
+      {adding && <AddPeopleModal dm={dm} onClose={() => setAdding(false)} />}
+    </aside>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// the page
+// ---------------------------------------------------------------------------
+
+export function DmView() {
+  const { channelId } = useParams();
+  const { t } = useTranslation();
+  const { user } = useAuth();
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const { socket } = useSocket();
+  const { setNavOpen } = useNav();
+  const dmsQ = useDms();
+  const [creating, setCreating] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [panel, setPanel] = useState<null | 'search'>(null);
+  const [jump, setJump] = useState<JumpRequest | null>(null);
+  const noop = useRef(() => {}).current;
+
+  const dms = dmsQ.data?.dms ?? [];
+  const detailQ = useQuery({
+    queryKey: ['dm', channelId],
+    queryFn: () => api.get<Dm>(`/api/dms/${channelId}`),
+    enabled: !!channelId,
+    retry: false,
+  });
+  const active = detailQ.data;
+
+  // listen to the open conversation (the server only lets participants in)
+  useEffect(() => {
+    if (!socket || !channelId) return;
+    const subscribe = () => socket.emit('channel.subscribe', { channelId });
+    if (socket.connected) subscribe();
+    socket.on('connect', subscribe);
+    const onGone = (p: { channelId: string }) => p.channelId === channelId && nav('/dm', { replace: true });
+    socket.on('channel.unsubscribed', onGone);
+    return () => {
+      socket.off('connect', subscribe);
+      socket.off('channel.unsubscribed', onGone);
+      socket.emit('channel.unsubscribe', { channelId });
+    };
+  }, [socket, channelId, nav]);
+
+  // the open conversation always appears in the list (a freshly opened one is hidden until its first message)
+  const listed = useMemo(() => (active && !dms.some((d) => d.id === active.id) ? [active, ...dms] : dms), [dms, active]);
+  const members = useMemo(() => (active ? dmMembers(active) : []), [active]);
+  const channel = useMemo(() => (active && user ? dmChannel(active, user.id) : null), [active, user]);
+
+  if (!user) return null;
+  if (channelId && detailQ.isError) {
+    const gone = detailQ.error instanceof ApiError && (detailQ.error.status === 404 || detailQ.error.status === 403);
+    return gone ? <Navigate to="/dm" replace /> : <div className="empty">{t('errors.generic')}</div>;
+  }
+
+  return (
+    <>
+      <aside className="sidebar" aria-label={t('dm.title')}>
+        <div className="sidebar-head">
+          <span className="title gold-text">{t('dm.title')}</span>
+          <button className="small" onClick={() => setCreating(true)} aria-label={t('dm.new')} title={t('dm.new')}>
+            ＋
+          </button>
+        </div>
+        <div className="channel-list">
+          {listed.length === 0 && <p className="muted small" style={{ padding: '.8rem' }}>{t('dm.empty')}</p>}
+          {listed.map((d) => {
+            const isActive = d.id === channelId;
+            const title = dmTitle(d, user.id);
+            return (
+              <button
+                key={d.id}
+                className={`channel dm-item${isActive ? ' active' : ''}${!isActive && d.unread > 0 ? ' unread' : ''}`}
+                onClick={() => {
+                  nav(`/dm/${d.id}`);
+                  setNavOpen(false);
+                }}
+                aria-current={isActive ? 'page' : undefined}
+              >
+                <span className="avatar sm" aria-hidden>
+                  {d.type === 'group_dm' ? '👥' : initial(title)}
+                </span>
+                <span className="name">{title}</span>
+                {!isActive && d.unread > 0 && (
+                  <span className="badge-count" aria-label={t('dm.unreadCount', { count: d.unread })}>
+                    {d.unread > 99 ? '99+' : d.unread}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </aside>
+
+      <section className="main">
+        {active && channel ? (
+          <ChatView
+            key={active.id}
+            serverId={null}
+            dm={active.type}
+            channel={channel}
+            me={user}
+            members={members}
+            onMenu={() => setNavOpen(true)}
+            onMembers={() => {
+              setPanel(null);
+              setInfoOpen((v) => !v);
+            }}
+            onSearch={() => setPanel((p) => (p === 'search' ? null : 'search'))}
+            onOpenThread={noop}
+            jump={jump && jump.messageId ? jump : null}
+            onJumpDone={() => setJump(null)}
+          />
+        ) : (
+          <div className="empty">
+            <div>
+              <div className="big gold-text">{t('dm.title')}</div>
+              <p>{t('dm.none')}</p>
+              <button className="primary" onClick={() => setCreating(true)}>
+                {t('dm.new')}
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {panel === 'search' && active && channel && (
+        <SearchPanel
+          dmId={active.id}
+          channels={[channel]}
+          activeChannelId={active.id}
+          onClose={() => setPanel(null)}
+          onJump={(hit: SearchHit) => setJump({ messageId: hit.id, nonce: Date.now() })}
+        />
+      )}
+      {active && <InfoPanel dm={active} meId={user.id} open={infoOpen} hidden={panel === 'search'} onClosed={() => nav('/dm', { replace: true })} />}
+
+      {creating && (
+        <NewDmModal
+          onClose={() => setCreating(false)}
+          onCreated={(id) => {
+            void qc.invalidateQueries({ queryKey: ['dm', id] });
+            nav(`/dm/${id}`);
+          }}
+        />
+      )}
+    </>
+  );
+}

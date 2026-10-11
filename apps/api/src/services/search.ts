@@ -5,7 +5,7 @@ import { channels, messages, searchTokens } from '../db/schema';
 import { badRequest, notFound } from '../lib/errors';
 import { searchWords } from '../lib/content';
 import { hit } from '../security/rate-limit';
-import { channelPermsFor, loadEffectiveOverwrites, requireMember } from './access';
+import { channelAccess, channelPermsFor, loadEffectiveOverwrites, requireMember } from './access';
 import { decryptMessage, toDtos, type MessageDto } from './messages';
 
 export const MAX_SEARCH_WORDS = 8;
@@ -42,6 +42,31 @@ export async function searchMessages(
     readable = readable.filter((c) => c.id === opts.channelId);
     if (readable.length === 0) throw notFound('channel_not_found');
   }
+  return runSearch(ctx, userId, readable, words, opts);
+}
+
+/** Search one direct message conversation (you must be a participant). */
+export async function searchDm(
+  ctx: AppContext,
+  userId: string,
+  channelId: string,
+  opts: { q: string; before?: string; limit: number },
+): Promise<{ items: SearchHit[]; hasMore: boolean; words: string[] }> {
+  const access = await channelAccess(ctx, userId, channelId);
+  if (!access.participantIds) throw notFound('channel_not_found');
+  await hit(ctx.kv, `search:${userId}`, 20, 60);
+  const words = searchWords(opts.q, MAX_SEARCH_WORDS);
+  if (words.length === 0) throw badRequest('search_too_short', 'Search for whole words of at least 2 letters.');
+  return runSearch(ctx, userId, [access.channel], words, opts);
+}
+
+async function runSearch(
+  ctx: AppContext,
+  userId: string,
+  readable: Array<{ id: string; name: string }>,
+  words: string[],
+  opts: { before?: string; limit: number },
+): Promise<{ items: SearchHit[]; hasMore: boolean; words: string[] }> {
   if (readable.length === 0) return { items: [], hasMore: false, words };
 
   // tokens are scoped by channel, so every channel gets its own hashes of the same words

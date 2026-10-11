@@ -120,7 +120,7 @@ input, select, textarea {
   min-height: 40px;
 }
 textarea { resize: none; }
-input[type="checkbox"] { width: auto; min-height: 0; accent-color: var(--accent); }
+input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; padding: 0; accent-color: var(--accent); }
 input[type="color"] { padding: 2px; min-height: 40px; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 
@@ -439,3 +439,27 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
 @media (max-width: 900px) {
   .side-panel { position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 30; width: min(360px, 100%); box-shadow: -20px 0 50px rgba(0, 0, 0, .6); }
 }
+
+/* ---------------------------------------------------------------------------
+   Direct messages (M4)
+   --------------------------------------------------------------------------- */
+.dm-item { gap: .55rem; }
+.dm-item .avatar.sm { flex: none; }
+.dm-item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-item .badge-count { margin-inline-start: auto; }
+.dm-info .member { align-items: center; gap: .5rem; padding: .3rem .4rem; }
+.dm-info .member .nm { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+.people-picker .chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-block-end: .6rem; }
+.chip { border-radius: 999px; padding: .15rem .65rem; font-size: .85rem; background: var(--accent-soft, rgba(212, 175, 55, .15)); border: 1px solid var(--accent); color: var(--text); cursor: pointer; }
+.chip:hover { background: var(--accent); color: var(--accent-text); }
+.people-list { display: flex; flex-direction: column; gap: .15rem; max-height: 14rem; overflow-y: auto; margin-block-end: .8rem; }
+.person { display: flex; align-items: center; gap: .6rem; width: 100%; text-align: start; padding: .4rem .5rem; border-radius: 10px; border: 1px solid transparent; background: none; color: var(--text); }
+.person:hover { background: var(--bg-hover, rgba(255, 255, 255, .05)); }
+.person.picked { border-color: var(--accent); background: var(--accent-soft, rgba(212, 175, 55, .12)); }
+.person .nm { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+.enc-choice { border: 1px solid var(--border); border-radius: 10px; padding: .5rem .8rem; margin-block: .8rem; }
+.enc-choice legend { padding-inline: .4rem; font-size: .85rem; color: var(--muted); }
+.switch.disabled { opacity: .55; }
+.rail-btn.dm-btn { font-size: 1.15rem; }

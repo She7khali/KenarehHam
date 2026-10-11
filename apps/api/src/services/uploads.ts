@@ -29,9 +29,10 @@ export async function uploadLimitBytes(ctx: AppContext): Promise<number> {
 }
 
 /** Scanning is required when the platform, the server or the user says so. */
-export async function scanRequired(ctx: AppContext, user: Pick<User, 'forceScan'>, serverId: string): Promise<boolean> {
+export async function scanRequired(ctx: AppContext, user: Pick<User, 'forceScan'>, serverId: string | null): Promise<boolean> {
   if (user.forceScan) return true;
   if (await getSetting<boolean>(ctx.db, 'scan_uploads', false)) return true;
+  if (!serverId) return false; // direct messages: only the platform setting and the per-user force apply
   const [s] = await ctx.db.select({ scan: servers.scanRequired }).from(servers).where(eq(servers.id, serverId));
   return !!s?.scan;
 }
@@ -118,7 +119,7 @@ export async function storeUpload(
       throw new HttpError(503, 'scanner_unavailable', 'Virus scanning is required but the scanner is not available. Try again later.');
     }
     if (!result.clean) {
-      await writeAudit(ctx.db, { actorId: user.id, action: 'upload.blocked', targetType: 'server', targetId: access.channel.serverId, meta: { signature: result.signature ?? 'unknown' } }, new Date(ctx.now()));
+      await writeAudit(ctx.db, { actorId: user.id, action: 'upload.blocked', targetType: access.channel.serverId ? 'server' : 'channel', targetId: access.channel.serverId ?? access.channel.id, meta: { signature: result.signature ?? 'unknown' } }, new Date(ctx.now()));
       throw new HttpError(422, 'malware_detected', 'This file was blocked because it contains malware.');
     }
     scanned = true;

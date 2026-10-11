@@ -47,8 +47,14 @@ export function ReportsPage() {
               <tr key={r.id} className="clickable" tabIndex={0} onClick={() => setOpenId(r.id)} onKeyDown={(e) => e.key === 'Enter' && setOpenId(r.id)}>
                 <td className="small">{fmtDate(r.createdAt, i18n.language)}</td>
                 <td>
-                  <div>{r.serverName}</div>
-                  <div className="muted small">#{r.channelName}</div>
+                  {r.kind === 'channel' ? (
+                    <>
+                      <div>{r.serverName}</div>
+                      <div className="muted small">#{r.channelName}</div>
+                    </>
+                  ) : (
+                    <div>{t(r.kind === 'dm' ? 'admin.reports.dm' : 'admin.reports.groupDm')}</div>
+                  )}
                 </td>
                 <td className="ltr">@{r.reporter.username}</td>
                 <td className="ltr">@{r.author.username}</td>
@@ -104,7 +110,7 @@ function ReportModalAdmin({ id, onClose }: { id: string; onClose: () => void }) 
         <div className="stack">
           <Alert kind="ok">{t('admin.reports.audited')}</Alert>
           <p className="small muted">
-            {r.snapshot.serverName} · #{r.snapshot.channelName} · {fmtDate(r.snapshot.messageCreatedAt, i18n.language)}
+            {r.kind === 'channel' ? `${r.snapshot.serverName} · #${r.snapshot.channelName}` : t(r.kind === 'dm' ? 'admin.reports.dm' : 'admin.reports.groupDm')} · {fmtDate(r.snapshot.messageCreatedAt, i18n.language)}
           </p>
           <div className="card" style={{ borderColor: 'var(--border-strong)' }}>
             <div className="small">

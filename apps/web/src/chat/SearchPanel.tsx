@@ -11,7 +11,7 @@ interface Result {
 }
 
 /** Whole-word search over the channels you can read. Click a result to jump to the message. */
-export function SearchPanel({ serverId, channels, activeChannelId, onJump, onClose }: { serverId: string; channels: Channel[]; activeChannelId?: string; onJump: (hit: SearchHit) => void; onClose: () => void }) {
+export function SearchPanel({ serverId, dmId, channels, activeChannelId, onJump, onClose }: { serverId?: string; dmId?: string; channels: Channel[]; activeChannelId?: string; onJump: (hit: SearchHit) => void; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const errText = useErrorText();
   const [q, setQ] = useState('');
@@ -26,9 +26,9 @@ export function SearchPanel({ serverId, channels, activeChannelId, onJump, onClo
     setError(null);
     try {
       const params = new URLSearchParams({ q: term, limit: '25' });
-      if (scope === 'channel' && activeChannelId) params.set('channelId', activeChannelId);
+      if (!dmId && scope === 'channel' && activeChannelId) params.set('channelId', activeChannelId);
       if (before) params.set('before', before);
-      const r = await api.get<Result>(`/api/servers/${serverId}/search?${params}`);
+      const r = await api.get<Result>(dmId ? `/api/dms/${dmId}/search?${params}` : `/api/servers/${serverId}/search?${params}`);
       setResult((prev) => (before && prev ? { ...r, items: [...prev.items, ...r.items] } : r));
     } catch (e) {
       setError(errText(e));
@@ -58,11 +58,13 @@ export function SearchPanel({ serverId, channels, activeChannelId, onJump, onClo
       <form className="search-form" onSubmit={submit}>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('chat.searchPlaceholder')} aria-label={t('chat.searchPlaceholder')} autoFocus maxLength={200} />
         <div className="row">
-          <label className="switch small">
-            <input type="radio" name="scope" checked={scope === 'server'} onChange={() => setScope('server')} />
-            <span>{t('chat.searchServer')}</span>
-          </label>
-          {activeChannelId && (
+          {!dmId && (
+            <label className="switch small">
+              <input type="radio" name="scope" checked={scope === 'server'} onChange={() => setScope('server')} />
+              <span>{t('chat.searchServer')}</span>
+            </label>
+          )}
+          {!dmId && activeChannelId && (
             <label className="switch small">
               <input type="radio" name="scope" checked={scope === 'channel'} onChange={() => setScope('channel')} />
               <span>#{channelName(activeChannelId)}</span>
@@ -80,7 +82,7 @@ export function SearchPanel({ serverId, channels, activeChannelId, onJump, onClo
         {result?.items.map((hit) => (
           <button key={hit.id} className="search-hit" onClick={() => onJump(hit)}>
             <div className="small">
-              <strong>{hit.author.displayName}</strong> <span className="muted">in #{hit.channelName} · {fmtDate(hit.createdAt, i18n.language)}</span>
+              <strong>{hit.author.displayName}</strong> <span className="muted">{dmId ? '' : `in #${hit.channelName} · `}{fmtDate(hit.createdAt, i18n.language)}</span>
               {hit.threadId && <span className="badge" style={{ marginInlineStart: '.4rem' }}>🧵</span>}
             </div>
             <div className="text" dir="auto">

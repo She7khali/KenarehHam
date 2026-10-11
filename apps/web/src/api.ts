@@ -192,8 +192,10 @@ export interface ReportItem {
   status: 'open' | 'dismissed' | 'actioned';
   reason: string;
   createdAt: string;
-  serverId: string;
-  serverName: string;
+  /** null for reports about direct messages */
+  serverId: string | null;
+  serverName: string | null;
+  kind: 'channel' | 'dm' | 'group_dm';
   channelName: string;
   reporter: { id: string; username: string; displayName: string };
   author: { id: string; username: string; displayName: string };
@@ -235,3 +237,26 @@ export async function uploadFile(channelId: string, file: File): Promise<Attachm
 }
 
 export const formatBytes = (n: number): string => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+// ---- direct messages ----
+export interface Person {
+  id: string;
+  username: string;
+  displayName: string;
+}
+
+export interface Dm {
+  id: string;
+  type: 'dm' | 'group_dm';
+  name: string | null;
+  encryptionMode: 'server' | 'e2ee';
+  ownerId: string | null;
+  participants: Person[];
+  lastMessageId: string | null;
+  lastReadId: string | null;
+  /** messages from other people you have not read (capped at 99) */
+  unread: number;
+  createdAt: string;
+}
+
+export const MAX_GROUP_MEMBERS = 10;

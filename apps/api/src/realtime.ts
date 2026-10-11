@@ -7,14 +7,14 @@ import { serverMembers, servers, users } from './db/schema';
 import { cookieName } from './http/guards';
 import type { Realtime } from './realtime-types';
 import { hit } from './security/rate-limit';
-import { channelAccess } from './services/access';
+import { channelAccess, isDmType } from './services/access';
 
 interface SocketData {
   userId: string;
   isAdmin: boolean;
   sid: string;
-  /** channelId -> serverId for every channel room this socket joined */
-  channels: Map<string, string>;
+  /** channelId -> serverId (null for direct messages) for every channel room this socket joined */
+  channels: Map<string, string | null>;
   /** simple per-socket event budget */
   budget: { count: number; resetAt: number };
 }
@@ -41,7 +41,7 @@ const dataOf = (s: Socket) => s.data as SocketData;
 async function canRead(ctx: AppContext, userId: string, channelId: string): Promise<boolean> {
   try {
     const { perms, channel } = await channelAccess(ctx, userId, channelId);
-    return channel.type === 'text' && has(perms, Permission.ReadHistory);
+    return (channel.type === 'text' || isDmType(channel.type)) && has(perms, Permission.ReadHistory);
   } catch {
     return false;
   }
@@ -123,6 +123,18 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
             d.channels.delete(chId);
             s.emit('channel.unsubscribed', { channelId: chId });
           }
+        }
+      }
+    },
+
+    async revalidateChannel(channelId) {
+      const sockets = await io.in(room.channel(channelId)).fetchSockets();
+      for (const s of sockets) {
+        const d = dataOf(s as unknown as Socket);
+        if (!(await canRead(ctx, d.userId, channelId))) {
+          s.leave(room.channel(channelId));
+          d.channels.delete(channelId);
+          s.emit('channel.unsubscribed', { channelId });
         }
       }
     },

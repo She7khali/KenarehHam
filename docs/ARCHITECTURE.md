@@ -59,7 +59,7 @@ Purposes derived from the master key via HKDF-SHA256: `messages`, `search-index`
 
 Bigint bitfield (19 flags: ViewChannel ... Administrator). Evaluation order: owner -> base (@everyone | roles) -> Administrator bypass -> @everyone overwrite -> role overwrites (combined) -> member overwrite. If a channel context has no ViewChannel, the result is `0n`.
 
-## Data model (Drizzle/PostgreSQL; 22 tables built: users, referral_codes, referral_uses, password_resets, settings, audit_log, servers, server_members, roles, member_roles, channels, channel_overwrites, server_invites, server_bans, messages, read_states, message_reactions, message_mentions, threads, attachments, search_tokens, reports; planned: DMs, push subscriptions)
+## Data model (Drizzle/PostgreSQL; 24 tables built: users, referral_codes, referral_uses, password_resets, settings, audit_log, servers, server_members, roles, member_roles, channels, channel_overwrites, server_invites, server_bans, messages, read_states, message_reactions, message_mentions, threads, attachments, search_tokens, reports, dm_participants, user_blocks; planned: push subscriptions)
 
 `User`, `ReferralCode`, `ReferralUse`, `Server`, `ServerMember`, `Role`, `Channel` (text|voice|category), `PermissionOverwrite`, `ServerInvite`, `Message` (`content_enc`, `reply_to`, `thread_id`, `edited_at`, `deleted_at`), `SearchToken`, `Thread`, `Attachment`, `Reaction`, `Mention`, `DmChannel`, `DmParticipant`, `ReadState`, `PushSubscription`, `AuditLog`, `Setting`. Sessions live in Redis. IDs are time-sortable (ULID/snowflake).
 
@@ -111,3 +111,12 @@ Referral codes (join the platform, admin-made) are separate from server invites 
 - **Reports:** `reports` holds a sealed snapshot (AAD `report:<id>`); platform admins see metadata, opening one is audited; resolving can delete the message and/or suspend the author.
 - **Retention + jobs:** `servers.retention_days` and platform `retention_max_days`; `jobs.ts` runs hourly inside the API (single instance; KV-counter lock) and also clears orphan blobs and old reports.
 - **Data model additions:** `message_reactions`, `message_mentions`, `threads`, `attachments`, `search_tokens`, `reports`; columns `messages.reply_to_id/thread_id/mention_everyone`, `servers.retention_days/scan_required`, `users.force_scan` (migration `0002_rich_chat.sql`).
+
+## Direct messages (built in M4, ADR-048 to ADR-052)
+
+- **Storage:** a conversation is a `channels` row with `server_id NULL`, type `dm` or `group_dm`, `encryption_mode` ('server'), `owner_id` (groups), `pair_key` (1:1, unique), and a sealed name for groups (AAD `dmname:<id>`). `dm_participants(channel_id, user_id, hidden_at)` is the membership; `user_blocks(blocker_id, blocked_id)` the blocks.
+- **Access:** `channelAccess` returns `{channel, m: null, perms: DM_PERMISSIONS, participantIds}` for conversations (404 for non-participants), so messages, reactions, uploads, reports and socket subscriptions need no separate DM path. `ChannelAccess.m` is null there; code that needs the server must handle that (the type system enforces it).
+- **Sending:** `assertDmWritable` (1:1: either person blocked the other, or the other is disabled -> `dm_unavailable`), then the normal send path; `afterDmMessage` un-hides the conversation for everyone and emits `dm.activity` to each participant's user room. Mentions resolve only among participants.
+- **Membership changes** call `Realtime.revalidateChannel`, which re-checks every socket in that channel room and drops the ones that may no longer read it.
+- **Unread:** counted from `read_states` as messages by other people newer than your last-read id (cap 99). The rail badge sums the open conversations.
+- **Retention/reports/search:** platform retention maximum applies to DM messages (`jobs.ts`); reports have a nullable server; per-conversation search reuses the blind-index search core.

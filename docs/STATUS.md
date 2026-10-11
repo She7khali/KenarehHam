@@ -1,6 +1,10 @@
 # Status
 
-Last updated: 2026-10-11 · Version: **0.4.0** (M3 done, committed `77dc07a`) · Milestone: **M3 (rich chat) DONE**; next is M4 (DMs), ask the owner before starting.
+Last updated: 2026-10-11 · Version: **0.5.0** (M4 done, uncommitted until the owner asks) · Milestone: **M4 (DMs) DONE**; next is M5 (voice/video), ask the owner before starting.
+
+## M4 summary: direct messages (decisions are ADR-048 to ADR-052)
+
+1:1 and group conversations (3 to 10 people) with everything channels have except threads, @everyone and moderation of other people's messages: replies, reactions, edits, mentions, encrypted files, search, reports. Only people who share a server can start a conversation; blocking works both ways without telling the other person. Closing a conversation hides it for you only. The `encryption_mode` column exists; end-to-end encryption ('e2ee') is refused with 501 until it is built after v1 (ADR-030). Platform retention maximum applies to DMs. Full list in CHANGELOG [0.5.0].
 
 ## M3 summary (design decisions are ADR-041 to ADR-047)
 
@@ -19,15 +23,16 @@ Replies, threads, mentions (+ rail badges), reactions, encrypted uploads (image 
 | Server scripts: `setup-server.sh`, `install.sh`, `kenareham.sh` (guide: `docs/INSTALL.md`) | Written and tested: `bash -n`, shellcheck, dry-runs on simulated Ubuntu/Debian/Mint/Rocky, simulation with a fake `docker` (healthy, unhealthy, failed build, slow HTTPS, idempotent re-run, doctor/status/token), `install.sh` run for real. **Not yet run on a real server with real Docker.** |
 | Real Postgres (node-postgres) and real Redis (`RedisKV`) | **Unverified:** only PGlite and MemoryKV were exercised. |
 | CI (lint, test, audit, Trivy) | Not started. |
-| Test totals (0.4.0) | API 208, web 27, shared 13 = **248**; `-r lint`, `-r test`, `-r build` clean. |
+| Test totals (0.5.0) | API 243, web 33, shared 13 = **289**; `-r lint`, `-r test`, `-r build` clean. |
+| M4 direct messages (API + web) | Done. **Verified:** 35 new API tests (privacy, blocking, groups, reports, retention, live events; the stranger-access and block checks were mutation-tested), 6 web tests, and a browser run with scripted users: start from a member profile, live messages and rail badge, group creation, owner controls, block/unblock with retry, report -> admin queue (labelled "Direct message"), Persian RTL, phone layout. |
 | M3 rich chat (API): replies, threads, reactions, mentions, uploads, ClamAV client, search, reports, retention jobs | Done. **Verified:** 208 API tests (PGlite, fake clamd, real WebSocket clients). `apps/worker` is not needed yet: jobs run inside the API (ADR-046). |
 | M3 rich chat (web) | Done. **Verified:** 27 web tests, type-check, production build (174 kB gzip), manual browser run with a second scripted user (rich text, reply quote, reactions, mention badges, threads, encrypted image upload + lightbox, search + jump, report + admin queue, Persian RTL). |
 | Docker: uploads volume, optional `clamav` profile, `./kenareham.sh clamav on/off` | Written; script logic simulated with a fake docker. **Unverified in real Docker** (sharp on alpine, clamav image hardening, volume ownership). |
-| DMs, voice/video, push, backups | Not started (M4-M7). |
+| Voice/video, push, backups | Not started (M5-M7). |
 
 Manual browser run that passed (M2, embedded DB): setup -> create server through the UI -> send message -> second user (script: register with referral code, join by invite, WebSocket) -> live member list + presence -> live message, edit ("(edited)") and delete -> typing indicator -> create channel through the UI -> unread dot while viewing another channel, cleared on open -> role created and a channel made read-only for @everyone through the settings UI, then confirmed enforced by the API (403 for the member, read access kept) -> Persian RTL layout -> light theme -> phone layout with drawer. Bugs found this way and fixed: presence set caused an infinite render loop; mobile drawer left a strip over the chat.
 
-Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` (M2), `f7df7b6` (0.3.1). `77dc07a` (M3, 0.4.0).
+Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` (M2), `f7df7b6` (0.3.1). `77dc07a` (M3, 0.4.0), `da55cae` (docs audit). M4 (0.5.0) is uncommitted.
 
 ## Owner decisions (answered 2026-10-11; details in DECISIONS ADR-024 to ADR-031)
 
@@ -45,11 +50,11 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 
 ## Next steps (in order)
 
-1. **Owner decision:** confirm before starting M4.
+1. **Owner decision:** commit 0.5.0, and confirm before starting M5.
 2. **Verify on a real server:** `sudo ./setup-server.sh --domain <domain>` (see `docs/INSTALL.md`), then `./kenareham.sh doctor`; also try `--mode lan`. Exercises real Postgres/Redis, `pnpm deploy`, the Caddy image and the `/api` + `/socket.io` proxying (WebSocket through Caddy is untested).
 3. **M0 remainder:** CI (lint, test, `pnpm audit`, Trivy).
-4. **M4:** DMs and group DMs with `encryption_mode` (E2EE chosen at creation, ADR-030), read states, DM unread/mentions in the rail.
-5. **M5:** LiveKit voice/video.
+4. **M5:** LiveKit voice/video (voice channels, camera, screen share, DM calls).
+5. **M6:** PWA install + push (generic payloads), accessibility pass, code-splitting.
 
 ## Known issues / unverified
 
@@ -59,7 +64,11 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 - Single API instance only: Socket.IO has no Redis adapter (ADR-035). Add `@socket.io/redis-adapter` before running more than one API process.
 - The overwrite UI manages role overwrites only (the API also supports per-member overwrites). Channels inherit category overwrites (ADR-039).
 - No ownership transfer for servers; no nicknames UI (`server_members.nickname` exists); owners cannot leave (must delete).
-- Voice channels exist as data and show greyed out; they cannot be joined (M5).
+- Voice channels exist as data and show greyed out; they cannot be joined (M5). DM calls come with M5.
+- Direct messages: no user-to-user "friend" concept (you can message anyone who shares a server); a person who leaves every shared server can still be messaged in an existing conversation. Disabled accounts cannot be messaged. A group can have 10 people at most; only its creator manages it (ownership passes to the longest-standing member when they leave).
+- Presence is per server, so the DM view shows no online dots yet.
+- Retention for DMs is only the platform maximum (there is no per-conversation setting). Account deletion (not designed) will have to decide what happens to a person's DMs.
+- DM unread badges refresh live (`dm.activity`) and every 60 s / on focus as a safety net.
 - Rail unread dot for servers you are not viewing refreshes every 60 s and on window focus; mention counts are live (`mention` event).
 - Edits to a thread's parent message are not live in an open thread panel.
 - Reports are visible to platform admins only (not server moderators). Uploads are not included in `backup-db` (they live in the `uploads` volume, encrypted).
@@ -73,7 +82,7 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 
 ## Smaller open questions (ask when relevant)
 
-Account-deletion rules, whether server moderators (not only platform admins) should see reports, call-size defaults, per-user server limit (currently 10 owned), notification sounds. (Answered: category inheritance = yes.)
+Account-deletion rules, whether people need a "friend" step before a DM, whether server moderators (not only platform admins) should see reports, call-size defaults, per-user server limit (currently 10 owned), notification sounds. (Answered: category inheritance = yes.)
 
 ## Environment notes
 

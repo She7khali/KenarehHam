@@ -6,6 +6,8 @@ import { api, type ServerSummary } from '../api';
 import { isAdmin, useAuth } from '../auth';
 import { Prefs } from '../components/Prefs';
 import { SocketProvider, useSocket } from '../socket';
+import { useDms } from './DmView';
+import { totalUnread } from './dm';
 import { CreateJoinModal } from './Modals';
 
 interface NavState {
@@ -47,6 +49,8 @@ function Shell() {
     refetchOnWindowFocus: true,
   });
   const servers = serversQ.data?.servers ?? [];
+  const dmUnread = totalUnread(useDms().data?.dms ?? []);
+  const inDms = loc.pathname === '/dm' || loc.pathname.startsWith('/dm/');
   const activeServerId = /^\/s\/([^/]+)/.exec(loc.pathname)?.[1];
 
   useEffect(() => setNavOpen(false), [loc.pathname]);
@@ -63,6 +67,14 @@ function Shell() {
         <nav className="rail" aria-label={t('chat.servers')}>
           <Link to="/" className={`rail-btn${loc.pathname === '/' ? ' active' : ''}`} title={t('nav.home')} aria-label={t('nav.home')}>
             K
+          </Link>
+          <Link to="/dm" className={`rail-btn dm-btn${inDms ? ' active' : ''}`} title={t('dm.title')} aria-label={t('dm.title')}>
+            <span aria-hidden>✉&#xFE0E;</span>
+            {!inDms && dmUnread > 0 && (
+              <span className="rail-badge" aria-label={t('dm.unreadCount', { count: dmUnread })}>
+                {dmUnread > 99 ? '99+' : dmUnread}
+              </span>
+            )}
           </Link>
           <div className="rail-sep" />
           {servers.map((s) => (

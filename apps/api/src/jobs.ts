@@ -19,7 +19,7 @@ export function effectiveRetention(serverDays: number | null, platformMax: numbe
 }
 
 /** Delete messages (and everything attached to them) older than each server's effective retention. */
-export async function runRetention(ctx: AppContext): Promise<{ messages: number; servers: number }> {
+export async function runRetention(ctx: AppContext): Promise<{ messages: number; servers: number; dmMessages: number }> {
   const platformMax = await getSetting<number | null>(ctx.db, 'retention_max_days', null);
   const all = await ctx.db.select({ id: servers.id, days: servers.retentionDays }).from(servers);
   let total = 0;
@@ -49,7 +49,28 @@ export async function runRetention(ctx: AppContext): Promise<{ messages: number;
       await writeAudit(ctx.db, { actorId: null, action: 'retention.purge', targetType: 'server', targetId: s.id, meta: { messages: purged, days } }, new Date(ctx.now()));
     }
   }
-  return { messages: total, servers: touched };
+
+  // Direct messages belong to no server, so only the platform maximum applies to them.
+  let dmPurged = 0;
+  if (platformMax && platformMax > 0) {
+    const cutoff = new Date(ctx.now() - platformMax * DAY);
+    for (;;) {
+      const old = await ctx.db
+        .select({ id: messages.id })
+        .from(messages)
+        .innerJoin(channels, eq(channels.id, messages.channelId))
+        .where(and(inArray(channels.type, ['dm', 'group_dm']), lt(messages.createdAt, cutoff)))
+        .orderBy(desc(messages.id))
+        .limit(BATCH);
+      if (old.length === 0) break;
+      await purgeMessages(ctx, old.map((x) => x.id));
+      dmPurged += old.length;
+    }
+    if (dmPurged > 0) {
+      await writeAudit(ctx.db, { actorId: null, action: 'retention.purge', targetType: 'direct_messages', targetId: 'all', meta: { messages: dmPurged, days: platformMax } }, new Date(ctx.now()));
+    }
+  }
+  return { messages: total, servers: touched, dmMessages: dmPurged };
 }
 
 /** Remove uploads nobody attached to a message, and encrypted files that no database row points to. */

@@ -7,7 +7,8 @@ import { badRequest, forbidden, notFound } from '../lib/errors';
 import { MAX_MESSAGE_CHARS, extractMentions, searchWords, snippet } from '../lib/content';
 import { newId } from '../lib/ids';
 import { hit } from '../security/rate-limit';
-import { channelAccess, channelPermsFor, loadEffectiveOverwrites, loadMember, requirePerm, type ChannelAccess } from './access';
+import { channelAccess, channelPermsFor, isDmType, loadEffectiveOverwrites, loadMember, requirePerm, type ChannelAccess } from './access';
+import { afterDmMessage, assertDmWritable } from './dms';
 import { attachmentIdsOf, attachmentsByMessage, claimAttachments, removeBlobs, type AttachmentDto } from './attachments';
 
 export { MAX_MESSAGE_CHARS };
@@ -122,7 +123,7 @@ export async function toDtos(ctx: AppContext, rows: Message[], viewerId: string 
 
 export async function requireTextChannel(ctx: AppContext, userId: string, channelId: string): Promise<ChannelAccess> {
   const access = await channelAccess(ctx, userId, channelId);
-  if (access.channel.type !== 'text') throw badRequest('not_a_text_channel', 'This channel does not hold messages.');
+  if (access.channel.type !== 'text' && !isDmType(access.channel.type)) throw badRequest('not_a_text_channel', 'This channel does not hold messages.');
   return access;
 }
 
@@ -165,7 +166,16 @@ async function indexMessage(ctx: AppContext, db: Db, channelId: string, messageI
 /** Mentioned usernames that exist in this server AND can see this channel (so nobody learns about hidden channels). */
 async function resolveMentions(ctx: AppContext, access: ChannelAccess, usernames: string[], authorId: string): Promise<string[]> {
   if (usernames.length === 0) return [];
+  if (access.participantIds) {
+    // direct message: only the people in the conversation can be mentioned
+    const people = await ctx.db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(inArray(users.id, access.participantIds), inArray(users.usernameLower, usernames)));
+    return people.map((p) => p.id).filter((id) => id !== authorId);
+  }
   const serverId = access.channel.serverId;
+  if (!serverId) return [];
   const candidates = await ctx.db
     .select({ id: users.id })
     .from(users)
@@ -188,6 +198,8 @@ async function resolveMentions(ctx: AppContext, access: ChannelAccess, usernames
 export async function sendMessage(ctx: AppContext, userId: string, channelId: string, input: SendInput): Promise<MessageDto> {
   const access = await requireTextChannel(ctx, userId, channelId);
   requirePerm(access.perms, Permission.SendMessages);
+  await assertDmWritable(ctx, userId, access);
+  if (access.participantIds && input.threadId) throw badRequest('no_threads_in_dms', 'Threads are not available in direct messages.');
   const attachmentIds = [...new Set(input.attachmentIds ?? [])];
   if (attachmentIds.length > 10) throw badRequest('too_many_attachments', 'At most 10 files per message.');
   if (attachmentIds.length > 0) requirePerm(access.perms, Permission.AttachFiles);
@@ -233,6 +245,7 @@ export async function sendMessage(ctx: AppContext, userId: string, channelId: st
 
   const [broadcast] = await toDtos(ctx, [row], null);
   ctx.rt.toChannel(channelId, 'message.new', broadcast);
+  if (access.participantIds) await afterDmMessage(ctx, access, userId, id);
   for (const uid of mentioned) ctx.rt.toUser(uid, 'mention', { serverId: access.channel.serverId, channelId, messageId: id });
   const [mine] = await toDtos(ctx, [row], userId);
   return mine;

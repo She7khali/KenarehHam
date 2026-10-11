@@ -6,6 +6,7 @@ import { ZodError } from 'zod';
 import type { AppContext } from './context';
 import { authRoutes } from './http/routes-auth';
 import { serverRoutes } from './http/routes-servers';
+import { dmRoutes } from './http/routes-dms';
 import { attachRealtime } from './realtime';
 import { adminRoutes } from './http/routes-admin';
 import { publicRoutes } from './http/routes-public';
@@ -88,6 +89,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       await api.register(publicRoutes(ctx));
       await api.register(authRoutes(ctx));
       await api.register(serverRoutes(ctx));
+      await api.register(dmRoutes(ctx));
       await api.register(adminRoutes(ctx));
     },
     { prefix: '/api' },

@@ -50,7 +50,7 @@ describe('message retention', () => {
     at(400 * DAY);
     await send(w.bob, { content: 'ancient' });
     back();
-    expect(await runRetention(t.rt.ctx)).toEqual({ messages: 0, servers: 0 });
+    expect(await runRetention(t.rt.ctx)).toEqual({ messages: 0, servers: 0, dmMessages: 0 });
     expect(await texts()).toEqual(['ancient']);
   });
 
@@ -71,7 +71,7 @@ describe('message retention', () => {
 
     expect((await setServerRetention(30)).statusCode).toBe(204);
     const res = await runRetention(t.rt.ctx);
-    expect(res).toEqual({ messages: 3, servers: 1 }); // the old message, the one with the file, and the thread reply
+    expect(res).toEqual({ messages: 3, servers: 1, dmMessages: 0 }); // the old message, the one with the file, and the thread reply
     expect(await texts()).toEqual(['recent one', 'fresh one']);
     expect(blobFiles()).toHaveLength(0);
     for (const table of ['threads', 'message_reactions', 'attachments']) expect(await count(table), table).toBe(0);

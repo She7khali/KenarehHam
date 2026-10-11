@@ -10,6 +10,7 @@ import { UsersPage } from './pages/admin/Users';
 import { AccountPage } from './pages/Account';
 import { LoginPage, RegisterPage, ResetPasswordPage, SetupPage } from './pages/AuthPages';
 import { AppShell, PageFrame } from './chat/AppShell';
+import { DmView } from './chat/DmView';
 import { ServerView } from './chat/ServerView';
 import { HomePage, JoinPage } from './pages/Home';
 import { ReportsPage } from './pages/admin/Reports';
@@ -36,6 +37,7 @@ export function App() {
 
       <Route element={user ? <AppShell /> : <Navigate to="/login" replace state={{ from: loc.pathname }} />}>
         <Route path="s/:serverId/:channelId?" element={<ServerView />} />
+        <Route path="dm/:channelId?" element={<DmView />} />
         <Route element={<PageFrame />}>
           <Route index element={<HomePage />} />
           <Route path="join/:code" element={<JoinPage />} />

@@ -553,12 +553,12 @@ export async function createChannel(
 
 async function manageChannel(ctx: AppContext, actorId: string, channelId: string) {
   const [channel] = await ctx.db.select().from(channels).where(eq(channels.id, channelId));
-  if (!channel) throw notFound('channel_not_found');
+  if (!channel || !channel.serverId) throw notFound('channel_not_found'); // direct messages have no server to manage
   const m = await requireMember(ctx, channel.serverId, actorId).catch((e) => {
     throw e?.status === 404 ? notFound('channel_not_found') : e;
   });
   requirePerm(serverPerms(m), Permission.ManageChannels);
-  return { channel, m };
+  return { channel: channel as typeof channel & { serverId: string }, m };
 }
 
 export async function updateChannel(ctx: AppContext, actorId: string, channelId: string, input: { name?: string; topic?: string }) {

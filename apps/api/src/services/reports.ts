@@ -31,20 +31,21 @@ export async function reportMessage(ctx: AppContext, reporterId: string, message
   await hit(ctx.kv, `report:${reporterId}`, 5, 3600); // 5 reports / hour
 
   const [author] = await ctx.db.select({ displayName: users.displayName, username: users.username }).from(users).where(eq(users.id, msg.authorId));
-  const [srv] = await ctx.db.select({ name: servers.name }).from(servers).where(eq(servers.id, access.channel.serverId));
+  const serverId = access.channel.serverId;
+  const [srv] = serverId ? await ctx.db.select({ name: servers.name }).from(servers).where(eq(servers.id, serverId)) : [];
   const id = newId(ctx.now());
   const snapshot: Snapshot = {
     content: decryptMessage(ctx, msg),
     attachments: await attachmentNames(ctx, msg.id),
     authorName: author?.displayName ?? 'Unknown',
-    channelName: access.channel.name,
+    channelName: serverId ? access.channel.name : '',
     serverName: srv?.name ?? '',
     messageCreatedAt: msg.createdAt.toISOString(),
   };
   try {
     await ctx.db.insert(reports).values({
       id,
-      serverId: access.channel.serverId,
+      serverId,
       channelId: msg.channelId,
       messageId,
       reporterId,
@@ -60,7 +61,7 @@ export async function reportMessage(ctx: AppContext, reporterId: string, message
     throw e;
   }
   await writeAudit(ctx.db, { actorId: reporterId, action: 'report.create', targetType: 'report', targetId: id }, new Date(ctx.now()));
-  ctx.rt.toAdmins('report.new', { id, serverId: access.channel.serverId });
+  ctx.rt.toAdmins('report.new', { id, serverId });
   return { id };
 }
 
@@ -72,10 +73,10 @@ async function metaFor(ctx: AppContext, rows: Report[]) {
   const userIds = [...new Set(rows.flatMap((r) => [r.reporterId, r.authorId, ...(r.resolvedBy ? [r.resolvedBy] : [])]))];
   const people = userIds.length ? await ctx.db.select({ id: users.id, username: users.username, displayName: users.displayName }).from(users).where(inArray(users.id, userIds)) : [];
   const byId = new Map(people.map((p) => [p.id, p]));
-  const serverIds = [...new Set(rows.map((r) => r.serverId))];
+  const serverIds = [...new Set(rows.flatMap((r) => (r.serverId ? [r.serverId] : [])))];
   const srvs = serverIds.length ? await ctx.db.select({ id: servers.id, name: servers.name }).from(servers).where(inArray(servers.id, serverIds)) : [];
   const chIds = [...new Set(rows.map((r) => r.channelId))];
-  const chs = chIds.length ? await ctx.db.select({ id: channels.id, name: channels.name }).from(channels).where(inArray(channels.id, chIds)) : [];
+  const chs = chIds.length ? await ctx.db.select({ id: channels.id, name: channels.name, type: channels.type }).from(channels).where(inArray(channels.id, chIds)) : [];
   const existing = rows.length ? await ctx.db.select({ id: messages.id }).from(messages).where(inArray(messages.id, rows.map((r) => r.messageId))) : [];
   const exists = new Set(existing.map((m) => m.id));
   const who = (id: string | null) => (id ? (byId.get(id) ?? { id, username: 'deleted', displayName: 'Deleted user' }) : null);
@@ -85,7 +86,9 @@ async function metaFor(ctx: AppContext, rows: Report[]) {
     reason: r.reason,
     createdAt: r.createdAt.toISOString(),
     serverId: r.serverId,
-    serverName: srvs.find((s) => s.id === r.serverId)?.name ?? '(deleted server)',
+    serverName: r.serverId ? (srvs.find((s) => s.id === r.serverId)?.name ?? '(deleted server)') : null,
+    /** 'dm' and 'group_dm' reports have no server and no channel name */
+    kind: (chs.find((c) => c.id === r.channelId)?.type === 'dm' ? 'dm' : chs.find((c) => c.id === r.channelId)?.type === 'group_dm' ? 'group_dm' : 'channel') as 'channel' | 'dm' | 'group_dm',
     channelName: chs.find((c) => c.id === r.channelId)?.name ?? '(deleted channel)',
     reporter: who(r.reporterId)!,
     author: who(r.authorId)!,

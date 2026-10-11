@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Permission, has } from '@kenareham/shared';
-import { api, type Channel, type Member, type Msg, type ServerDetail, type User } from '../api';
+import { api, type Channel, type Dm, type Member, type Msg, type ServerDetail, type User } from '../api';
 import { useSocket } from '../socket';
 import { Composer } from './Composer';
 import { MessageItem } from './MessageItem';
@@ -19,7 +19,10 @@ export interface JumpRequest {
 }
 
 interface Props {
-  serverId: string;
+  /** null when this is a direct message (no server) */
+  serverId: string | null;
+  /** set for direct messages: the channel is then a stand-in built from the conversation */
+  dm?: 'dm' | 'group_dm';
   channel: Channel;
   me: User;
   members: Member[];
@@ -31,7 +34,7 @@ interface Props {
   onJumpDone: () => void;
 }
 
-export function ChatView({ serverId, channel, me, members, onMenu, onMembers, onSearch, onOpenThread, jump, onJumpDone }: Props) {
+export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers, onSearch, onOpenThread, jump, onJumpDone }: Props) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const { socket } = useSocket();
@@ -137,6 +140,17 @@ export function ChatView({ serverId, channel, me, members, onMenu, onMembers, on
     if (!lastReal) return;
     const mark = () => {
       if (document.visibilityState !== 'visible' || !atBottom.current) return;
+      if (serverId === null) {
+        // direct message: the conversation list carries the unread count
+        const cachedDm = qc.getQueryData<{ dms: Dm[] }>(['dms'])?.dms.find((d) => d.id === channel.id);
+        if (cachedDm && cachedDm.unread === 0 && cachedDm.lastReadId && cachedDm.lastReadId >= lastReal.id) return;
+        qc.setQueryData<{ dms: Dm[] }>(['dms'], (d) => d && { dms: d.dms.map((x) => (x.id === channel.id ? { ...x, unread: 0, lastReadId: lastReal.id } : x)) });
+        void api
+          .post(`/api/channels/${channel.id}/read`, { messageId: lastReal.id })
+          .then(() => qc.invalidateQueries({ queryKey: ['dms'] }))
+          .catch(() => {});
+        return;
+      }
       const cached = qc.getQueryData<ServerDetail>(['server', serverId])?.channels.find((c) => c.id === channel.id);
       if (cached?.lastReadId && cached.lastReadId >= lastReal.id) return;
       qc.setQueryData<ServerDetail>(['server', serverId], (d) =>
@@ -204,7 +218,8 @@ export function ChatView({ serverId, channel, me, members, onMenu, onMembers, on
           </button>
         )}
         <span className="gold-text" style={{ fontWeight: 700 }}>
-          # {channel.name}
+          {dm === 'dm' ? '@ ' : dm === 'group_dm' ? '👥 ' : '# '}
+          {channel.name}
         </span>
         {channel.topic && <span className="topic grow">{channel.topic}</span>}
         <span style={{ marginInlineStart: 'auto' }} className="row">
@@ -231,8 +246,11 @@ export function ChatView({ serverId, channel, me, members, onMenu, onMembers, on
         {!hasMore && !loading && (
           <div className="empty" style={{ padding: '1.5rem' }}>
             <div>
-              <div className="big gold-text"># {channel.name}</div>
-              <p>{t('chat.beginning', { name: channel.name })}</p>
+              <div className="big gold-text">
+                {dm === 'dm' ? '@ ' : dm === 'group_dm' ? '👥 ' : '# '}
+                {channel.name}
+              </div>
+              <p>{dm ? t(dm === 'dm' ? 'dm.beginning' : 'dm.beginningGroup', { name: channel.name }) : t('chat.beginning', { name: channel.name })}</p>
             </div>
           </div>
         )}
