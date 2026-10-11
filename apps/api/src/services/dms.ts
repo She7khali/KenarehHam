@@ -345,13 +345,16 @@ export async function listBlocks(ctx: AppContext, me: string): Promise<PersonDto
     .orderBy(desc(userBlocks.createdAt));
 }
 
-export async function blockUser(ctx: AppContext, me: string, targetId: string): Promise<void> {
+/** Returns the id of the 1:1 conversation between the two, if there is one (so its call can be re-checked). */
+export async function blockUser(ctx: AppContext, me: string, targetId: string): Promise<string | null> {
   if (me === targetId) throw badRequest('block_self', 'You cannot block yourself.');
   const [u] = await ctx.db.select({ id: users.id }).from(users).where(eq(users.id, targetId));
   if (!u) throw notFound('user_not_found');
   await hit(ctx.kv, `block:${me}`, 30, 3600);
   await ctx.db.insert(userBlocks).values({ blockerId: me, blockedId: targetId }).onConflictDoNothing();
   await dropFriendship(ctx, me, targetId); // a block ends a friendship and cancels pending requests
+  const [pair] = await ctx.db.select({ id: channels.id }).from(channels).where(eq(channels.pairKey, pairKey(me, targetId)));
+  return pair?.id ?? null;
 }
 
 export async function unblockUser(ctx: AppContext, me: string, targetId: string): Promise<void> {

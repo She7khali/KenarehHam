@@ -6,6 +6,8 @@ import { api, type ServerSummary } from '../api';
 import { isAdmin, useAuth } from '../auth';
 import { Prefs } from '../components/Prefs';
 import { SocketProvider, useSocket } from '../socket';
+import { VoiceProvider, useVoice } from '../voice/VoiceProvider';
+import { IncomingCall, VoiceDock, VoiceEvents } from '../voice/VoiceUI';
 import { useDms } from './DmView';
 import { useFriends } from './useFriends';
 import { totalUnread } from './dm';
@@ -24,9 +26,13 @@ const initials = (name: string) => {
 };
 
 export function AppShell() {
+  // is a LiveKit server configured? (decides whether voice controls are offered)
+  const cfg = useQuery({ queryKey: ['voice', 'config'], queryFn: () => api.get<{ enabled: boolean }>('/api/voice/config'), staleTime: 5 * 60_000, retry: false });
   return (
     <SocketProvider>
-      <Shell />
+      <VoiceProvider enabled={!!cfg.data?.enabled}>
+        <Shell />
+      </VoiceProvider>
     </SocketProvider>
   );
 }
@@ -37,6 +43,7 @@ function Shell() {
   const { connected } = useSocket();
   const nav = useNavigate();
   const loc = useLocation();
+  const voice = useVoice();
   const [navOpen, setNavOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
@@ -64,7 +71,7 @@ function Shell() {
 
   return (
     <NavCtx.Provider value={{ navOpen, setNavOpen }}>
-      <div className={`app${navOpen ? ' nav-open' : ''}`}>
+      <div className={`app${navOpen ? ' nav-open' : ''}${voice.current ? ' has-voice' : ''}`}>
         <nav className="rail" aria-label={t('chat.servers')}>
           <Link to="/" className={`rail-btn${loc.pathname === '/' ? ' active' : ''}`} title={t('nav.home')} aria-label={t('nav.home')}>
             K
@@ -134,6 +141,9 @@ function Shell() {
         </nav>
         {navOpen && <div className="nav-scrim" onClick={() => setNavOpen(false)} />}
         <Outlet />
+        <VoiceDock />
+        <VoiceEvents />
+        <IncomingCall />
       </div>
       {joinOpen && <CreateJoinModal onClose={() => setJoinOpen(false)} />}
     </NavCtx.Provider>

@@ -6,6 +6,7 @@ import { Keyring } from './crypto';
 import { openDb, type DbHandle } from './db/client';
 import { MemoryKV, RedisKV, type KV } from './kv';
 import { noopRealtime } from './realtime-types';
+import { LiveKitAdmin } from './livekit';
 import { ClamdScanner } from './scanner';
 import { BlobStore } from './storage';
 import { PasswordHasher } from './security/password';
@@ -38,6 +39,7 @@ export async function createRuntime(config: Config, overrides: { dbHandle?: DbHa
     now: Date.now,
     rt: noopRealtime,
     blobs: new BlobStore(config.uploadDir),
+    voiceAdmin: config.livekit ? new LiveKitAdmin(config.livekit.apiUrl, config.livekit.apiKey, config.livekit.apiSecret) : null,
     scanner: config.clamav ? new ClamdScanner(config.clamav.host, config.clamav.port) : null,
     setup: { token: null },
   };

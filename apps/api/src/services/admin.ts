@@ -237,6 +237,10 @@ export async function getAdminSettings(ctx: AppContext) {
     scanUploads: await getSetting<boolean>(ctx.db, 'scan_uploads', false),
     /** new conversations need a friendship (otherwise a shared server is enough) */
     dmRequiresFriends: await getSetting<boolean>(ctx.db, 'dm_requires_friends', true),
+    /** people allowed in one voice room or call at the same time */
+    voiceMaxParticipants: await getSetting<number>(ctx.db, 'voice_max_participants', 25),
+    /** is a LiveKit server configured for this API? */
+    voiceAvailable: !!ctx.config.livekit,
     /** platform-wide ceiling for message retention; null = no ceiling */
     retentionMaxDays: await getSetting<number | null>(ctx.db, 'retention_max_days', null),
     scannerAvailable: ctx.scanner ? await ctx.scanner.ping() : false,
@@ -248,6 +252,7 @@ export interface SettingsPatch {
   uploadMaxMb?: number;
   scanUploads?: boolean;
   dmRequiresFriends?: boolean;
+  voiceMaxParticipants?: number;
   retentionMaxDays?: number | null;
 }
 
@@ -260,6 +265,10 @@ export async function updateAdminSettings(ctx: AppContext, actor: Actor, input: 
   }
   if (input.scanUploads !== undefined) changes.scan_uploads = input.scanUploads;
   if (input.dmRequiresFriends !== undefined) changes.dm_requires_friends = input.dmRequiresFriends;
+  if (input.voiceMaxParticipants !== undefined) {
+    if (!Number.isInteger(input.voiceMaxParticipants) || input.voiceMaxParticipants < 2 || input.voiceMaxParticipants > 100) throw badRequest('validation', 'A room holds 2 to 100 people.');
+    changes.voice_max_participants = input.voiceMaxParticipants;
+  }
   if (input.retentionMaxDays !== undefined) {
     if (input.retentionMaxDays !== null && (!Number.isInteger(input.retentionMaxDays) || input.retentionMaxDays < 1 || input.retentionMaxDays > 3650)) {
       throw badRequest('validation', 'Retention must be 1-3650 days, or empty for no limit.');

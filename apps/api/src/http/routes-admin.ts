@@ -128,6 +128,7 @@ export function adminRoutes(ctx: AppContext) {
           uploadMaxMb: z.number().int().optional(),
           scanUploads: z.boolean().optional(),
           dmRequiresFriends: z.boolean().optional(),
+          voiceMaxParticipants: z.number().int().optional(),
           retentionMaxDays: z.number().int().nullable().optional(),
         })
         .parse(req.body);

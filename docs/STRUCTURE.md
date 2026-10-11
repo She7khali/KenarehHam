@@ -6,7 +6,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 .
 ├── CLAUDE.md                  Rules + maintenance protocol for Claude (auto-read)
 ├── CHANGELOG.md               Per-version change log with weight tags
-├── package.json               Root: workspace scripts, version source of truth (0.5.1)
+├── package.json               Root: workspace scripts, version source of truth (0.6.0)
 ├── pnpm-workspace.yaml        Workspaces: apps/*, packages/*
 ├── pnpm-lock.yaml             Lockfile
 ├── tsconfig.base.json         Shared strict TS config
@@ -20,7 +20,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 ├── scripts/
 │   └── bump-version.mjs       Syncs the version across all package.json files (--dry to preview)
 ├── deploy/
-│   ├── caddy/Caddyfile        Reverse proxy, security headers, CSP, TLS modes, /api + /socket.io + /rtc proxy, SPA fallback
+│   ├── caddy/Caddyfile        Reverse proxy, security headers, CSP, TLS modes, /api + /socket.io + /rtc proxy, SPA fallback, internal :8081 listener for LiveKit RoomService
 │   ├── caddy/Dockerfile       Caddy image that also contains the built web app (/srv)
 │   ├── livekit/               livekit.yaml is generated here by install.sh (git-ignored)
 │   └── secrets/               Generated secrets (git-ignored; only .gitkeep tracked)
@@ -74,6 +74,8 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── services/reports.ts report a message, admin queue, resolve (audited)
 │   │       ├── services/dms.ts     direct messages: open/create, groups, hide, blocks, people search, send hooks
 │   │       ├── services/friends.ts friend requests, friendships, block and shared-server helpers
+│   │       ├── services/voice.ts   voice/video: join + token, presence, heartbeat, moderation, revocation, DM call ring
+│   │       ├── livekit.ts          VoiceAdmin interface + LiveKit RoomService client (mute, disconnect)
 │   │       ├── storage.ts          BlobStore (encrypted blobs on disk, GC listing)
 │   │       ├── scanner.ts          clamd INSTREAM client (optional antivirus)
 │   │       ├── jobs.ts             hourly in-API jobs: retention purge, upload/orphan GC, old reports
@@ -84,9 +86,10 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── http/routes-servers.ts /me/servers, /servers/*, /channels/*, /invites/*, /messages/*
 │   │       ├── http/routes-admin.ts   /admin/* endpoints
 │   │       ├── http/routes-dms.ts     /dms/*, /friends/*, /people, /me/blocks/*
-│   │       └── test/                helpers.ts (+makeWorld), fakes.ts (multipart helper, fake clamd) + register, auth, admin, servers, messages, realtime, rich, uploads, search, reports, jobs, activity, dms, friends tests (PGlite + real sockets). Unit tests sit beside source: crypto, lib, totp, access
+│   │       ├── http/routes-voice.ts   /voice/*, /servers/:id/voice
+│   │       └── test/                helpers.ts (+makeWorld), fakes.ts (multipart helper, fake clamd) + register, auth, admin, servers, messages, realtime, rich, uploads, search, reports, jobs, activity, dms, friends, voice tests (fakes.ts has FakeVoiceAdmin; the test KV has a movable clock) (PGlite + real sockets). Unit tests sit beside source: crypto, lib, totp, access
 │   ├── web/                   React 19 + Vite SPA
-│   │   ├── index.html, vite.config.ts (dev proxy /api and /socket.io -> :3000), tsconfig.json
+│   │   ├── index.html, vite.config.ts (dev proxy /api and /socket.io -> :3000, /rtc -> LiveKit :7880), tsconfig.json
 │   │   └── src/
 │   │       ├── main.tsx / App.tsx   Bootstrap, providers, routes + guards (setup redirect, admin gate)
 │   │       ├── api.ts               fetch wrapper, ApiError, DTO types
@@ -98,6 +101,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── chat/                Chat application: AppShell (rail + unread/mention badges, user menu, PageFrame), ServerView (sidebar, members, side panels), ChatView (timeline, read tracking, jump-to-message), MessageItem, Composer (attachments, mention autocomplete, reply bar), RichText + rich.ts (safe markdown-lite parser, tested), EmojiPicker/emoji.ts, ThreadPanel, SearchPanel, DmView (conversation list + Friends tab, new message/group dialog, details panel), FriendsPanel + useFriends (friend requests), dm.ts (title/channel adapters, tested), useMessages (reducer + live events, tested), useMessageActions, Modals (join/create/invite/channel/member/report), ServerSettings (roles, channels+overwrites, invites, bans, retention)
 │   │       ├── styles.css           All styling (CSS variables, logical properties for RTL)
 │   │       ├── locales/en.json, fa.json
+│   │       ├── voice/               VoiceProvider (LiveKit room, heartbeat, controls, devices), VoiceUI (dock, stage, tiles, controls, device dialog, join, incoming call), VoiceChannelView
 │   │       ├── components/ui.tsx    TextField, Alert, Modal, CopyButton, error translation, fmtDate
 │   │       ├── components/Prefs.tsx Language + theme switchers
 │   │       └── pages/
@@ -135,6 +139,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 | Uploads, encryption of files, ClamAV policy | `apps/api/src/services/uploads.ts`, `storage.ts`, `scanner.ts` |
 | Reports, search, retention jobs | `services/reports.ts`, `services/search.ts`, `jobs.ts` |
 | Direct messages (service, routes, UI) | `services/dms.ts`, `http/routes-dms.ts`, `apps/web/src/chat/DmView.tsx`, `dm.ts` |
+| Voice and video (token, presence, moderation, UI) | `services/voice.ts`, `livekit.ts`, `http/routes-voice.ts`, `apps/web/src/voice/` |
 | Friends (requests, rules, UI) | `services/friends.ts`, `apps/web/src/chat/FriendsPanel.tsx`, `useFriends.ts` |
 | Chat UI pieces (message, composer, thread, search, rich text) | `apps/web/src/chat/` (`MessageItem`, `Composer`, `ThreadPanel`, `SearchPanel`, `rich.ts`, `useMessages.ts`) |
 | Colours / theme | `apps/web/src/styles.css` (CSS variables at the top) |

@@ -11,6 +11,8 @@ import { ChatView, type JumpRequest } from './ChatView';
 import { dmChannel, dmMembers, dmTitle } from './dm';
 import { FriendsPanel } from './FriendsPanel';
 import { useFriends, usePeopleSearch } from './useFriends';
+import { useVoice } from '../voice/VoiceProvider';
+import { JoinButton, PeopleInRoom, VoiceStage, useRoom } from '../voice/VoiceUI';
 import { SearchPanel } from './SearchPanel';
 
 const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase();
@@ -319,6 +321,8 @@ export function DmView({ mode }: { mode?: 'friends' } = {}) {
   const { setNavOpen } = useNav();
   const dmsQ = useDms();
   const incoming = useFriends().data?.incoming.length ?? 0;
+  const voice = useVoice();
+  const call = useRoom(mode === 'friends' ? undefined : channelId);
   const [creating, setCreating] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [panel, setPanel] = useState<null | 'search'>(null);
@@ -426,6 +430,24 @@ export function DmView({ mode }: { mode?: 'friends' } = {}) {
             }}
             onSearch={() => setPanel((p) => (p === 'search' ? null : 'search'))}
             onOpenThread={noop}
+            headExtra={
+              voice.enabled ? (
+                <JoinButton
+                  target={{ channelId: active.id, title: channel.name, serverId: null, kind: 'dm' }}
+                  label={(call.data?.participants.length ?? 0) > 0 ? t('voice.joinCall', { count: call.data!.participants.length }) : `📞 ${t('voice.call')}`}
+                />
+              ) : null
+            }
+            banner={
+              voice.current?.channelId === active.id ? (
+                <VoiceStage channelId={active.id} compact />
+              ) : (call.data?.participants.length ?? 0) > 0 ? (
+                <div className="call-banner">
+                  <span>{t('voice.callInProgress')}</span>
+                  <PeopleInRoom people={call.data!.participants} />
+                </div>
+              ) : null
+            }
             jump={jump && jump.messageId ? jump : null}
             onJumpDone={() => setJump(null)}
           />

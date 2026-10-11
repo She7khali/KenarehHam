@@ -10,6 +10,8 @@ export default defineConfig({
     proxy: {
       '/api': { target: 'http://127.0.0.1:3000', changeOrigin: false },
       '/socket.io': { target: 'http://127.0.0.1:3000', ws: true, changeOrigin: false },
+      // LiveKit signaling (a local livekit-server on :7880)
+      '/rtc': { target: 'http://127.0.0.1:7880', ws: true, changeOrigin: false },
     },
   },
   build: { sourcemap: false, target: 'es2022' },

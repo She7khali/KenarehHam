@@ -105,6 +105,18 @@ The script re-runs itself with `sudo` when it needs to read the secrets.
 | Locked out of SSH | the script keeps your current SSH port open; if you use a different port later, `sudo ufw allow <port>/tcp` |
 | Forgot the setup token | `./kenareham.sh token` |
 
+## Voice and video
+
+Voice channels and calls run on a self-hosted LiveKit server that `docker compose` starts next to the app (host networking). Browsers connect to it through the same HTTPS address (`/rtc`), and the media itself flows over UDP:
+
+- Open `3478/udp`, `7881/tcp` and `50000-50100/udp` in your **provider's firewall** as well (the setup script opens them on the host). Without them, people can join a room but hear nothing.
+- Camera, microphone and screen sharing need HTTPS in the browser, which is already mandatory (LAN mode: install the root certificate on every device).
+- In LAN mode the server advertises the address given with `--node-ip` (or detected); clients must be able to reach that address.
+- The platform owner sets the maximum people per room under Admin, Settings (default 25). One person can be in one room at a time.
+- `./kenareham.sh doctor` checks that LiveKit is running. Server-side mute and disconnect go through an internal-only Caddy port (8081, never published).
+
+(Verified only against a fake LiveKit so far; not yet on a real server.)
+
 ## Uploaded files
 
 Attachments are stored encrypted in the Docker volume `uploads` (not in the database), so `./kenareham.sh backup-db` does not include them. Back the volume up together with the dump and `deploy/secrets/master_key`; without the master key neither the files nor the messages can be read. (Verified only in simulation so far; not yet run on a real Docker host.)

@@ -474,3 +474,50 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
 .friends-body h3 { margin: 0 0 .4rem; }
 .person.static { cursor: default; }
 .person.static:hover { background: none; }
+
+/* ---------------------------------------------------------------------------
+   Voice and video (M5)
+   --------------------------------------------------------------------------- */
+.voice-dock { position: fixed; inset-inline-start: 66px; bottom: 10px; width: 236px; z-index: 60; display: flex; flex-direction: column; gap: .4rem; padding: .55rem .6rem; border-radius: 14px; background: var(--surface-2, var(--surface)); border: 1px solid var(--accent); box-shadow: 0 8px 26px rgba(0, 0, 0, .5); }
+.voice-dock .voice-where { display: flex; align-items: center; gap: .4rem; text-align: start; font-size: .85rem; padding: 0; }
+.voice-dock .voice-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-inline-start: .2rem; color: var(--text); }
+.voice-notice { display: flex; align-items: flex-start; gap: .3rem; }
+.voice-notice .alert { flex: 1; margin: 0; font-size: .8rem; }
+.status-dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--muted); display: inline-block; flex: none; }
+.status-dot.connected { background: var(--ok, #4ade80); }
+.status-dot.connecting { background: var(--accent); animation: pulse 1s infinite; }
+.status-dot.error { background: var(--danger, #f87171); }
+@keyframes pulse { 50% { opacity: .35; } }
+.app.has-voice .sidebar .channel-list { padding-bottom: 7.5rem; }
+
+.voice-controls { display: flex; gap: .35rem; flex-wrap: wrap; justify-content: center; }
+.voice-controls button { min-width: 2.4rem; min-height: 2.4rem; padding: .2rem .5rem; border-radius: 12px; font-size: 1.05rem; }
+.voice-controls button.off { background: color-mix(in srgb, var(--danger, #f87171) 25%, var(--surface)); border-color: var(--danger, #f87171); }
+.voice-controls button.on { background: var(--gold-gradient); color: var(--accent-text); border-color: transparent; }
+
+.voice-stage { display: flex; flex-direction: column; gap: .8rem; padding: 1rem; flex: 1; min-height: 0; overflow-y: auto; }
+.voice-stage.compact { flex: none; max-height: 46vh; padding: .6rem; border-bottom: 1px solid var(--border); }
+.voice-grid { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.voice-stage.compact .voice-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.voice-stage.has-screen .voice-cell:has(.voice-tile.screen) { grid-column: 1 / -1; }
+.voice-tile { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--bg-2, #101012); border: 2px solid var(--border); display: flex; align-items: center; justify-content: center; }
+.voice-tile.speaking { border-color: var(--accent); box-shadow: 0 0 18px rgba(212, 175, 55, .45); }
+.voice-tile video { width: 100%; height: 100%; object-fit: cover; background: #000; }
+.voice-tile.screen video { object-fit: contain; }
+.voice-tile video.mirror { transform: scaleX(-1); }
+.voice-avatar { width: 4rem; height: 4rem; border-radius: 50%; background: var(--gold-gradient); color: var(--accent-text); display: flex; align-items: center; justify-content: center; font-family: var(--font-heading, inherit); font-size: 1.6rem; font-weight: 700; }
+.voice-name { position: absolute; inset-inline-start: .5rem; bottom: .4rem; padding: .1rem .5rem; border-radius: 8px; background: rgba(0, 0, 0, .65); font-size: .8rem; max-width: calc(100% - 1rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-tile-menu { position: absolute; inset-block-start: .3rem; inset-inline-end: .3rem; background: rgba(0, 0, 0, .55); }
+.voice-people { list-style: none; margin: 0 0 .3rem; padding: 0 0 0 1.6rem; display: flex; flex-direction: column; gap: .15rem; font-size: .85rem; color: var(--muted); }
+[dir="rtl"] .voice-people { padding: 0 1.6rem 0 0; }
+.voice-people li { display: flex; align-items: center; gap: .4rem; }
+.voice-people .avatar.sm { width: 1.3rem; height: 1.3rem; font-size: .65rem; }
+.call-banner { padding: .5rem .8rem; border-bottom: 1px solid var(--border); background: var(--surface); font-size: .9rem; }
+.call-banner .voice-people { padding-inline-start: 0; flex-direction: row; flex-wrap: wrap; gap: .8rem; margin: .3rem 0 0; }
+.incoming-call { position: fixed; inset-block-start: 1rem; inset-inline: 0; margin-inline: auto; width: max-content; max-width: calc(100vw - 2rem); z-index: 90; display: flex; align-items: center; gap: 1rem; padding: .8rem 1.2rem; border-radius: 16px; background: var(--surface); border: 1px solid var(--accent); box-shadow: 0 10px 40px rgba(0, 0, 0, .6); animation: pulse-border 1.2s infinite; }
+@keyframes pulse-border { 50% { box-shadow: 0 0 0 4px rgba(212, 175, 55, .3), 0 10px 40px rgba(0, 0, 0, .6); } }
+@media (max-width: 760px) {
+  .voice-dock { inset-inline: 8px; width: auto; bottom: 78px; }
+  .app.has-voice .sidebar .channel-list { padding-bottom: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { .status-dot.connecting, .incoming-call { animation: none; } }

@@ -1,0 +1,364 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router-dom';
+import type { Track } from 'livekit-client';
+import { api } from '../api';
+import { Alert, Modal, useErrorText } from '../components/ui';
+import { useSocket } from '../socket';
+import { useVoice, type DeviceKind, type Tile, type VoiceTarget } from './VoiceProvider';
+
+const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase();
+
+export interface RoomPerson {
+  id: string;
+  username: string;
+  displayName: string;
+  muted: boolean;
+  deafened: boolean;
+  video: boolean;
+  screen: boolean;
+  serverMuted: boolean;
+  joinedAt: number;
+}
+
+/** Who is in a voice channel or conversation call (kept fresh by socket events and a slow poll). */
+export function useRoom(channelId: string | undefined) {
+  return useQuery({
+    queryKey: ['voice', 'room', channelId],
+    queryFn: () => api.get<{ participants: RoomPerson[]; maxParticipants: number }>(`/api/voice/rooms/${channelId}`),
+    enabled: !!channelId,
+    refetchInterval: 20_000,
+    retry: false,
+  });
+}
+
+/** Everyone in the voice channels of a server (sidebar). */
+export function useServerVoice(serverId: string | undefined) {
+  return useQuery({
+    queryKey: ['voice', 'server', serverId],
+    queryFn: () => api.get<{ channels: Record<string, RoomPerson[]> }>(`/api/servers/${serverId}/voice`),
+    enabled: !!serverId,
+    refetchInterval: 20_000,
+    retry: false,
+  });
+}
+
+/** Keep the lists above fresh: the server only says "something changed in channel X". */
+export function VoiceEvents() {
+  const { socket } = useSocket();
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!socket) return;
+    const refresh = () => void qc.invalidateQueries({ queryKey: ['voice'] });
+    socket.on('voice.changed', refresh);
+    socket.on('call.changed', refresh);
+    return () => {
+      socket.off('voice.changed', refresh);
+      socket.off('call.changed', refresh);
+    };
+  }, [socket, qc]);
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// video and tiles
+// ---------------------------------------------------------------------------
+
+function TrackVideo({ track, mirror }: { track: Track; mirror?: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    track.attach(el);
+    return () => void track.detach(el);
+  }, [track]);
+  return <video ref={ref} className={mirror ? 'mirror' : undefined} autoPlay playsInline muted />;
+}
+
+function TileView({ tile, extra, onMenu }: { tile: Tile; extra?: RoomPerson; onMenu?: () => void }) {
+  const { t } = useTranslation();
+  const video = tile.screen ?? tile.camera;
+  return (
+    <div className={`voice-tile${tile.speaking ? ' speaking' : ''}${tile.screen ? ' screen' : ''}`}>
+      {video ? (
+        <TrackVideo track={video} mirror={tile.isLocal && !tile.screen} />
+      ) : (
+        <div className="voice-avatar" aria-hidden>
+          {initial(tile.name)}
+        </div>
+      )}
+      <div className="voice-name">
+        {(tile.muted || extra?.serverMuted) && <span title={extra?.serverMuted ? t('voice.serverMuted') : t('voice.muted')}>{extra?.serverMuted ? '🔒' : '🔇'} </span>}
+        {extra?.deafened && <span title={t('voice.deafened')}>🎧̸ </span>}
+        {tile.screen && <span title={t('voice.sharing')}>🖥 </span>}
+        {tile.name}
+        {tile.isLocal && <span className="muted"> ({t('voice.you')})</span>}
+      </div>
+      {onMenu && (
+        <button className="voice-tile-menu small ghost" onClick={onMenu} aria-label={t('voice.moderate', { name: tile.name })} title={t('voice.moderate', { name: tile.name })}>
+          ⋯
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// controls
+// ---------------------------------------------------------------------------
+
+export function VoiceControls({ onDevices }: { onDevices: () => void }) {
+  const { t } = useTranslation();
+  const v = useVoice();
+  const micBlocked = !v.canSpeak || v.serverMuted;
+  return (
+    <div className="voice-controls" role="toolbar" aria-label={t('voice.controls')}>
+      <button className={v.muted ? 'off' : ''} aria-pressed={v.muted} onClick={v.toggleMute} disabled={v.status !== 'connected' || (micBlocked && v.muted)} title={micBlocked ? (v.serverMuted ? t('voice.serverMuted') : t('voice.listenOnly')) : v.muted ? t('voice.unmute') : t('voice.mute')} aria-label={v.muted ? t('voice.unmute') : t('voice.mute')}>
+        {v.muted ? '🔇' : '🎤'}
+      </button>
+      <button className={v.deafened ? 'off' : ''} aria-pressed={v.deafened} onClick={v.toggleDeafen} disabled={v.status !== 'connected'} title={v.deafened ? t('voice.undeafen') : t('voice.deafen')} aria-label={v.deafened ? t('voice.undeafen') : t('voice.deafen')}>
+        🎧
+      </button>
+      <button className={v.camera ? 'on' : ''} aria-pressed={v.camera} onClick={v.toggleCamera} disabled={v.status !== 'connected' || !v.canVideo} title={v.canVideo ? t('voice.camera') : t('voice.noVideo')} aria-label={t('voice.camera')}>
+        📷
+      </button>
+      <button className={v.screen ? 'on' : ''} aria-pressed={v.screen} onClick={v.toggleScreen} disabled={v.status !== 'connected' || !v.canVideo} title={v.canVideo ? t('voice.share') : t('voice.noVideo')} aria-label={t('voice.share')}>
+        🖥
+      </button>
+      <button onClick={onDevices} title={t('voice.devices')} aria-label={t('voice.devices')}>
+        ⚙
+      </button>
+      <button className="danger" onClick={() => void v.leave()} title={t('voice.leave')} aria-label={t('voice.leave')}>
+        ✕
+      </button>
+    </div>
+  );
+}
+
+export function DeviceModal({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const v = useVoice();
+  useEffect(() => void v.refreshDevices(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const row = (kind: DeviceKind, label: string) => (
+    <label className="field" key={kind}>
+      <span>{label}</span>
+      <select value={v.selected[kind]} onChange={(e) => void v.chooseDevice(kind, e.target.value)}>
+        <option value="">{t('voice.defaultDevice')}</option>
+        {v.devices[kind].map((d) => (
+          <option key={d.deviceId} value={d.deviceId}>
+            {d.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  return (
+    <Modal title={t('voice.devices')} onClose={onClose}>
+      {v.devices.audioinput.length === 0 && v.devices.videoinput.length === 0 && <p className="muted small">{t('voice.noDevices')}</p>}
+      {row('audioinput', t('voice.microphone'))}
+      {row('audiooutput', t('voice.speakers'))}
+      {row('videoinput', t('voice.cameraDevice'))}
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// the dock: stays on screen while you browse
+// ---------------------------------------------------------------------------
+
+export function VoiceDock() {
+  const { t } = useTranslation();
+  const v = useVoice();
+  const nav = useNavigate();
+  const loc = useLocation();
+  const [devices, setDevices] = useState(false);
+  if (!v.current && !v.notice && !v.error) return null;
+  const cur = v.current;
+  // while you are looking at the call itself, its own stage has the controls: the dock then only shows notices
+  const viewing = !!cur && loc.pathname.endsWith(`/${cur.channelId}`);
+  if (viewing && !v.notice && !v.error) return null;
+  const open = () => cur && nav(cur.kind === 'dm' ? `/dm/${cur.channelId}` : `/s/${cur.serverId}/${cur.channelId}`);
+  return (
+    <div className="voice-dock" role="region" aria-label={t('voice.dock')}>
+      {(v.notice || v.error) && (
+        <div className="voice-notice">
+          <Alert kind="error">{v.notice ?? v.error}</Alert>
+          <button className="small link" onClick={v.clearNotice}>
+            ✕
+          </button>
+        </div>
+      )}
+      {cur && !viewing && (
+        <>
+          <button className="voice-where link" onClick={open} title={t('voice.open')}>
+            <span className={`status-dot ${v.status}`} aria-hidden /> {v.status === 'connected' ? t('voice.connected') : v.status === 'connecting' ? t('voice.connecting') : t('voice.error')}
+            <span className="voice-title">{cur.title}</span>
+          </button>
+          {v.needsAudioStart && (
+            <button className="small primary" onClick={v.startAudio}>
+              🔊 {t('voice.enableAudio')}
+            </button>
+          )}
+          <VoiceControls onDevices={() => setDevices(true)} />
+        </>
+      )}
+      {devices && <DeviceModal onClose={() => setDevices(false)} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// the stage: participant tiles
+// ---------------------------------------------------------------------------
+
+export function VoiceStage({ channelId, canModerate, compact }: { channelId: string; canModerate?: boolean; compact?: boolean }) {
+  const { t } = useTranslation();
+  const v = useVoice();
+  const qc = useQueryClient();
+  const errText = useErrorText();
+  const room = useRoom(channelId);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [devices, setDevices] = useState(false);
+  const extra = new Map((room.data?.participants ?? []).map((p) => [p.id, p]));
+  const screens = v.tiles.filter((x) => x.screen);
+  const localId = v.tiles.find((x) => x.isLocal)?.id;
+  const mineMuted = localId ? extra.get(localId)?.serverMuted : undefined;
+  useEffect(() => {
+    if (mineMuted !== undefined && mineMuted !== v.serverMuted) v.syncServerMute(mineMuted);
+  }, [mineMuted]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const act = async (userId: string, action: 'mute' | 'unmute' | 'disconnect') => {
+    setError(null);
+    setMenuFor(null);
+    try {
+      if (action === 'disconnect') await api.post(`/api/voice/${channelId}/participants/${userId}/disconnect`);
+      else await api.post(`/api/voice/${channelId}/participants/${userId}/mute`, { muted: action === 'mute' });
+      await qc.invalidateQueries({ queryKey: ['voice'] });
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+
+  return (
+    <div className={`voice-stage${compact ? ' compact' : ''}${screens.length ? ' has-screen' : ''}`}>
+      {error && <Alert>{error}</Alert>}
+      {v.status === 'connecting' && <p className="muted center">{t('voice.connecting')}…</p>}
+      <div className="voice-grid">
+        {v.tiles.map((tile) => (
+          <div key={tile.id} className="voice-cell" style={{ position: 'relative' }}>
+            <TileView tile={tile} extra={extra.get(tile.id)} onMenu={canModerate && !tile.isLocal ? () => setMenuFor(menuFor === tile.id ? null : tile.id) : undefined} />
+            {menuFor === tile.id && (
+              <div className="menu" role="menu" style={{ insetBlockStart: '2.2rem', insetInlineEnd: '.4rem' }}>
+                {extra.get(tile.id)?.serverMuted ? (
+                  <button role="menuitem" onClick={() => void act(tile.id, 'unmute')}>
+                    {t('voice.unmuteThem')}
+                  </button>
+                ) : (
+                  <button role="menuitem" onClick={() => void act(tile.id, 'mute')}>
+                    {t('voice.muteThem')}
+                  </button>
+                )}
+                <button role="menuitem" className="danger" onClick={() => void act(tile.id, 'disconnect')}>
+                  {t('voice.disconnectThem')}
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      <VoiceControls onDevices={() => setDevices(true)} />
+      {devices && <DeviceModal onClose={() => setDevices(false)} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// join button, list of people in a room
+// ---------------------------------------------------------------------------
+
+export function JoinButton({ target, disabled, label }: { target: VoiceTarget; disabled?: boolean; label?: string }) {
+  const { t } = useTranslation();
+  const v = useVoice();
+  const here = v.current?.channelId === target.channelId;
+  if (!v.enabled) return <span className="muted small">{t('voice.unavailable')}</span>;
+  if (here) return null;
+  return (
+    <button className="primary" disabled={disabled || v.status === 'connecting'} onClick={() => void v.join(target)}>
+      {label ?? t('voice.join')}
+    </button>
+  );
+}
+
+export function PeopleInRoom({ people }: { people: RoomPerson[] }) {
+  return (
+    <ul className="voice-people">
+      {people.map((p) => (
+        <li key={p.id}>
+          <span className="avatar sm" aria-hidden>
+            {initial(p.displayName)}
+          </span>
+          <span className="nm">{p.displayName}</span>
+          {(p.muted || p.serverMuted) && <span aria-hidden>{p.serverMuted ? '🔒' : '🔇'}</span>}
+          {p.video && <span aria-hidden>📷</span>}
+          {p.screen && <span aria-hidden>🖥</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// incoming call
+// ---------------------------------------------------------------------------
+
+interface Ring {
+  channelId: string;
+  from: { id: string; displayName: string; username: string };
+}
+
+export function IncomingCall() {
+  const { t } = useTranslation();
+  const { socket } = useSocket();
+  const v = useVoice();
+  const nav = useNavigate();
+  const [ring, setRing] = useState<Ring | null>(null);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onRing = (r: Ring) => setRing(r);
+    socket.on('call.incoming', onRing);
+    return () => void socket.off('call.incoming', onRing);
+  }, [socket]);
+  useEffect(() => {
+    if (!ring) return;
+    const id = setTimeout(() => setRing(null), 30_000);
+    return () => clearTimeout(id);
+  }, [ring]);
+  // someone else (or I, on another device) picked up: stop ringing
+  useEffect(() => {
+    if (ring && v.current?.channelId === ring.channelId) setRing(null);
+  }, [ring, v.current?.channelId]);
+
+  if (!ring) return null;
+  const accept = async () => {
+    const r = ring;
+    setRing(null);
+    nav(`/dm/${r.channelId}`);
+    await v.join({ channelId: r.channelId, title: r.from.displayName, serverId: null, kind: 'dm' });
+  };
+  return (
+    <div className="incoming-call" role="alertdialog" aria-label={t('voice.incoming', { name: ring.from.displayName })}>
+      <strong>📞 {t('voice.incoming', { name: ring.from.displayName })}</strong>
+      <div className="row">
+        <button className="primary small" onClick={() => void accept()}>
+          {t('voice.accept')}
+        </button>
+        <button className="small danger" onClick={() => setRing(null)}>
+          {t('voice.decline')}
+        </button>
+      </div>
+    </div>
+  );
+}

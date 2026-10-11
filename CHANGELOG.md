@@ -1,11 +1,23 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **0.5.1**.
+Newest first. Current version: **0.6.0**.
 
 ## [Unreleased]
 
 (nothing yet)
+
+## [0.6.0] - 2026-10-11
+
+Milestone 5: voice and video. Summary weight: Medium (new capability; no migration; compose gains two API secrets and an internal Caddy listener, which `./kenareham.sh update` applies, nothing to do by hand). Tests: 331 (API 285, web 33, shared 13), type-check and build clean. Browser run against a **real local LiveKit 1.13.9**: token and granted sources accepted, server mute / unmute / disconnect through the real RoomService, DM call ringing and answering, phone layout. Real audio and video between two people was **not** verified (no devices in the pane, one machine). The browser run found and fixed: a join that never completed (ICE) stayed on "Connecting" forever (now a 25 s timeout with a firewall hint), the local server-mute state waited for the next heartbeat (now synced at once), and the dock duplicated the stage controls (now notices only while you look at the call).
+
+- [Medium] Added: voice channels and DM/group calls on the self-hosted LiveKit: `POST /voice/join` returns a 6-hour token after the usual permission checks (Connect to join; Speak -> microphone; Video -> camera and screen share; DMs allow all, blocked 1:1 pairs refused); rooms `vc:<channel>` and `dm:<channel>`; one session per person; per-room cap (platform setting `voiceMaxParticipants`, default 25, admin Settings); rate limits (files: `apps/api/src/services/voice.ts`, `livekit.ts`, `http/routes-voice.ts`, `config.ts`, `context.ts`).
+- [Medium] Added: presence tracked by the API (45 s heartbeat that also carries mute/deafen/camera/screen state), so LiveKit needs no webhook; `voice.changed` / `call.changed` events carry only the channel id and clients re-read lists filtered by what they may see (files: `services/voice.ts`).
+- [Medium] Security: moderation with MuteMembers and role hierarchy (mute = revoke the microphone source, sticks across a rejoin; disconnect), both audited; everyone is dropped or downgraded when access changes (permission/overwrite edits, kick, ban, leave, suspension, deleted channel or server, block, removal from a group) through the existing realtime revalidation hooks (files: `services/voice.ts`, `realtime.ts`, `servers.ts`, `dms.ts`).
+- [Medium] Added: DM calls ring the other participants (`call.incoming`) when the call starts; joining a call in progress does not ring again (files: `services/voice.ts`).
+- [Medium] Added: web: voice provider (lazy `livekit-client`, heartbeat, mute / deafen / camera / screen share, device picker saved per browser, audio autoplay prompt, 25 s connect timeout), dock that stays while you browse, participant tiles with speaking ring and moderation menu, voice channels joinable from the sidebar with the people inside, call buttons and stage in DMs, incoming call dialog, admin room-size setting (files: `apps/web/src/voice/*`, `chat/ServerView.tsx`, `DmView.tsx`, `ChatView.tsx`, `AppShell.tsx`, `vite.config.ts` proxies `/rtc`).
+- [Medium] Changed: deploy: API receives the LiveKit key and secret as Docker secrets; Caddy exposes an internal-only listener (`:8081`, not published) forwarding only `UpdateParticipant` and `RemoveParticipant` to LiveKit so the API stays on the internal network; `kenareham.sh` status and doctor include LiveKit; INSTALL gains a voice section. **Unverified in Docker.**
+- [Light] Added: about 70 UI strings in English and Persian.
 
 ## [0.5.1] - 2026-10-11
 

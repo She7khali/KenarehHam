@@ -84,6 +84,8 @@ interface PlatformSettings {
   uploadMaxMb: number;
   scanUploads: boolean;
   dmRequiresFriends: boolean;
+  voiceMaxParticipants: number;
+  voiceAvailable: boolean;
   retentionMaxDays: number | null;
   scannerAvailable: boolean;
 }
@@ -97,16 +99,18 @@ export function SettingsPage() {
   const q = useQuery({ queryKey: ['admin', 'settings'], queryFn: () => api.get<PlatformSettings>('/api/admin/settings') });
   const [mb, setMb] = useState<string>('');
   const [days, setDays] = useState<string>('');
+  const [room, setRoom] = useState<string>('');
   const s = q.data;
   useEffect(() => {
     if (s) {
       setMb(String(s.uploadMaxMb));
+      setRoom(String(s.voiceMaxParticipants));
       setDays(s.retentionMaxDays === null ? '' : String(s.retentionMaxDays));
     }
-  }, [s?.uploadMaxMb, s?.retentionMaxDays]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [s?.uploadMaxMb, s?.retentionMaxDays, s?.voiceMaxParticipants]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useMutation({
-    mutationFn: (patch: Partial<Omit<PlatformSettings, 'scannerAvailable'>>) => api.put('/api/admin/settings', patch),
+    mutationFn: (patch: Partial<Omit<PlatformSettings, 'scannerAvailable' | 'voiceAvailable'>>) => api.put('/api/admin/settings', patch),
     onSuccess: async () => {
       setError(null);
       setSaved(true);
@@ -134,6 +138,23 @@ export function SettingsPage() {
           <span>{t('admin.settings.dmFriends')}</span>
         </label>
         <p className="muted small">{t('admin.settings.dmFriendsHint')}</p>
+      </div>
+
+      <div className="card stack">
+        <h2>{t('admin.settings.voice')}</h2>
+        <p className="small">
+          <span className={`badge ${s?.voiceAvailable ? 'ok' : 'warn'}`}>{s?.voiceAvailable ? t('admin.settings.voiceUp') : t('admin.settings.voiceDown')}</span>{' '}
+          <span className="muted">{t('admin.settings.voiceHint')}</span>
+        </p>
+        <div className="row">
+          <label className="small muted" htmlFor="voice-max">
+            {t('admin.settings.voiceMax')}
+          </label>
+          <input id="voice-max" type="number" min={2} max={100} value={room} onChange={(e) => setRoom(e.target.value)} style={{ width: 110 }} />
+          <button className="primary small" disabled={save.isPending} onClick={() => save.mutate({ voiceMaxParticipants: Number(room) })}>
+            {t('common.save')}
+          </button>
+        </div>
       </div>
 
       <div className="card stack">

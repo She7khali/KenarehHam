@@ -53,7 +53,7 @@ case "$cmd" in
   status)
     dc ps
     echo
-    for s in postgres redis api caddy; do
+    for s in postgres redis api caddy livekit; do
       id="$(dc ps -q "$s" 2>/dev/null | head -1)"
       if [[ -z "$id" ]]; then bad "$s: not running"; continue; fi
       h="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id")"
@@ -164,7 +164,7 @@ case "$cmd" in
     fi
     [[ -f deploy/livekit/livekit.yaml ]] && ok "livekit.yaml present" || bad "deploy/livekit/livekit.yaml missing"
     dc config -q 2>/dev/null && ok "docker-compose.yml is valid" || bad "docker-compose.yml has errors (docker compose config)"
-    for s in postgres redis api caddy; do
+    for s in postgres redis api caddy livekit; do
       id="$(dc ps -q "$s" 2>/dev/null | head -1)"
       if [[ -z "$id" ]]; then bad "$s is not running"; continue; fi
       h="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id")"

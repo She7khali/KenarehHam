@@ -8,6 +8,7 @@ import { cookieName } from './http/guards';
 import type { Realtime } from './realtime-types';
 import { hit } from './security/rate-limit';
 import { channelAccess, isDmType } from './services/access';
+import * as voice from './services/voice';
 
 interface SocketData {
   userId: string;
@@ -87,6 +88,7 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
     },
 
     async removeUserFromServer(userId, serverId) {
+      void voice.revalidateServer(ctx, serverId).catch(() => {});
       const sockets = await io.in(room.user(userId)).fetchSockets();
       for (const s of sockets) {
         s.leave(room.server(serverId));
@@ -100,6 +102,7 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
     },
 
     async dropServer(serverId) {
+      void voice.revalidateServer(ctx, serverId).catch(() => {});
       const sockets = await io.in(room.server(serverId)).fetchSockets();
       for (const s of sockets) {
         for (const [chId, srvId] of dataOf(s as unknown as Socket).channels) {
@@ -113,6 +116,7 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
     },
 
     async revalidateServer(serverId) {
+      void voice.revalidateServer(ctx, serverId).catch(() => {});
       const sockets = await io.in(room.server(serverId)).fetchSockets();
       for (const s of sockets) {
         const d = dataOf(s as unknown as Socket);
@@ -128,6 +132,7 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
     },
 
     async revalidateChannel(channelId) {
+      void voice.revalidateDm(ctx, channelId).catch(() => {});
       const sockets = await io.in(room.channel(channelId)).fetchSockets();
       for (const s of sockets) {
         const d = dataOf(s as unknown as Socket);

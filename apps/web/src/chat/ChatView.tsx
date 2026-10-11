@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Permission, has } from '@kenareham/shared';
 import { api, type Channel, type Dm, type Member, type Msg, type ServerDetail, type User } from '../api';
@@ -30,11 +30,15 @@ interface Props {
   onMembers?: () => void;
   onSearch?: () => void;
   onOpenThread: (threadId: string) => void;
+  /** extra buttons in the header (direct-message call button) */
+  headExtra?: ReactNode;
+  /** shown between the header and the messages (the call stage) */
+  banner?: ReactNode;
   jump: JumpRequest | null;
   onJumpDone: () => void;
 }
 
-export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers, onSearch, onOpenThread, jump, onJumpDone }: Props) {
+export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers, onSearch, onOpenThread, headExtra, banner, jump, onJumpDone }: Props) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const { socket } = useSocket();
@@ -223,6 +227,7 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
         </span>
         {channel.topic && <span className="topic grow">{channel.topic}</span>}
         <span style={{ marginInlineStart: 'auto' }} className="row">
+          {headExtra}
           {onSearch && (
             <button className="small ghost" onClick={onSearch} aria-label={t('chat.search')} title={t('chat.search')}>
               🔍
@@ -236,6 +241,7 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
         </span>
       </div>
 
+      {banner}
       <div className="messages" ref={listRef} onScroll={onScroll} data-testid="messages">
         <div className="spacer" />
         {loadingOlder && (

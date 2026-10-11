@@ -40,3 +40,18 @@
 		file_server
 	}
 }
+
+# Internal only (port 8081 is not published): lets the API call LiveKit's RoomService (mute, disconnect)
+# without joining the host network. Only the two calls the API needs are forwarded, and LiveKit itself
+# still demands a signed token.
+http://:8081 {
+	handle /twirp/livekit.RoomService/UpdateParticipant {
+		reverse_proxy host.docker.internal:7880
+	}
+	handle /twirp/livekit.RoomService/RemoveParticipant {
+		reverse_proxy host.docker.internal:7880
+	}
+	handle {
+		respond "not found" 404
+	}
+}

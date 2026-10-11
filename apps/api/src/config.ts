@@ -30,6 +30,15 @@ export interface Config {
   uploadDir: string;
   /** clamd address when antivirus scanning is available */
   clamav?: { host: string; port: number };
+  /** LiveKit (voice and video); undefined -> voice is switched off */
+  livekit?: {
+    /** address browsers connect to (wss://<domain>; LiveKit adds /rtc) */
+    url: string;
+    /** address the API uses for RoomService calls (internal, not public) */
+    apiUrl: string;
+    apiKey: string;
+    apiSecret: string;
+  };
   /** background maintenance (retention, upload cleanup); disabled in tests */
   jobsEnabled: boolean;
   masterKeys: Record<number, Buffer>;
@@ -47,6 +56,9 @@ export function loadConfig(env: Env = process.env, version = '0.0.0'): Config {
 
   const publicOrigin = (env.PUBLIC_ORIGIN ?? 'http://localhost:5173').replace(/\/+$/, '');
   const cookieSecure = env.COOKIE_SECURE ? env.COOKIE_SECURE === 'true' : prod;
+
+  const lkKey = readSecret(env, 'LIVEKIT_API_KEY');
+  const lkSecret = readSecret(env, 'LIVEKIT_API_SECRET');
 
   const databaseUrl = env.DATABASE_URL || undefined;
   const redisUrl = env.REDIS_URL || undefined;
@@ -85,6 +97,7 @@ export function loadConfig(env: Env = process.env, version = '0.0.0'): Config {
     redisUrl,
     redisPassword: readSecret(env, 'REDIS_PASSWORD'),
     uploadDir: env.UPLOAD_DIR ?? (prod ? '/data/uploads' : './data/uploads'),
+    livekit: lkKey && lkSecret ? { url: env.LIVEKIT_URL || publicOrigin.replace(/^http/, 'ws'), apiUrl: env.LIVEKIT_API_URL || (prod ? 'http://caddy:8081' : 'http://127.0.0.1:7880'), apiKey: lkKey, apiSecret: lkSecret } : undefined,
     clamav: env.CLAMAV_HOST ? { host: env.CLAMAV_HOST, port: Number(env.CLAMAV_PORT ?? 3310) } : undefined,
     jobsEnabled: nodeEnv !== 'test' && env.JOBS !== 'off',
     masterKeys: { 0: masterKey },

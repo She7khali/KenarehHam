@@ -45,12 +45,17 @@ services:
       REDIS_URL: redis://redis:6379
       REDIS_PASSWORD_FILE: /run/secrets/redis_password
       MASTER_KEY_FILE: /run/secrets/master_key
+      # Voice and video: tokens are signed here; RoomService calls (mute, disconnect) go through the internal Caddy listener
+      LIVEKIT_API_KEY_FILE: /run/secrets/livekit_api_key
+      LIVEKIT_API_SECRET_FILE: /run/secrets/livekit_api_secret
+      LIVEKIT_URL: wss://${KENAREHAM_DOMAIN}
+      LIVEKIT_API_URL: http://caddy:8081
       # Encrypted attachment blobs live on their own volume (read_only root filesystem).
       UPLOAD_DIR: /data/uploads
       # Optional antivirus: ./kenareham.sh clamav on  (sets CLAMAV_HOST and the compose profile)
       CLAMAV_HOST: ${CLAMAV_HOST:-}
       CLAMAV_PORT: ${CLAMAV_PORT:-3310}
-    secrets: [db_password, redis_password, master_key]
+    secrets: [db_password, redis_password, master_key, livekit_api_key, livekit_api_secret]
     read_only: true
     tmpfs: ["/tmp"]
     volumes:
@@ -122,6 +127,10 @@ secrets:
     file: ./deploy/secrets/redis_password
   master_key:
     file: ./deploy/secrets/master_key
+  livekit_api_key:
+    file: ./deploy/secrets/livekit_api_key
+  livekit_api_secret:
+    file: ./deploy/secrets/livekit_api_secret
 
 networks:
   edge: {}

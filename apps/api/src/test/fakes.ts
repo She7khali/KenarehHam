@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:net';
 import type { AddressInfo } from 'node:net';
+import type { PublishSource, VoiceAdmin } from '../livekit';
 
 /** Builds a multipart/form-data body with one file field (what browsers send for FormData). */
 export function multipartFile(filename: string, data: Buffer, contentType = 'application/octet-stream', field = 'file') {
@@ -79,4 +80,23 @@ export async function startFakeClamd(): Promise<FakeClamd> {
         server.close(() => resolve());
       }),
   };
+}
+
+/** Records what the API asks LiveKit to do; can be made to fail like an unreachable server. */
+export class FakeVoiceAdmin implements VoiceAdmin {
+  calls: Array<{ op: 'sources' | 'disconnect'; room: string; identity: string; sources?: PublishSource[] }> = [];
+  broken = false;
+
+  async setPublishSources(room: string, identity: string, sources: PublishSource[]): Promise<void> {
+    if (this.broken) throw new Error('livekit unreachable');
+    this.calls.push({ op: 'sources', room, identity, sources });
+  }
+  async disconnect(room: string, identity: string): Promise<void> {
+    if (this.broken) throw new Error('livekit unreachable');
+    this.calls.push({ op: 'disconnect', room, identity });
+  }
+  reset() {
+    this.calls = [];
+    this.broken = false;
+  }
 }

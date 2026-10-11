@@ -7,6 +7,7 @@ import { buildApp } from '../app';
 import { createRuntime, type Runtime } from '../bootstrap';
 import { loadConfig } from '../config';
 import { MemoryKV } from '../kv';
+import { FakeVoiceAdmin } from './fakes';
 import { initSetupToken } from '../services/setup';
 import { users } from '../db/schema';
 import { eq } from 'drizzle-orm';
@@ -17,6 +18,10 @@ export interface TestApp {
   kv: MemoryKV;
   /** where this app instance stores encrypted uploads */
   uploadDir: string;
+  /** stands in for LiveKit's RoomService */
+  voiceAdmin: FakeVoiceAdmin;
+  /** move the KV clock forward (heartbeat expiry) */
+  advanceKv(ms: number): void;
   /** wipe all data between tests */
   reset(): Promise<void>;
   close(): Promise<void>;
@@ -29,13 +34,19 @@ export async function makeTestApp(): Promise<TestApp> {
   const uploadDir = mkdtempSync(join(tmpdir(), 'kn-uploads-'));
   const config = loadConfig({
     UPLOAD_DIR: uploadDir,
+    LIVEKIT_API_KEY: 'testkey',
+    LIVEKIT_API_SECRET: 'testsecret-testsecret-testsecret-1234',
+    LIVEKIT_URL: 'wss://chat.test',
     NODE_ENV: 'test',
     PUBLIC_ORIGIN: ORIGIN,
     ARGON_MEMORY_KIB: '1024', // cheap hashing for tests only
     ARGON_TIME_COST: '1',
   });
-  const kv = new MemoryKV();
+  const clock = { offset: 0 };
+  const kv = new MemoryKV(() => Date.now() + clock.offset);
   const rt = await createRuntime(config, { kv });
+  const voiceAdmin = new FakeVoiceAdmin();
+  rt.ctx.voiceAdmin = voiceAdmin;
   const app = await buildApp(rt.ctx);
   await app.ready();
   return {
@@ -43,11 +54,17 @@ export async function makeTestApp(): Promise<TestApp> {
     rt,
     kv,
     uploadDir,
+    voiceAdmin,
+    advanceKv(ms: number) {
+      clock.offset += ms;
+    },
     async reset() {
       await rt.ctx.db.execute(
         sql`truncate table reports, search_tokens, attachments, message_reactions, message_mentions, threads, messages, read_states, channel_overwrites, member_roles, channels, roles, server_bans, server_invites, server_members, servers, audit_log, password_resets, referral_uses, referral_codes, settings, users restart identity cascade`,
       );
       kv.flush();
+      clock.offset = 0;
+      voiceAdmin.reset();
       rt.ctx.now = Date.now;
       rt.ctx.setup.token = null;
       rt.ctx.scanner = null;

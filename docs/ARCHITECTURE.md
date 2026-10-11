@@ -11,7 +11,8 @@ Internet / LAN
      |-- /                -> static React build (inside the caddy image) [built, unverified in Docker]
      |-- /api             -> api (Fastify 5 + zod + Drizzle)             [built]
      |-- /socket.io       -> api (Socket.IO realtime)                    [built, unverified through Caddy]
-     '-- /rtc             -> livekit :7880 (host network)           [unverified]
+     '-- /rtc             -> livekit :7880 (host network)           [built, tested locally against LiveKit 1.13.9; unverified in Docker]
+     (internal only, never published) :8081 -> livekit RoomService UpdateParticipant/RemoveParticipant, for the API
 
  Docker network "internal" (internal: true, nothing published)
    postgres 16   data                                              [unverified]
@@ -70,7 +71,7 @@ Referral codes (join the platform, admin-made) are separate from server invites 
 - **Register:** username + password + display name + referral code -> atomic code validation (not expired, uses left, not revoked) -> create user -> log `ReferralUse`.
 - **First admin:** one-time setup token printed at first start (or CLI); no default password.
 - **Send message:** `POST /channels/:id/messages` -> permission check -> normalize + tokenize -> seal body (AAD `msg:<id>`) + blind-index tokens + mention rows -> insert -> emit `message.new` to the channel room (in-process Socket.IO; Redis fan-out only when a second API instance is needed, ADR-035).
-- **Voice/video:** client asks API -> permission check (`Connect`/`Speak`/`Video`) -> API mints short-lived LiveKit token -> client connects via `/rtc`. One voice channel = one LiveKit room; DM calls use ad-hoc rooms.
+- **Voice/video (built, see "Voice and video" below):** client asks API -> permission check (`Connect`/`Speak`/`Video`) -> API mints short-lived LiveKit token -> client connects via `/rtc`. One voice channel = one LiveKit room; DM calls use ad-hoc rooms.
 - **Password recovery (no email):** admin-issued single-use reset code, or user recovery codes.
 
 ## Capacity target
@@ -121,3 +122,13 @@ Referral codes (join the platform, admin-made) are separate from server invites 
 - **Membership changes** call `Realtime.revalidateChannel`, which re-checks every socket in that channel room and drops the ones that may no longer read it.
 - **Unread:** counted from `read_states` as messages by other people newer than your last-read id (cap 99). The rail badge sums the open conversations.
 - **Retention/reports/search:** platform retention maximum applies to DM messages (`jobs.ts`); reports have a nullable server; per-conversation search reuses the blind-index search core.
+
+## Voice and video (built in M5, ADR-054 to ADR-058)
+
+- **Join:** `POST /voice/join` -> `voiceAccess` (same `channelAccess` as everything else: hidden or foreign channels are 404; server voice channel needs Connect; DM needs participation and no block) -> room cap check -> one-session rule -> token signed with the LiveKit API key and secret (`livekit-server-sdk`, no network) carrying room, `canSubscribe`, `canPublish` and `canPublishSources` derived from Speak, Video and any moderator mute -> presence written to KV.
+- **Presence:** `voice:u:<userId>` (JSON: room, channel, server, state flags, rights; TTL 45 s, refreshed by the client heartbeat) and `voice:r:<room>` (set of user ids, pruned on read). Server-mute flag `voice:smute:<room>:<user>` (12 h). Everything is rebuilt by the next heartbeat if Redis is flushed.
+- **Events:** `voice.changed` (server room) and `call.changed` (conversation participants) say only which channel changed. `call.incoming` rings the other participants of a conversation when its room was empty.
+- **LiveKit admin calls** (`livekit.ts`: `setPublishSources`, `disconnect`) go to `LIVEKIT_API_URL` (production: `http://caddy:8081`, an internal-only Caddy listener; development: LiveKit directly). Tests inject `FakeVoiceAdmin`.
+- **Revocation:** `realtime.ts` calls `voice.revalidateServer` / `revalidateDm` from `revalidateServer`, `removeUserFromServer`, `dropServer` and `revalidateChannel`; `servers.ts` closes the rooms of deleted channels and servers; blocking re-checks the 1:1 room.
+- **Config:** `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` (or `_FILE`), `LIVEKIT_URL` (what browsers connect to; default derived from `PUBLIC_ORIGIN`), `LIVEKIT_API_URL`. Without a key and secret voice is off (`/voice/config` says so, joins answer 503).
+- **Client:** `apps/web/src/voice/`: `VoiceProvider` (lazy `livekit-client`, one room for the whole app, heartbeat, controls, devices, 25 s connect timeout), `VoiceUI` (dock, stage and tiles, controls, device dialog, join button, people list, incoming call), `VoiceChannelView`.

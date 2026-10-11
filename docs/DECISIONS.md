@@ -240,3 +240,24 @@ Answers given by the owner after M1. Where the owner's wording was open to inter
 - Decision: a friendship (request + accept) is required to start a conversation or add someone to a group. A request needs a shared server and no block, so strangers still cannot be found or contacted; asking someone who already asked you accepts. One `friendships` row per pair (ids sorted, so a pair exists once; status `pending` or `accepted`). A block deletes the row. All failures (no such user, disabled, blocked, no shared server) return the same `friend_unavailable`. 20 requests an hour per user.
 - Platform switch `dmRequiresFriends` (default on, admin Settings): when off, sharing a server is enough, which is the ADR-049 behavior. Chosen so an owner of a small, trusting community can drop the extra step.
 - Existing conversations are not touched by unfriending (like Discord): the friendship gates *starting* a conversation. Rejected: gating every message on a live friendship (it would silently cut off group conversations people already share).
+
+---
+
+## M5 decisions (2026-10-11)
+
+### ADR-054: The API signs tokens and tracks presence itself; no LiveKit webhook
+- A join returns a LiveKit token signed locally (no network call) with exactly the member's rights: room `vc:<channel>` or `dm:<channel>`, `canSubscribe`, and publish sources microphone (Speak), camera and screen share (+ screen audio) (Video); no data channels. Who is in a room is kept in the KV store: `voice:u:<user>` (JSON, 45 s TTL refreshed by a client heartbeat that also reports mute/deafen/camera/screen) and a set per room, pruned on read. Rejected: LiveKit webhooks (needs LiveKit to reach the API across the network boundary and a second source of truth) and polling LiveKit's RoomService (needs network access from the API for every read). Cost: a crashed client disappears after up to 45 s, and the people list is only as accurate as the heartbeat.
+- Events carry only the channel id; each client re-reads a list the server filters per viewer, so a hidden channel's members never leak through an event.
+
+### ADR-055: RoomService calls go through an internal-only Caddy listener
+- Mute and disconnect need the API to call LiveKit (Twirp over HTTP). LiveKit runs on the host network; the API container sits on an `internal: true` network with no route to the host. Instead of widening the API's network, Caddy (already on both networks, with `host-gateway`) listens on `:8081` (never published) and forwards only `/twirp/livekit.RoomService/UpdateParticipant` and `RemoveParticipant`; LiveKit still demands the API key signature. If LiveKit is unreachable the action fails with 503 `voice_unavailable` and nothing changes. Unverified in Docker.
+
+### ADR-056: Moderation and revocation reuse the realtime hooks
+- Server mute revokes the microphone source (the person cannot unmute; the flag survives a rejoin for 12 h); disconnect removes them. Both need MuteMembers, a strictly higher top role than the target, never the owner, never yourself, and are audited (`voice.mute`, `voice.unmute`, `voice.disconnect`). Whenever access may have changed, the existing realtime hooks (`revalidateServer`, `removeUserFromServer`, `dropServer`, `revalidateChannel`) also re-check every voice participant: no Connect or no access -> removed; lost Speak/Video -> publish sources reduced. Channel and server deletion close their rooms; blocking ends a 1:1 call.
+
+### ADR-057: DM calls ring, rooms are limited, one session per person
+- A call in a conversation is a room `dm:<channel>`; the first person to join rings the others once (`call.incoming`, rate limited, no ringtone yet). A person can be in one room at a time (joining another leaves the first). Room size is a platform setting (default 25, 2 to 100), answering the owner's earlier "calls of about 10-25" sizing.
+
+### ADR-058: Client design for calls
+- `livekit-client` is loaded lazily (about 560 kB, only when someone joins). One provider owns the room so a call survives navigation; a dock shows controls while you browse elsewhere. Deafen mutes every remote audio element and the microphone; a connection that does not complete in 25 s is abandoned with a hint about UDP ports (a stuck "Connecting" was what blocked ports would look like). Device choices are remembered per browser. Rejected for now: push-to-talk, ringtones, call history, TURN over TLS (needs a certificate for the TURN server), LiveKit media end-to-end encryption.
+- Testing note: Chrome does not use loopback ICE candidates, so a local LiveKit test needs `node_ip` set to the machine's LAN address.

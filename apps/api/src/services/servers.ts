@@ -22,6 +22,7 @@ import {
 } from '../db/schema';
 import { badRequest, conflict, forbidden, isUniqueViolation, notFound } from '../lib/errors';
 import { removeBlobs } from './attachments';
+import * as voice from './voice';
 import { getSetting } from './common';
 import { newId, randomCode } from '../lib/ids';
 import {
@@ -278,6 +279,7 @@ export async function deleteServer(ctx: AppContext, user: User, serverId: string
   if (confirmName.trim() !== m.server.name) throw badRequest('name_mismatch', 'Type the server name to confirm.');
   const memberIds = await ctx.db.select({ id: serverMembers.userId }).from(serverMembers).where(eq(serverMembers.serverId, serverId));
   const blobIds = await serverBlobIds(ctx, serverId);
+  const voiceIds = (await ctx.db.select({ id: channels.id }).from(channels).where(and(eq(channels.serverId, serverId), eq(channels.type, 'voice')))).map((c) => c.id);
   await ctx.db.transaction(async (tx) => {
     // messages and read states cascade from channels; member_roles cascade from roles/servers
     await tx.delete(serverMembers).where(eq(serverMembers.serverId, serverId));
@@ -285,6 +287,7 @@ export async function deleteServer(ctx: AppContext, user: User, serverId: string
     await writeAudit(tx, { actorId: user.id, action: 'server.delete', targetType: 'server', targetId: serverId }, new Date(ctx.now()));
   });
   await removeBlobs(ctx, blobIds);
+  await voice.closeChannels(ctx, voiceIds);
   await ctx.rt.dropServer(serverId);
   for (const { id } of memberIds) ctx.rt.toUser(id, 'servers.changed', {});
 }
@@ -579,6 +582,7 @@ export async function deleteChannel(ctx: AppContext, actorId: string, channelId:
     await tx.delete(channels).where(eq(channels.id, channelId));
   });
   await removeBlobs(ctx, blobIds);
+  if (channel.type === 'voice') await voice.closeChannels(ctx, [channelId]);
   notify(ctx, channel.serverId, 'channels');
   await ctx.rt.revalidateServer(channel.serverId);
 }

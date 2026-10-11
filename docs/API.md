@@ -1,4 +1,4 @@
-# HTTP API reference (v0.5.1)
+# HTTP API reference (v0.6.0)
 
 Base path `/api`. JSON in, JSON out. Errors: `{ "error": { "code": "snake_case", "message": "...", "issues"?: [{path,message}] } }`.
 Authentication: session cookie (`__Host-kn_session` over HTTPS, `kn_session` in dev), `HttpOnly; Secure; SameSite=Strict`.
@@ -103,10 +103,23 @@ A conversation is also a channel: message, reaction, attachment, read and report
 | GET | `/me/blocks` | `{blocked:[{id,username,displayName}]}` |
 | PUT / DELETE | `/me/blocks/:id` | block (idempotent, 204; 400 `block_self`, 404 `user_not_found`; 30 / hour) / unblock |
 
+### Voice and video (any signed-in user; 503 `voice_unavailable` when no LiveKit is configured)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/voice/config` | `{enabled, maxParticipants}` |
+| POST | `/voice/join` | `{channelId}` (a server voice channel or a DM / group conversation) -> `{token, url, room, channelId, canSpeak, canVideo, serverMuted, maxParticipants}`. The token lasts 6 h and carries exactly the member's rights. Needs Connect (server channels); 404 for hidden channels and strangers; 403 `dm_unavailable` for a blocked 1:1; 409 `voice_full`; 30 / minute. Joining leaves any other room you were in. The first person in an empty DM call rings the others |
+| POST | `/voice/heartbeat` | `{channelId, muted, deafened, video, screen}` every ~20 s -> `{serverMuted, canSpeak, canVideo}`; 410 `not_in_voice` when your presence expired or you were removed (join again) |
+| POST | `/voice/leave` | leave whatever room you are in; 204 |
+| GET | `/voice/rooms/:id` | `{participants:[{id,username,displayName,muted,deafened,video,screen,serverMuted,joinedAt}], maxParticipants}` for a voice channel you can see or a conversation you are in |
+| GET | `/servers/:id/voice` | `{channels:{<channelId>:[participants]}}` only channels you can see, only non-empty ones |
+| POST | `/voice/:id/participants/:userId/mute` | `{muted}` MuteMembers and a higher role than the target; takes away / gives back the microphone; 204; audited |
+| POST | `/voice/:id/participants/:userId/disconnect` | same rules; 204; audited |
+
 ### Realtime (Socket.IO, path `/socket.io`, same session cookie, Origin must match)
 
 Client -> server: `channel.subscribe {channelId}` (ack `{ok}`), `channel.unsubscribe {channelId}`, `typing {channelId}` (max 1 per 2 s; needs SendMessages).
-Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId,threadId?}`, `reaction.update {messageId,channelId,emoji,userId,added}`, `mention` (to the mentioned user), `report.new {id,serverId}` and `report.resolved {id}` (to admins only), `dm.activity {channelId,messageId,authorId}` (to every participant of a conversation that got a message, subscribed or not), `dm.changed {channelId}` (conversation created, renamed, people changed), `friend.changed {}` (a request or friendship involving you changed), `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
+Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId,threadId?}`, `reaction.update {messageId,channelId,emoji,userId,added}`, `mention` (to the mentioned user), `report.new {id,serverId}` and `report.resolved {id}` (to admins only), `dm.activity {channelId,messageId,authorId}` (to every participant of a conversation that got a message, subscribed or not), `dm.changed {channelId}` (conversation created, renamed, people changed), `friend.changed {}` (a request or friendship involving you changed), `voice.changed {channelId}` (to the server room: someone joined, left or changed state in that voice channel; re-read `/servers/:id/voice`), `call.changed {channelId}` and `call.incoming {channelId, from:{id,displayName,username}}` (to the participants of a conversation), `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
 More than 40 client events per 10 s disconnects the socket.
 
 ## Admin (role `admin` or `owner`; otherwise 401/403)
@@ -136,10 +149,10 @@ More than 40 client events per 10 s disconnects the socket.
 | GET | `/admin/reports?status=open|resolved|all&before&limit` | metadata only (no message text); each item has `kind` ("channel", "dm", "group_dm"); for DMs `serverId`/`serverName` are null |
 | GET | `/admin/reports/:id` | decrypts that one reported message; **audited** (`report.view`) |
 | POST | `/admin/reports/:id/resolve` | `{action: dismiss|delete_message|suspend_author|delete_and_suspend, note?}`; 204; audited |
-| GET/PUT | `/admin/settings` | `{registrationEnabled, uploadMaxMb (default 25), scanUploads, dmRequiresFriends (default true), retentionMaxDays (null = no ceiling), scannerAvailable (read-only)}`; PUT takes any subset, `null` clears `retentionMaxDays` |
+| GET/PUT | `/admin/settings` | `{registrationEnabled, uploadMaxMb (default 25), scanUploads, dmRequiresFriends (default true), voiceMaxParticipants (2-100, default 25), retentionMaxDays (null = no ceiling), scannerAvailable and voiceAvailable (read-only)}`; PUT takes any subset, `null` clears `retentionMaxDays` |
 
 Role rules: nobody can act on themselves destructively or on the owner; admins manage only normal users; only the owner manages admins/roles.
 
 ## Audit actions currently written
 
-`setup.owner_created`, `user.register`, `auth.login`, `auth.password_changed`, `auth.password_reset_used`, `auth.2fa_enabled`, `auth.2fa_disabled`, `auth.recovery_code_used`, `referral.create`, `referral.revoke`, `user.disable`, `user.enable`, `user.force_logout`, `user.password_reset_issued`, `user.2fa_reset`, `user.role_change`, `user.can_create_servers`, `user.force_scan`, `server.create`, `server.delete`, `server.suspend`, `server.unsuspend`, `server.scan_policy`, `settings.update`, `report.create`, `report.view`, `report.resolve`, `upload.blocked` (infected file or scanner outage on a required scan), `retention.purge`. Failed logins are deliberately not audited (log noise under attack); no secrets or IPs are stored.
+`setup.owner_created`, `user.register`, `auth.login`, `auth.password_changed`, `auth.password_reset_used`, `auth.2fa_enabled`, `auth.2fa_disabled`, `auth.recovery_code_used`, `referral.create`, `referral.revoke`, `user.disable`, `user.enable`, `user.force_logout`, `user.password_reset_issued`, `user.2fa_reset`, `user.role_change`, `user.can_create_servers`, `user.force_scan`, `server.create`, `server.delete`, `server.suspend`, `server.unsuspend`, `server.scan_policy`, `settings.update`, `report.create`, `report.view`, `report.resolve`, `voice.mute`, `voice.unmute`, `voice.disconnect`, `upload.blocked` (infected file or scanner outage on a required scan), `retention.purge`. Failed logins are deliberately not audited (log noise under attack); no secrets or IPs are stored.

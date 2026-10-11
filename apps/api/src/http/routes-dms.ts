@@ -4,6 +4,7 @@ import type { AppContext } from '../context';
 import * as dms from '../services/dms';
 import * as friends from '../services/friends';
 import * as search from '../services/search';
+import * as voice from '../services/voice';
 import { makeGuards } from './guards';
 
 const id = z.string().min(1).max(40);
@@ -88,7 +89,8 @@ export function dmRoutes(ctx: AppContext) {
     });
     app.get('/me/blocks', async (req) => ({ blocked: await dms.listBlocks(ctx, uid(req)) }));
     app.put('/me/blocks/:id', async (req, reply) => {
-      await dms.blockUser(ctx, uid(req), sid.parse(req.params).id);
+      const pair = await dms.blockUser(ctx, uid(req), sid.parse(req.params).id);
+      if (pair) await voice.revalidateDm(ctx, pair).catch(() => {}); // a block ends a call between the two
       return reply.code(204).send();
     });
     app.delete('/me/blocks/:id', async (req, reply) => {

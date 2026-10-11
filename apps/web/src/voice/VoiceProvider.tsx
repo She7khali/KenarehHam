@@ -1,0 +1,527 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { LocalTrackPublication, Participant, RemoteTrackPublication, Room, Track } from 'livekit-client';
+import { api, ApiError } from '../api';
+import { useErrorText } from '../components/ui';
+
+type LiveKit = typeof import('livekit-client');
+
+export interface VoiceTarget {
+  channelId: string;
+  title: string;
+  /** null for a call in a direct-message conversation */
+  serverId: string | null;
+  kind: 'voice' | 'dm';
+}
+
+interface JoinInfo {
+  token: string;
+  url: string;
+  room: string;
+  channelId: string;
+  canSpeak: boolean;
+  canVideo: boolean;
+  serverMuted: boolean;
+  maxParticipants: number;
+}
+
+export interface Tile {
+  id: string;
+  name: string;
+  isLocal: boolean;
+  speaking: boolean;
+  muted: boolean;
+  camera: Track | null;
+  screen: Track | null;
+}
+
+export type Status = 'idle' | 'connecting' | 'connected' | 'error';
+export type DeviceKind = 'audioinput' | 'videoinput' | 'audiooutput';
+export interface DeviceInfo {
+  deviceId: string;
+  label: string;
+}
+
+interface VoiceApi {
+  /** voice is configured on this server */
+  enabled: boolean;
+  status: Status;
+  error: string | null;
+  notice: string | null;
+  current: VoiceTarget | null;
+  tiles: Tile[];
+  muted: boolean;
+  deafened: boolean;
+  camera: boolean;
+  screen: boolean;
+  canSpeak: boolean;
+  canVideo: boolean;
+  serverMuted: boolean;
+  /** the browser blocked audio playback until the user clicks */
+  needsAudioStart: boolean;
+  devices: Record<DeviceKind, DeviceInfo[]>;
+  selected: Record<DeviceKind, string>;
+  join: (target: VoiceTarget) => Promise<void>;
+  leave: () => Promise<void>;
+  toggleMute: () => void;
+  toggleDeafen: () => void;
+  toggleCamera: () => void;
+  toggleScreen: () => void;
+  startAudio: () => void;
+  refreshDevices: () => Promise<void>;
+  chooseDevice: (kind: DeviceKind, deviceId: string) => Promise<void>;
+  clearNotice: () => void;
+  /** the server says a moderator (un)muted me: apply it now instead of waiting for the next heartbeat */
+  syncServerMute: (flag: boolean) => void;
+}
+
+const empty: Record<DeviceKind, DeviceInfo[]> = { audioinput: [], videoinput: [], audiooutput: [] };
+const Ctx = createContext<VoiceApi | null>(null);
+export const useVoice = (): VoiceApi => {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('VoiceProvider is missing');
+  return v;
+};
+
+const HEARTBEAT_MS = 20_000;
+/** How long we wait for the media connection (UDP) before giving up; blocked ports show up as exactly this. */
+const CONNECT_TIMEOUT_MS = 25_000;
+const DEVICE_KEY = 'kn-voice-devices';
+
+function savedDevices(): Record<DeviceKind, string> {
+  try {
+    return { audioinput: '', videoinput: '', audiooutput: '', ...JSON.parse(localStorage.getItem(DEVICE_KEY) ?? '{}') };
+  } catch {
+    return { audioinput: '', videoinput: '', audiooutput: '' };
+  }
+}
+
+/** One LiveKit room at a time, shared by the whole app so a call keeps running while you browse. */
+export function VoiceProvider({ children, enabled }: { children: ReactNode; enabled: boolean }) {
+  const { t } = useTranslation();
+  const errText = useErrorText();
+  const qc = useQueryClient();
+
+  const lkRef = useRef<LiveKit | null>(null);
+  const roomRef = useRef<Room | null>(null);
+  const audioEls = useRef(new Set<HTMLMediaElement>());
+  const audioHost = useRef<HTMLDivElement | null>(null);
+  const hb = useRef<ReturnType<typeof setInterval> | null>(null);
+  const micBeforeDeafen = useRef(true);
+
+  const [status, setStatus] = useState<Status>('idle');
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [current, setCurrent] = useState<VoiceTarget | null>(null);
+  const [version, setVersion] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const [deafened, setDeafened] = useState(false);
+  const [camera, setCamera] = useState(false);
+  const [screen, setScreen] = useState(false);
+  const [canSpeak, setCanSpeak] = useState(true);
+  const [canVideo, setCanVideo] = useState(true);
+  const [serverMuted, setServerMuted] = useState(false);
+  const [needsAudioStart, setNeedsAudioStart] = useState(false);
+  const [devices, setDevices] = useState(empty);
+  const [selected, setSelected] = useState<Record<DeviceKind, string>>(savedDevices);
+
+  // the latest values, for timers and event handlers that must not capture stale state
+  const live = useRef({ current, muted, deafened, camera, screen, selected });
+  live.current = { current, muted, deafened, camera, screen, selected };
+
+  const bump = useCallback(() => setVersion((v) => v + 1), []);
+
+  const host = () => {
+    if (!audioHost.current) {
+      const el = document.createElement('div');
+      el.style.display = 'none';
+      el.setAttribute('data-voice-audio', '');
+      document.body.appendChild(el);
+      audioHost.current = el;
+    }
+    return audioHost.current;
+  };
+
+  const stopHeartbeat = () => {
+    if (hb.current) clearInterval(hb.current);
+    hb.current = null;
+  };
+
+  /** Close everything on our side (does not tell the server). */
+  const teardown = useCallback(() => {
+    stopHeartbeat();
+    const room = roomRef.current;
+    roomRef.current = null;
+    audioEls.current.forEach((el) => el.remove());
+    audioEls.current.clear();
+    if (room) {
+      room.removeAllListeners();
+      void room.disconnect();
+    }
+    setCurrent(null);
+    setStatus('idle');
+    setMuted(false);
+    setDeafened(false);
+    setCamera(false);
+    setScreen(false);
+    setServerMuted(false);
+    setNeedsAudioStart(false);
+  }, []);
+
+  const sendHeartbeat = useCallback(async () => {
+    const cur = live.current.current;
+    if (!cur || !roomRef.current) return;
+    try {
+      const r = await api.post<{ serverMuted: boolean; canSpeak: boolean; canVideo: boolean }>('/api/voice/heartbeat', {
+        channelId: cur.channelId,
+        muted: live.current.muted,
+        deafened: live.current.deafened,
+        video: live.current.camera,
+        screen: live.current.screen,
+      });
+      setCanSpeak(r.canSpeak);
+      setCanVideo(r.canVideo);
+      if (r.serverMuted !== undefined) {
+        setServerMuted(r.serverMuted);
+        if (r.serverMuted && !live.current.muted) {
+          void roomRef.current?.localParticipant.setMicrophoneEnabled(false);
+          setMuted(true);
+        }
+      }
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 410 || e.status === 404)) {
+        teardown();
+        setNotice(t('voice.removed'));
+      }
+      // other failures (network blips): the next beat tries again
+    }
+  }, [t, teardown]);
+
+  // tell the others when our own state changes (a quick beat instead of waiting for the interval)
+  useEffect(() => {
+    if (status !== 'connected') return;
+    const id = setTimeout(() => void sendHeartbeat(), 250);
+    return () => clearTimeout(id);
+  }, [muted, deafened, camera, screen, status, sendHeartbeat]);
+
+  const leave = useCallback(async () => {
+    const hadRoom = !!roomRef.current || live.current.current;
+    teardown();
+    if (hadRoom) {
+      try {
+        await api.post('/api/voice/leave');
+      } catch {
+        /* the heartbeat expiry cleans up anyway */
+      }
+    }
+    void qc.invalidateQueries({ queryKey: ['voice'] });
+  }, [qc, teardown]);
+
+  const loadLk = async (): Promise<LiveKit> => {
+    lkRef.current ??= await import('livekit-client');
+    return lkRef.current;
+  };
+
+  const join = useCallback(
+    async (target: VoiceTarget) => {
+      if (!enabled) {
+        setError(t('voice.unavailable'));
+        return;
+      }
+      if (roomRef.current) teardown();
+      setError(null);
+      setNotice(null);
+      setCurrent(target);
+      setStatus('connecting');
+      try {
+        const info = await api.post<JoinInfo>('/api/voice/join', { channelId: target.channelId });
+        const lk = await loadLk();
+        const room = new lk.Room({
+          adaptiveStream: true,
+          dynacast: true,
+          audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          videoCaptureDefaults: { resolution: lk.VideoPresets.h720 },
+          publishDefaults: { simulcast: true },
+        });
+        const E = lk.RoomEvent;
+        room
+          .on(E.ParticipantConnected, bump)
+          .on(E.ParticipantDisconnected, bump)
+          .on(E.TrackPublished, bump)
+          .on(E.TrackUnpublished, bump)
+          .on(E.TrackMuted, bump)
+          .on(E.TrackUnmuted, bump)
+          .on(E.LocalTrackPublished, bump)
+          .on(E.LocalTrackUnpublished, bump)
+          .on(E.ActiveSpeakersChanged, bump)
+          .on(E.ParticipantNameChanged, bump)
+          .on(E.TrackSubscribed, (track) => {
+            if (track.kind === lk.Track.Kind.Audio) {
+              const el = track.attach();
+              el.muted = live.current.deafened;
+              host().appendChild(el);
+              audioEls.current.add(el);
+            }
+            bump();
+          })
+          .on(E.TrackUnsubscribed, (track) => {
+            track.detach().forEach((el) => {
+              audioEls.current.delete(el);
+              el.remove();
+            });
+            bump();
+          })
+          .on(E.AudioPlaybackStatusChanged, () => setNeedsAudioStart(!room.canPlaybackAudio))
+          .on(E.MediaDevicesError, () => setNotice(t('voice.deviceError')))
+          .on(E.Disconnected, () => {
+            if (roomRef.current === room) {
+              // not initiated by us: removed by a moderator, token revoked, or the connection was lost for good
+              teardown();
+              setNotice(t('voice.disconnected'));
+              void api.post('/api/voice/leave').catch(() => {});
+              void qc.invalidateQueries({ queryKey: ['voice'] });
+            }
+          });
+        roomRef.current = room;
+        await Promise.race([
+          room.connect(info.url, info.token),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('connect-timeout')), CONNECT_TIMEOUT_MS)),
+        ]);
+        await room.startAudio().catch(() => {});
+        setNeedsAudioStart(!room.canPlaybackAudio);
+
+        setCanSpeak(info.canSpeak);
+        setCanVideo(info.canVideo);
+        setServerMuted(info.serverMuted);
+        const sel = live.current.selected;
+        if (sel.audiooutput) await room.switchActiveDevice('audiooutput', sel.audiooutput).catch(() => {});
+        if (info.canSpeak && !info.serverMuted) {
+          try {
+            await room.localParticipant.setMicrophoneEnabled(true, sel.audioinput ? { deviceId: sel.audioinput } : undefined);
+            setMuted(false);
+          } catch {
+            setMuted(true);
+            setNotice(t('voice.micError'));
+          }
+        } else {
+          setMuted(true);
+        }
+        setStatus('connected');
+        hb.current = setInterval(() => void sendHeartbeat(), HEARTBEAT_MS);
+        bump();
+        void refreshDevices();
+      } catch (e) {
+        const message = e instanceof ApiError ? errText(e) : e instanceof Error && e.message === 'connect-timeout' ? t('voice.connectTimeout') : t('voice.connectFailed');
+        teardown();
+        setStatus('error');
+        setError(message);
+        if (!(e instanceof ApiError)) void api.post('/api/voice/leave').catch(() => {});
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [enabled, t, teardown, bump, sendHeartbeat, qc],
+  );
+
+  const toggleMute = useCallback(() => {
+    const room = roomRef.current;
+    if (!room) return;
+    if (live.current.deafened) {
+      // un-deafen first (restores the microphone as it was)
+      toggleDeafenRef.current();
+      return;
+    }
+    if (live.current.muted) {
+      if (serverMutedRef.current) {
+        setNotice(t('voice.serverMuted'));
+        return;
+      }
+      room.localParticipant
+        .setMicrophoneEnabled(true, live.current.selected.audioinput ? { deviceId: live.current.selected.audioinput } : undefined)
+        .then(() => setMuted(false))
+        .catch(() => setNotice(t('voice.micError')));
+    } else {
+      void room.localParticipant.setMicrophoneEnabled(false).then(() => setMuted(true));
+    }
+  }, [t]);
+
+  const toggleDeafen = useCallback(() => {
+    const room = roomRef.current;
+    if (!room) return;
+    const next = !live.current.deafened;
+    audioEls.current.forEach((el) => (el.muted = next));
+    setDeafened(next);
+    if (next) {
+      micBeforeDeafen.current = !live.current.muted;
+      if (!live.current.muted) void room.localParticipant.setMicrophoneEnabled(false).then(() => setMuted(true));
+    } else if (micBeforeDeafen.current && !serverMutedRef.current) {
+      void room.localParticipant
+        .setMicrophoneEnabled(true, live.current.selected.audioinput ? { deviceId: live.current.selected.audioinput } : undefined)
+        .then(() => setMuted(false))
+        .catch(() => setNotice(t('voice.micError')));
+    }
+  }, [t]);
+
+  const toggleCamera = useCallback(() => {
+    const room = roomRef.current;
+    if (!room || !canVideoRef.current) return;
+    const next = !live.current.camera;
+    room.localParticipant
+      .setCameraEnabled(next, next && live.current.selected.videoinput ? { deviceId: live.current.selected.videoinput } : undefined)
+      .then(() => {
+        setCamera(next);
+        bump();
+      })
+      .catch(() => setNotice(t('voice.cameraError')));
+  }, [bump, t]);
+
+  const toggleScreen = useCallback(() => {
+    const room = roomRef.current;
+    if (!room || !canVideoRef.current) return;
+    const next = !live.current.screen;
+    room.localParticipant
+      .setScreenShareEnabled(next, next ? { audio: true } : undefined)
+      .then(() => {
+        setScreen(next);
+        bump();
+      })
+      .catch(() => {
+        setScreen(false);
+        // the person pressing "cancel" in the browser picker is not an error
+      });
+  }, [bump]);
+
+  // handlers above read these through refs (they are defined before the state that depends on them)
+  const toggleDeafenRef = useRef(toggleDeafen);
+  toggleDeafenRef.current = toggleDeafen;
+  const serverMutedRef = useRef(serverMuted);
+  serverMutedRef.current = serverMuted;
+  const canVideoRef = useRef(canVideo);
+  canVideoRef.current = canVideo;
+
+  // sharing ends when the person stops it in the browser's own bar
+  useEffect(() => {
+    const room = roomRef.current;
+    const lk = lkRef.current;
+    if (!room || !lk || status !== 'connected') return;
+    const sync = () => {
+      setScreen(room.localParticipant.isScreenShareEnabled);
+      setCamera(room.localParticipant.isCameraEnabled);
+      bump();
+    };
+    room.on(lk.RoomEvent.LocalTrackUnpublished, sync);
+    return () => void room.off(lk.RoomEvent.LocalTrackUnpublished, sync);
+  }, [status, bump]);
+
+  const syncServerMute = useCallback((flag: boolean) => {
+    setServerMuted(flag);
+    if (flag && !live.current.muted) {
+      void roomRef.current?.localParticipant.setMicrophoneEnabled(false);
+      setMuted(true);
+    }
+  }, []);
+
+  const startAudio = useCallback(() => {
+    void roomRef.current?.startAudio().then(() => setNeedsAudioStart(!roomRef.current?.canPlaybackAudio));
+  }, []);
+
+  const refreshDevices = useCallback(async () => {
+    const lk = lkRef.current;
+    if (!lk) return;
+    const get = async (kind: DeviceKind): Promise<DeviceInfo[]> => {
+      try {
+        const list = await lk.Room.getLocalDevices(kind, false);
+        return list.filter((d) => d.deviceId).map((d) => ({ deviceId: d.deviceId, label: d.label || kind }));
+      } catch {
+        return [];
+      }
+    };
+    setDevices({ audioinput: await get('audioinput'), videoinput: await get('videoinput'), audiooutput: await get('audiooutput') });
+  }, []);
+
+  const chooseDevice = useCallback(async (kind: DeviceKind, deviceId: string) => {
+    const next = { ...live.current.selected, [kind]: deviceId };
+    setSelected(next);
+    try {
+      localStorage.setItem(DEVICE_KEY, JSON.stringify(next));
+    } catch {
+      /* private mode: fine */
+    }
+    await roomRef.current?.switchActiveDevice(kind, deviceId).catch(() => setNotice(t('voice.deviceError')));
+  }, [t]);
+
+  // leave when the tab closes (best effort), and when the app goes away
+  useEffect(() => {
+    const onHide = () => {
+      if (roomRef.current) navigator.sendBeacon?.('/api/voice/leave');
+    };
+    window.addEventListener('pagehide', onHide);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      teardown();
+      audioHost.current?.remove();
+      audioHost.current = null;
+    };
+  }, [teardown]);
+
+  const tiles = useMemo<Tile[]>(() => {
+    const room = roomRef.current;
+    const lk = lkRef.current;
+    if (!room || !lk || status !== 'connected') return [];
+    const S = lk.Track.Source;
+    const toTile = (p: Participant): Tile => {
+      const cam = p.getTrackPublication(S.Camera) as LocalTrackPublication | RemoteTrackPublication | undefined;
+      const scr = p.getTrackPublication(S.ScreenShare) as LocalTrackPublication | RemoteTrackPublication | undefined;
+      return {
+        id: p.identity,
+        name: p.name || p.identity,
+        isLocal: p === room.localParticipant,
+        speaking: p.isSpeaking,
+        muted: !p.isMicrophoneEnabled,
+        camera: cam && !cam.isMuted ? (cam.track ?? null) : null,
+        screen: scr && !scr.isMuted ? (scr.track ?? null) : null,
+      };
+    };
+    return [toTile(room.localParticipant), ...Array.from(room.remoteParticipants.values()).map(toTile)];
+    // version changes whenever the room changed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version, status]);
+
+  const value = useMemo<VoiceApi>(
+    () => ({
+      enabled,
+      status,
+      error,
+      notice,
+      current,
+      tiles,
+      muted,
+      deafened,
+      camera,
+      screen,
+      canSpeak,
+      canVideo,
+      serverMuted,
+      needsAudioStart,
+      devices,
+      selected,
+      join,
+      leave,
+      toggleMute,
+      toggleDeafen,
+      toggleCamera,
+      toggleScreen,
+      startAudio,
+      refreshDevices,
+      chooseDevice,
+      clearNotice: () => {
+        setNotice(null);
+        setError(null);
+      },
+      syncServerMute,
+    }),
+    [enabled, status, error, notice, current, tiles, muted, deafened, camera, screen, canSpeak, canVideo, serverMuted, needsAudioStart, devices, selected, join, leave, toggleMute, toggleDeafen, toggleCamera, toggleScreen, startAudio, refreshDevices, chooseDevice, syncServerMute],
+  );
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}

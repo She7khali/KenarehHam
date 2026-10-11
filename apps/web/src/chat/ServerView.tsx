@@ -12,6 +12,8 @@ import { CreateChannelModal, InviteModal, MemberModal } from './Modals';
 import { SearchPanel } from './SearchPanel';
 import { ServerSettings } from './ServerSettings';
 import { ThreadPanel } from './ThreadPanel';
+import { VoiceChannelView } from '../voice/VoiceChannelView';
+import { PeopleInRoom, useServerVoice } from '../voice/VoiceUI';
 
 const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase();
 const isUnread = (c: Channel) => c.type === 'text' && !!c.lastMessageId && (!c.lastReadId || c.lastMessageId > c.lastReadId);
@@ -44,6 +46,9 @@ export function ServerView() {
   useEffect(() => {
     if (presenceQ.data) markOnline(presenceQ.data.online);
   }, [presenceQ.data, markOnline]);
+
+  const voiceQ = useServerVoice(detailQ.isSuccess ? serverId : undefined);
+  const inVoice = voiceQ.data?.channels ?? {};
 
   const detail = detailQ.data;
   const members = membersQ.data?.members ?? [];
@@ -110,7 +115,7 @@ export function ServerView() {
   const perms = BigInt(detail.me.permissions);
   const can = (p: bigint) => has(perms, p);
   const channels = [...detail.channels];
-  const activeChannel = channels.find((c) => c.id === channelId && c.type === 'text');
+  const activeChannel = channels.find((c) => c.id === channelId && (c.type === 'text' || c.type === 'voice'));
   const firstText = channels.filter((c) => c.type === 'text').sort((a, b) => a.position - b.position)[0];
 
   // no (valid) channel in the URL: go to the first readable one
@@ -132,11 +137,23 @@ export function ServerView() {
   const renderChannel = (c: Channel) => {
     const active = c.id === activeChannel?.id;
     if (c.type === 'voice') {
+      const people = inVoice[c.id] ?? [];
       return (
-        <button key={c.id} className="channel soon" disabled title={t('chat.voiceSoon')}>
-          <span className="hash">🔊</span>
-          <span className="name">{c.name}</span>
-        </button>
+        <div key={c.id}>
+          <button
+            className={`channel${active ? ' active' : ''}`}
+            onClick={() => {
+              nav(`/s/${serverId}/${c.id}`);
+              setNavOpen(false);
+            }}
+            aria-current={active ? 'page' : undefined}
+          >
+            <span className="hash">🔊</span>
+            <span className="name">{c.name}</span>
+            {people.length > 0 && <span className="badge-count">{people.length}</span>}
+          </button>
+          {people.length > 0 && <PeopleInRoom people={people} />}
+        </div>
       );
     }
     const unread = !active && isUnread(c);
@@ -243,7 +260,18 @@ export function ServerView() {
       </aside>
 
       <section className="main">
-        {activeChannel ? (
+        {activeChannel?.type === 'voice' ? (
+          <VoiceChannelView
+            key={activeChannel.id}
+            serverId={serverId}
+            channel={activeChannel}
+            onMenu={() => setNavOpen(true)}
+            onMembers={() => {
+              setPanel(null);
+              setMembersOpen((v) => !v);
+            }}
+          />
+        ) : activeChannel ? (
           <ChatView
             key={activeChannel.id}
             serverId={serverId}
@@ -270,7 +298,7 @@ export function ServerView() {
         )}
       </section>
 
-      {panel?.kind === 'thread' && activeChannel && panel.channelId === activeChannel.id && (
+      {panel?.kind === 'thread' && activeChannel?.type === 'text' && panel.channelId === activeChannel.id && (
         <ThreadPanel key={panel.id} threadId={panel.id} channel={activeChannel} serverId={serverId} me={user} members={members} onClose={() => setPanel(null)} />
       )}
       {panel?.kind === 'search' && (
