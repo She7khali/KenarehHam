@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api, type ServerSummary } from '../api';
@@ -48,6 +49,9 @@ function Shell() {
   const [menu, setMenu] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
+  const menuPanelRef = useRef<HTMLDivElement>(null);
+  const [menuPos, setMenuPos] = useState<{ left?: number; right?: number; bottom: number } | null>(null);
 
   // unread/mention summary for the rail: live on @mentions, refreshed every minute and when the window gets focus
   const serversQ = useQuery({
@@ -62,9 +66,20 @@ function Shell() {
   const activeServerId = /^\/s\/([^/]+)/.exec(loc.pathname)?.[1];
 
   useEffect(() => setNavOpen(false), [loc.pathname]);
+  useLayoutEffect(() => {
+    if (!menu || !menuBtnRef.current) return;
+    const r = menuBtnRef.current.getBoundingClientRect();
+    const gap = 8;
+    const bottom = Math.max(gap, window.innerHeight - r.bottom);
+    if (document.documentElement.dir === 'rtl') setMenuPos({ right: Math.max(gap, window.innerWidth - r.left + gap), bottom });
+    else setMenuPos({ left: Math.max(gap, Math.min(r.right + gap, window.innerWidth - 216)), bottom });
+  }, [menu, navOpen]);
   useEffect(() => {
     if (!menu) return;
-    const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
+    const close = (e: MouseEvent) => {
+      const inside = menuRef.current?.contains(e.target as Node) || menuPanelRef.current?.contains(e.target as Node);
+      if (!inside) setMenu(false);
+    };
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [menu]);
@@ -101,12 +116,14 @@ function Shell() {
           </button>
           <div className="rail-spacer" />
           <div style={{ position: 'relative' }} ref={menuRef}>
-            <button className="rail-btn" onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu} title={user?.displayName} aria-label={t('nav.account')}>
+            <button ref={menuBtnRef} className="rail-btn" onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu} title={user?.displayName} aria-label={t('nav.account')}>
               {(user?.displayName[0] ?? '?').toUpperCase()}
               <span className="avatar" style={{ display: 'none' }} />
             </button>
-            {menu && (
-              <div className="menu" role="menu" style={{ insetInlineStart: '110%', bottom: 0 }}>
+            {menu &&
+              menuPos &&
+              createPortal(
+              <div ref={menuPanelRef} className="menu" role="menu" style={{ position: 'fixed', ...menuPos, zIndex: 120 }}>
                 <div className="small muted" style={{ padding: '.4rem .7rem' }}>
                   {user?.displayName} <span className="ltr">@{user?.username}</span>
                   <div>{connected ? '● ' + t('chat.connected') : '○ ' + t('chat.reconnecting')}</div>
@@ -135,7 +152,8 @@ function Shell() {
                 >
                   {t('nav.logout')}
                 </button>
-              </div>
+              </div>,
+              document.body,
             )}
           </div>
         </nav>

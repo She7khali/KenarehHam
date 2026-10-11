@@ -74,6 +74,21 @@ if [[ "$MODE" == lan && -z "$NODE_IP" ]]; then
   if [[ -z "$NODE_IP" && "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then NODE_IP="$DOMAIN"; fi
 fi
 
+# New secrets next to an existing database would lock you out of it (the password no longer matches) or, worse for the
+# master key, make every stored message and file unreadable. If the secrets are missing but Docker already holds this
+# installation's data volumes, stop and say what to do instead of silently generating new ones.
+if [[ ! -f deploy/secrets/db_password || ! -f deploy/secrets/master_key ]] && command -v docker >/dev/null 2>&1; then
+  project="$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
+  for vol in "${COMPOSE_PROJECT_NAME:-$project}_pg_data" kenareham_pg_data; do
+    if docker volume inspect "$vol" >/dev/null 2>&1 && [[ "${KENAREHAM_NEW_SECRETS:-}" != "yes" ]]; then
+      die "Docker already has a database volume ('$vol') from an earlier installation, but deploy/secrets is missing or incomplete.
+New secrets would not match that database, and a new master key would make its encrypted data unreadable.
+  - Restore your old deploy/secrets folder (and .env), or
+  - if the old data does not matter, start fresh: docker compose down -v   (this DELETES the old database and files), then run this again."
+    fi
+  done
+fi
+
 umask 077
 mkdir -p deploy/secrets deploy/livekit
 gen() { [[ -f "deploy/secrets/$1" ]] || openssl rand -hex "$2" > "deploy/secrets/$1"; }

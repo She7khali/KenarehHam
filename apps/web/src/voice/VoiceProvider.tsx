@@ -84,6 +84,15 @@ export const useVoice = (): VoiceApi => {
   return v;
 };
 
+/** Why a device could not be started, in words a person can act on. */
+function deviceNotice(e: unknown, kind: 'mic' | 'camera', t: (key: string) => string): string {
+  const name = (e as { name?: string } | null)?.name;
+  if (name === 'NotAllowedError' || name === 'SecurityError') return t(kind === 'mic' ? 'voice.micDenied' : 'voice.cameraDenied');
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return t(kind === 'mic' ? 'voice.micMissing' : 'voice.cameraMissing');
+  if (name === 'NotReadableError') return t('voice.deviceBusy');
+  return t(kind === 'mic' ? 'voice.micError' : 'voice.cameraError');
+}
+
 const HEARTBEAT_MS = 20_000;
 /** How long we wait for the media connection (UDP) before giving up; blocked ports show up as exactly this. */
 const CONNECT_TIMEOUT_MS = 25_000;
@@ -300,9 +309,9 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
           try {
             await room.localParticipant.setMicrophoneEnabled(true, sel.audioinput ? { deviceId: sel.audioinput } : undefined);
             setMuted(false);
-          } catch {
+          } catch (e) {
             setMuted(true);
-            setNotice(t('voice.micError'));
+            setNotice(deviceNotice(e, 'mic', t));
           }
         } else {
           setMuted(true);
@@ -339,9 +348,12 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
       room.localParticipant
         .setMicrophoneEnabled(true, live.current.selected.audioinput ? { deviceId: live.current.selected.audioinput } : undefined)
         .then(() => setMuted(false))
-        .catch(() => setNotice(t('voice.micError')));
+        .catch((e) => setNotice(deviceNotice(e, 'mic', t)));
     } else {
-      void room.localParticipant.setMicrophoneEnabled(false).then(() => setMuted(true));
+      room.localParticipant
+        .setMicrophoneEnabled(false)
+        .then(() => setMuted(true))
+        .catch(() => setNotice(t('voice.deviceError')));
     }
   }, [t]);
 
@@ -358,7 +370,7 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
       void room.localParticipant
         .setMicrophoneEnabled(true, live.current.selected.audioinput ? { deviceId: live.current.selected.audioinput } : undefined)
         .then(() => setMuted(false))
-        .catch(() => setNotice(t('voice.micError')));
+        .catch((e) => setNotice(deviceNotice(e, 'mic', t)));
     }
   }, [t]);
 
@@ -372,7 +384,7 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
         setCamera(next);
         bump();
       })
-      .catch(() => setNotice(t('voice.cameraError')));
+      .catch((e) => setNotice(deviceNotice(e, 'camera', t)));
   }, [bump, t]);
 
   const toggleScreen = useCallback(() => {

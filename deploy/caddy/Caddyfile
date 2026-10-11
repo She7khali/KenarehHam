@@ -1,5 +1,8 @@
 {
 	# Public mode: Let's Encrypt (automatic). LAN mode: KENAREHAM_TLS="internal" -> Caddy's own CA.
+	# Clients that connect to an IP address send no server name (SNI), and inside Docker Caddy cannot match the
+	# address either: answer with the configured name's certificate (needed for LAN mode on an IP address).
+	default_sni {$KENAREHAM_DOMAIN:localhost}
 	servers {
 		protocols h1 h2 h3
 	}

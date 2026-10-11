@@ -103,6 +103,7 @@ The script re-runs itself with `sudo` when it needs to read the secrets.
 | `The API is unhealthy` | `./kenareham.sh logs api`. A wrong or unreadable file in `deploy/secrets/` is the usual cause; `./kenareham.sh doctor` checks them |
 | Video calls fail (when voice/video ships) | `3478/udp`, `7881/tcp` and `50000-50100/udp` must be open in the provider firewall too |
 | `Could not get lock /var/lib/dpkg/lock-frontend` | a new Ubuntu installs updates in the background for a few minutes. Wait until `pgrep -a unattended-upgr` prints nothing and run the same command again (finished steps are skipped). Newer versions of the script wait for the lock by themselves |
+| `password authentication failed for user "kenareham"` in the API log | the secrets in `deploy/secrets` no longer match the database volume (usually after the Kenareham folder was deleted and unpacked again). Restore the old `deploy/secrets` and `.env`, or, if the data does not matter, `docker compose down -v` (deletes the database, files and certificates) and run the setup again. The installer now refuses to create new secrets next to an existing database volume |
 | Locked out of SSH | the script keeps your current SSH port open; if you use a different port later, `sudo ufw allow <port>/tcp` |
 | Forgot the setup token | `./kenareham.sh token` |
 
