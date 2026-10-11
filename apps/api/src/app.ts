@@ -1,5 +1,6 @@
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
+import multipart from '@fastify/multipart';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
 import type { AppContext } from './context';
@@ -34,6 +35,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
 
   await app.register(helmet);
   await app.register(cookie);
+  await app.register(multipart, { limits: { files: 1, fields: 5, parts: 6 } });
 
   // Global per-IP flood limit.
   app.addHook('onRequest', async (req) => {
@@ -81,7 +83,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   await app.register(
     async (api) => {
       api.addHook('onSend', async (_req, reply) => {
-        reply.header('Cache-Control', 'no-store');
+        if (!reply.hasHeader('cache-control')) reply.header('Cache-Control', 'no-store');
       });
       await api.register(publicRoutes(ctx));
       await api.register(authRoutes(ctx));

@@ -65,7 +65,17 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── services/access.ts   MemberCtx loading, server/channel permission evaluation (with category inheritance), hierarchy helpers
 │   │       ├── services/access.test.ts mergeOverwrites unit tests
 │   │       ├── services/servers.ts  servers, members, kick/ban, roles (+order), channels, overwrites, invites, admin server list
-│   │       ├── services/messages.ts send/list/edit/delete/mark-read (encrypted bodies)
+│   │       ├── services/messages.ts send/list/edit/delete/mark-read, replies, mentions, DTO assembly (encrypted bodies)
+│   │       ├── services/reactions.ts add/remove reactions (max 20 distinct), emoji validation
+│   │       ├── services/threads.ts create thread, list thread messages
+│   │       ├── services/uploads.ts upload pipeline: sniff, scan policy, sharp re-encode, encrypt, download
+│   │       ├── services/attachments.ts attachment DTOs, claiming, blob cleanup
+│   │       ├── services/search.ts blind-index search + reindexAll
+│   │       ├── services/reports.ts report a message, admin queue, resolve (audited)
+│   │       ├── storage.ts          BlobStore (encrypted blobs on disk, GC listing)
+│   │       ├── scanner.ts          clamd INSTREAM client (optional antivirus)
+│   │       ├── jobs.ts             hourly in-API jobs: retention purge, upload/orphan GC, old reports
+│   │       ├── lib/content.ts      mention extraction, snippets, search words, reserved usernames
 │   │       ├── http/guards.ts       cookie helpers, requireAuth / requireAdmin
 │   │       ├── http/routes-public.ts  /health, /public-config, /setup
 │   │       ├── http/routes-auth.ts    /auth/* endpoints
@@ -91,7 +101,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │           ├── AuthPages.tsx    Login (+2FA), Register, Setup, ResetPassword
 │   │           ├── Home.tsx         HomePage + JoinPage (/join/<code>)
 │   │           ├── Account.tsx      Profile, password, 2FA (QR), sessions, appearance
-│   │           └── admin/           AdminLayout, Overview, Referrals, Users, Servers, AuditAndSettings
+│   │           └── admin/           AdminLayout, Overview, Referrals, Users, Servers, AuditAndSettings, Reports (M3)
 │   └── worker/                (planned) BullMQ jobs: push, thumbnails, cleanup, backups
 └── docs/
     ├── README.md              Index of memory docs
@@ -119,6 +129,9 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 | Server, role, channel, invite logic | `apps/api/src/services/servers.ts` |
 | Message encryption + rules | `apps/api/src/services/messages.ts` |
 | Realtime access control | `apps/api/src/realtime.ts` |
+| Uploads, encryption of files, ClamAV policy | `apps/api/src/services/uploads.ts`, `storage.ts`, `scanner.ts` |
+| Reports, search, retention jobs | `services/reports.ts`, `services/search.ts`, `jobs.ts` |
+| Chat UI pieces (message, composer, thread, search, rich text) | `apps/web/src/chat/` (`MessageItem`, `Composer`, `ThreadPanel`, `SearchPanel`, `rich.ts`, `useMessages.ts`) |
 | Colours / theme | `apps/web/src/styles.css` (CSS variables at the top) |
 | Audit hash chain | `apps/api/src/audit.ts` |
 | DB tables / migrations | `apps/api/src/db/schema.ts`, `apps/api/drizzle/` |

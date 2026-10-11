@@ -100,3 +100,13 @@ Referral codes (join the platform, admin-made) are separate from server invites 
 ## Server setup and operations (scripts)
 
 `setup-server.sh` (host preparation + start) -> `install.sh` (secrets, `.env`, `deploy/livekit/livekit.yaml`) -> `docker compose up -d --build`. Secrets live in `deploy/secrets/` (directory 700, files 644 so the non-root API container can read the bind-mounted files). `kenareham.sh` is the operator tool; `doctor` verifies secrets, compose validity, container health, the HTTPS health answer, disk, firewall, and that ports 5432/6379/3000 are not exposed. Details and options: `docs/INSTALL.md`, decisions ADR-040.
+
+## Rich chat (built in M3, ADR-041 to ADR-047)
+
+- **Message DTO** (`toDtos`) is assembled in one place: sealed body decrypted, `replyTo` preview, attachments, reactions (with the viewer's own), mentions, thread info. Thread messages (`thread_id` set) are excluded from the channel timeline, unread and mention counts.
+- **Mentions:** parsed server-side from `@username`/`@everyone`; rows in `message_mentions` only for users who can read the channel; the mentioned user gets a `mention` socket event; `/api/me/servers` returns unread and mention summaries for the rail.
+- **Uploads:** multipart -> size limit -> magic-byte sniff -> scan if required (platform OR server OR user flag; fail closed) -> sharp re-encode + thumbnail for images -> per-file key wrapped by the Keyring -> encrypted blob on the `uploads` volume. Attached to a message through `attachmentIds`; unattached uploads are removed after 1 h. Downloads go through the API with a permission check.
+- **Search:** `search_tokens` (channel, HMAC of normalized word, message); whole-word AND; edits re-index; `reindexAll` after key rotation.
+- **Reports:** `reports` holds a sealed snapshot (AAD `report:<id>`); platform admins see metadata, opening one is audited; resolving can delete the message and/or suspend the author.
+- **Retention + jobs:** `servers.retention_days` and platform `retention_max_days`; `jobs.ts` runs hourly inside the API (single instance; KV-counter lock) and also clears orphan blobs and old reports.
+- **Data model additions:** `message_reactions`, `message_mentions`, `threads`, `attachments`, `search_tokens`, `reports`; columns `messages.reply_to_id/thread_id/mention_everyone`, `servers.retention_days/scan_required`, `users.force_scan` (migration `0002_rich_chat.sql`).

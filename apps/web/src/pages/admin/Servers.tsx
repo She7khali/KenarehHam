@@ -10,6 +10,8 @@ interface AdminServer {
   ownerName: string;
   members: number;
   suspended: boolean;
+  scanRequired: boolean;
+  retentionDays: number | null;
   createdAt: string;
 }
 
@@ -41,6 +43,8 @@ export function ServersPage() {
               <th>{t('admin.servers.name')}</th>
               <th>{t('admin.servers.owner')}</th>
               <th>{t('admin.servers.members')}</th>
+              <th>{t('admin.servers.retention')}</th>
+              <th>{t('admin.servers.scan')}</th>
               <th>{t('admin.referrals.status')}</th>
               <th />
             </tr>
@@ -54,6 +58,23 @@ export function ServersPage() {
                 </td>
                 <td className="ltr">@{s.ownerName}</td>
                 <td>{s.members}</td>
+                <td className="small">{s.retentionDays ? t('admin.servers.days', { n: s.retentionDays }) : t('admin.servers.forever')}</td>
+                <td>
+                  <label className="switch small">
+                    <input
+                      type="checkbox"
+                      checked={s.scanRequired}
+                      onChange={async (e) => {
+                        try {
+                          await api.post(`/api/admin/servers/${s.id}/scan`, { value: e.target.checked });
+                          await qc.invalidateQueries({ queryKey: ['admin', 'servers'] });
+                        } catch (err) {
+                          setError(errText(err));
+                        }
+                      }}
+                    />
+                  </label>
+                </td>
                 <td>
                   <span className={`badge ${s.suspended ? 'bad' : 'ok'}`}>{s.suspended ? t('admin.servers.suspended') : t('admin.users.active')}</span>
                 </td>
@@ -68,7 +89,7 @@ export function ServersPage() {
             ))}
             {list.length === 0 && !q.isLoading && (
               <tr>
-                <td colSpan={5} className="muted">
+                <td colSpan={7} className="muted">
                   {t('admin.servers.empty')}
                 </td>
               </tr>

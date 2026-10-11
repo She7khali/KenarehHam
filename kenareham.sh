@@ -12,9 +12,11 @@
 #   ./kenareham.sh doctor     check the installation and report problems
 #   ./kenareham.sh ca         export the internal certificate authority (LAN mode) to kenareham-root-ca.crt
 #   ./kenareham.sh backup-db  write a compressed SQL dump to ./backups/ (see note below)
+#   ./kenareham.sh clamav on|off|status   optional antivirus scanner for uploads
 #
 # Note on backups: the dump holds messages still encrypted with the master key. Keep
 # deploy/secrets/master_key backed up separately and offline: a dump is useless without it.
+# Uploaded files live in the "uploads" Docker volume (also encrypted); the dump does not include them.
 # =============================================================================
 # shellcheck disable=SC2015  # "cmd && ok || bad": ok/bad only print, so they cannot fail
 set -euo pipefail
@@ -84,6 +86,40 @@ case "$cmd" in
     else
       echo "No setup token in the logs: the owner account probably exists already."
     fi
+    ;;
+
+  clamav)
+    # Antivirus is opt-in: this only starts the scanner. Uploads are scanned where the owner
+    # requires it (Admin > Settings, per server, or per user).
+    [[ -f .env ]] || die ".env missing: run ./setup-server.sh first."
+    set_env() { # set_env KEY VALUE: replace or append in .env
+      if grep -qE "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else printf '%s=%s\n' "$1" "$2" >> .env; fi
+    }
+    drop_env() { sed -i "/^$1=/d" .env; }
+    case "${1:-status}" in
+      on)
+        set_env COMPOSE_PROFILES clamav
+        set_env CLAMAV_HOST clamav
+        dc up -d clamav api
+        ok "ClamAV started. The first start downloads the virus signatures (a few minutes, ~1-2 GB RAM)."
+        echo "Then switch scanning on in the admin dashboard: Settings > Files and antivirus."
+        ;;
+      off)
+        drop_env COMPOSE_PROFILES
+        drop_env CLAMAV_HOST
+        dc stop clamav 2>/dev/null || true
+        dc rm -f clamav >/dev/null 2>&1 || true
+        dc up -d api
+        warn "ClamAV is off. Anything that requires a scan will now refuse uploads until it is back on."
+        ;;
+      status)
+        id="$(dc ps -q clamav 2>/dev/null | head -1)"
+        if [[ -z "$id" ]]; then echo "ClamAV: not running (enable with ./kenareham.sh clamav on)"; else
+          docker inspect -f 'ClamAV: {{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id"
+        fi
+        ;;
+      *) die "Usage: ./kenareham.sh clamav on|off|status" ;;
+    esac
     ;;
 
   backup-db)

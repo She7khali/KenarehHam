@@ -1,6 +1,10 @@
 # Status
 
-Last updated: 2026-10-11 · Version: **0.3.1** · Milestone: **M2 complete** (M0 remainder: CI still open)
+Last updated: 2026-10-11 · Version: **0.4.0** (M3 done) · Milestone: **M3 (rich chat) DONE**; next is M4 (DMs), ask the owner before starting.
+
+## M3 summary (design decisions are ADR-041 to ADR-047)
+
+Replies, threads, mentions (+ rail badges), reactions, encrypted uploads (image re-encode, optional ClamAV), blind-index search, message reports to an admin queue, per-server retention + platform maximum, in-API maintenance jobs. Full list in CHANGELOG [0.4.0].
 
 ## Current state
 
@@ -15,12 +19,14 @@ Last updated: 2026-10-11 · Version: **0.3.1** · Milestone: **M2 complete** (M0
 | Server scripts: `setup-server.sh`, `install.sh`, `kenareham.sh` (guide: `docs/INSTALL.md`) | Written and tested: `bash -n`, shellcheck, dry-runs on simulated Ubuntu/Debian/Mint/Rocky, simulation with a fake `docker` (healthy, unhealthy, failed build, slow HTTPS, idempotent re-run, doctor/status/token), `install.sh` run for real. **Not yet run on a real server with real Docker.** |
 | Real Postgres (node-postgres) and real Redis (`RedisKV`) | **Unverified:** only PGlite and MemoryKV were exercised. |
 | CI (lint, test, audit, Trivy) | Not started. |
-| Worker (`apps/worker`), uploads, search, threads, reactions, mentions, reports | Not started (M3). |
+| M3 rich chat (API): replies, threads, reactions, mentions, uploads, ClamAV client, search, reports, retention jobs | Done. **Verified:** 208 API tests (PGlite, fake clamd, real WebSocket clients). `apps/worker` is not needed yet: jobs run inside the API (ADR-046). |
+| M3 rich chat (web) | Done. **Verified:** 27 web tests, type-check, production build (174 kB gzip), manual browser run with a second scripted user (rich text, reply quote, reactions, mention badges, threads, encrypted image upload + lightbox, search + jump, report + admin queue, Persian RTL). |
+| Docker: uploads volume, optional `clamav` profile, `./kenareham.sh clamav on/off` | Written; script logic simulated with a fake docker. **Unverified in real Docker** (sharp on alpine, clamav image hardening, volume ownership). |
 | DMs, voice/video, push, backups | Not started (M4-M7). |
 
 Manual browser run that passed (M2, embedded DB): setup -> create server through the UI -> send message -> second user (script: register with referral code, join by invite, WebSocket) -> live member list + presence -> live message, edit ("(edited)") and delete -> typing indicator -> create channel through the UI -> unread dot while viewing another channel, cleared on open -> role created and a channel made read-only for @everyone through the settings UI, then confirmed enforced by the API (403 for the member, read access kept) -> Persian RTL layout -> light theme -> phone layout with drawer. Bugs found this way and fixed: presence set caused an infinite render loop; mobile drawer left a strip over the chat.
 
-Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` (M2). **Category inheritance and the setup scripts (0.3.1) are uncommitted** until the owner asks.
+Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` (M2), `f7df7b6` (0.3.1). M3 (0.4.0) is committed right after this edit.
 
 ## Owner decisions (answered 2026-10-11; details in DECISIONS ADR-024 to ADR-031)
 
@@ -38,11 +44,11 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 
 ## Next steps (in order)
 
-1. **Owner decision:** commit 0.3.1, and confirm before starting M3.
+1. **Owner decision:** confirm before starting M4.
 2. **Verify on a real server:** `sudo ./setup-server.sh --domain <domain>` (see `docs/INSTALL.md`), then `./kenareham.sh doctor`; also try `--mode lan`. Exercises real Postgres/Redis, `pnpm deploy`, the Caddy image and the `/api` + `/socket.io` proxying (WebSocket through Caddy is untested).
 3. **M0 remainder:** CI (lint, test, `pnpm audit`, Trivy).
-4. **M3 (rich chat):** replies, threads, reactions, mentions (+mention counts, rail unread badges), encrypted file uploads (ClamAV policy), blind-index search + re-index job design, message report queue for admins (ADR-028), per-server retention + platform override (worker), edit/delete polish.
-5. **M4:** DMs and group DMs (schema with `encryption_mode`), read states.
+4. **M4:** DMs and group DMs with `encryption_mode` (E2EE chosen at creation, ADR-030), read states, DM unread/mentions in the rail.
+5. **M5:** LiveKit voice/video.
 
 ## Known issues / unverified
 
@@ -53,16 +59,20 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 - The overwrite UI manages role overwrites only (the API also supports per-member overwrites). Channels inherit category overwrites (ADR-039).
 - No ownership transfer for servers; no nicknames UI (`server_members.nickname` exists); owners cannot leave (must delete).
 - Voice channels exist as data and show greyed out; they cannot be joined (M5).
-- Unread is a dot per channel in the open server only; no mention counts and no rail badges for other servers yet.
-- Messages: plain text only (no markdown/links/emoji picker yet), 4000 chars, 10 per 10 s per user.
+- Rail unread dot for servers you are not viewing refreshes every 60 s and on window focus; mention counts are live (`mention` event).
+- Edits to a thread's parent message are not live in an open thread panel.
+- Reports are visible to platform admins only (not server moderators). Uploads are not included in `backup-db` (they live in the `uploads` volume, encrypted).
+- Search is whole-word only (blind index, ADR-006); attachment names are not searchable.
+- Messages: 4000 chars, 10 per 10 s per user; reactions max 20 distinct emoji per message.
+- Optional ClamAV: scan-required uploads are refused (503) while the scanner is down.
 - Account deletion is not designed yet (needs retention rules); `must_change_password` is not enforced; failed-login attempts are not audited by design.
-- Web bundle is one 523 kB chunk (160 kB gzip); code-splitting can wait.
+- Web bundle is one 573 kB chunk (174 kB gzip); code-splitting in M6.
 - The seeded category is named "Text channels" in English in the database (not translated).
 - The in-app browser's screenshots often lag behind the DOM; `read_page`/`find`/JS queries are reliable.
 
 ## Smaller open questions (ask when relevant)
 
-Account-deletion rules, call-size defaults, per-user server limit (currently 10 owned), notification sounds. (Answered: category inheritance = yes.)
+Account-deletion rules, whether server moderators (not only platform admins) should see reports, call-size defaults, per-user server limit (currently 10 owned), notification sounds. (Answered: category inheritance = yes.)
 
 ## Environment notes
 

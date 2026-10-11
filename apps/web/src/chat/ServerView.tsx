@@ -3,13 +3,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { Permission, has } from '@kenareham/shared';
-import { api, ApiError, type Channel, type Member, type Msg, type ServerDetail } from '../api';
+import { api, ApiError, type Channel, type Member, type Msg, type SearchHit, type ServerDetail } from '../api';
 import { useAuth } from '../auth';
 import { useSocket } from '../socket';
 import { useNav } from './AppShell';
-import { ChatView } from './ChatView';
+import { ChatView, type JumpRequest } from './ChatView';
 import { CreateChannelModal, InviteModal, MemberModal } from './Modals';
+import { SearchPanel } from './SearchPanel';
 import { ServerSettings } from './ServerSettings';
+import { ThreadPanel } from './ThreadPanel';
 
 const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase();
 const isUnread = (c: Channel) => c.type === 'text' && !!c.lastMessageId && (!c.lastReadId || c.lastMessageId > c.lastReadId);
@@ -63,17 +65,34 @@ export function ServerView() {
   // Track the newest message of every channel (drives the unread dots).
   useEffect(() => {
     if (!socket) return;
-    const onNew = (m: Msg) =>
-      qc.setQueryData<ServerDetail>(['server', serverId], (d) => d && { ...d, channels: d.channels.map((c) => (c.id === m.channelId && (!c.lastMessageId || m.id > c.lastMessageId) ? { ...c, lastMessageId: m.id } : c)) });
+    const onNew = (m: Msg) => {
+      if (m.threadId) return; // thread replies do not make a channel unread
+      const mentionsMe = user && m.author.id !== user.id && (m.mentions.userIds.includes(user.id) || m.mentions.everyone);
+      qc.setQueryData<ServerDetail>(
+        ['server', serverId],
+        (d) =>
+          d && {
+            ...d,
+            channels: d.channels.map((c) =>
+              c.id === m.channelId && (!c.lastMessageId || m.id > c.lastMessageId)
+                ? { ...c, lastMessageId: m.id, mentionCount: c.mentionCount + (mentionsMe && c.id !== activeIdRef.current ? 1 : 0) }
+                : c,
+            ),
+          },
+      );
+    };
     socket.on('message.new', onNew);
     return () => void socket.off('message.new', onNew);
-  }, [socket, serverId, qc]);
+  }, [socket, serverId, qc, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [modal, setModal] = useState<null | 'invite' | 'channel' | 'settings'>(null);
   const [channelParent, setChannelParent] = useState<string | null>(null);
   const [member, setMember] = useState<Member | null>(null);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [panel, setPanel] = useState<null | { kind: 'thread'; id: string; channelId: string } | { kind: 'search' }>(null);
+  const [jump, setJump] = useState<JumpRequest | null>(null);
+  const activeIdRef = useRef<string | undefined>(undefined);
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!menuOpen) return;
@@ -95,6 +114,7 @@ export function ServerView() {
   const firstText = channels.filter((c) => c.type === 'text').sort((a, b) => a.position - b.position)[0];
 
   // no (valid) channel in the URL: go to the first readable one
+  activeIdRef.current = activeChannel?.id;
   if (!activeChannel && firstText) return <Navigate to={`/s/${serverId}/${firstText.id}`} replace />;
 
   const categories = channels.filter((c) => c.type === 'category');
@@ -132,7 +152,13 @@ export function ServerView() {
       >
         <span className="hash">#</span>
         <span className="name">{c.name}</span>
-        {unread && <span className="dot" aria-label={t('chat.unread')} />}
+        {c.mentionCount > 0 && !active ? (
+          <span className="badge-count" aria-label={t('chat.mentionsCount', { count: c.mentionCount })}>
+            {c.mentionCount}
+          </span>
+        ) : (
+          unread && <span className="dot" aria-label={t('chat.unread')} />
+        )}
       </button>
     );
   };
@@ -225,7 +251,14 @@ export function ServerView() {
             me={user}
             members={members}
             onMenu={() => setNavOpen(true)}
-            onMembers={() => setMembersOpen((v) => !v)}
+            onMembers={() => {
+              setPanel(null);
+              setMembersOpen((v) => !v);
+            }}
+            onSearch={() => setPanel((p) => (p?.kind === 'search' ? null : { kind: 'search' }))}
+            onOpenThread={(id) => setPanel({ kind: 'thread', id, channelId: activeChannel.id })}
+            jump={jump && jump.messageId ? jump : null}
+            onJumpDone={() => setJump(null)}
           />
         ) : (
           <div className="empty">
@@ -237,7 +270,27 @@ export function ServerView() {
         )}
       </section>
 
-      <aside className={`members${membersOpen ? ' open' : ''}`} aria-label={t('chat.members')}>
+      {panel?.kind === 'thread' && activeChannel && panel.channelId === activeChannel.id && (
+        <ThreadPanel key={panel.id} threadId={panel.id} channel={activeChannel} serverId={serverId} me={user} members={members} onClose={() => setPanel(null)} />
+      )}
+      {panel?.kind === 'search' && (
+        <SearchPanel
+          serverId={serverId}
+          channels={channels}
+          activeChannelId={activeChannel?.id}
+          onClose={() => setPanel(null)}
+          onJump={(hit: SearchHit) => {
+            if (hit.threadId) {
+              if (hit.channelId !== activeChannel?.id) nav(`/s/${serverId}/${hit.channelId}`);
+              setPanel({ kind: 'thread', id: hit.threadId, channelId: hit.channelId });
+              return;
+            }
+            if (hit.channelId !== activeChannel?.id) nav(`/s/${serverId}/${hit.channelId}`);
+            setJump({ messageId: hit.id, nonce: Date.now() });
+          }}
+        />
+      )}
+      <aside className={`members${membersOpen ? ' open' : ''}${panel && (panel.kind === 'search' || panel.channelId === activeChannel?.id) ? ' hidden-by-panel' : ''}`} aria-label={t('chat.members')}>
         <h4>
           {t('chat.online')} — {onlineMembers.length}
         </h4>

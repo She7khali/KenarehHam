@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { api, type Msg } from '../api';
 import { useSocket } from '../socket';
 
-interface State {
+export interface State {
   items: Msg[]; // ascending: oldest first, pending/failed local messages last
   hasMore: boolean;
   loading: boolean;
@@ -10,7 +10,7 @@ interface State {
   error: string | null;
 }
 
-type Action =
+export type Action =
   | { type: 'reset' }
   | { type: 'merge'; items: Msg[]; hasMore?: boolean }
   | { type: 'older'; items: Msg[]; hasMore: boolean }
@@ -20,13 +20,15 @@ type Action =
   | { type: 'replace'; tmpId: string; msg: Msg }
   | { type: 'fail'; tmpId: string }
   | { type: 'olderStart' }
+  | { type: 'reaction'; messageId: string; emoji: string; userId: string; added: boolean; me: string }
+  | { type: 'threadReply'; threadId: string; at: string }
   | { type: 'error'; error: string };
 
-const initial: State = { items: [], hasMore: false, loading: true, loadingOlder: false, error: null };
+export const initial: State = { items: [], hasMore: false, loading: true, loadingOlder: false, error: null };
 const isLocal = (m: Msg) => m.pending || m.failed;
 
 /** Real messages sorted by id (ULIDs sort by time); local pending/failed ones stay at the end. */
-function normalize(list: Msg[]): Msg[] {
+export function normalize(list: Msg[]): Msg[] {
   const byId = new Map<string, Msg>();
   for (const m of list) if (!byId.has(m.id)) byId.set(m.id, m);
   const all = [...byId.values()];
@@ -34,7 +36,26 @@ function normalize(list: Msg[]): Msg[] {
   return [...real, ...all.filter(isLocal)];
 }
 
-function reducer(s: State, a: Action): State {
+/** Apply a reaction delta: counts are kept in sync live, `me` only changes for my own reactions. */
+export function applyReaction(m: Msg, emoji: string, userId: string, added: boolean, me: string): Msg {
+  const list = m.reactions.map((r) => ({ ...r }));
+  const i = list.findIndex((r) => r.emoji === emoji);
+  if (added) {
+    if (i >= 0) {
+      if (userId === me && list[i].me) return m; // already counted by the optimistic update
+      list[i].count += 1;
+      if (userId === me) list[i].me = true;
+    } else list.push({ emoji, count: 1, me: userId === me });
+  } else if (i >= 0) {
+    if (userId === me && !list[i].me) return m;
+    list[i].count -= 1;
+    if (userId === me) list[i].me = false;
+    if (list[i].count <= 0) list.splice(i, 1);
+  }
+  return { ...m, reactions: list };
+}
+
+export function reducer(s: State, a: Action): State {
   switch (a.type) {
     case 'reset':
       return initial;
@@ -47,13 +68,18 @@ function reducer(s: State, a: Action): State {
     case 'add':
       return { ...s, items: normalize([...s.items, a.msg]) };
     case 'update':
-      return { ...s, items: s.items.map((m) => (m.id === a.msg.id ? { ...a.msg } : m)) };
+      // broadcasts carry no per-viewer reactions: keep ours and take everything else from the update
+      return { ...s, items: s.items.map((m) => (m.id === a.msg.id ? { ...a.msg, reactions: m.reactions } : m)) };
     case 'remove':
       return { ...s, items: s.items.filter((m) => m.id !== a.id) };
     case 'replace':
       return { ...s, items: normalize([...s.items.filter((m) => m.id !== a.tmpId), a.msg]) };
     case 'fail':
       return { ...s, items: s.items.map((m) => (m.id === a.tmpId ? { ...m, pending: false, failed: true } : m)) };
+    case 'reaction':
+      return { ...s, items: s.items.map((m) => (m.id === a.messageId ? applyReaction(m, a.emoji, a.userId, a.added, a.me) : m)) };
+    case 'threadReply':
+      return { ...s, items: s.items.map((m) => (m.thread?.id === a.threadId ? { ...m, thread: { ...m.thread, replyCount: m.thread.replyCount + 1, lastReplyAt: a.at } } : m)) };
     case 'error':
       return { ...s, loading: false, loadingOlder: false, error: a.error };
   }
@@ -64,58 +90,97 @@ interface Page {
   hasMore: boolean;
 }
 
-/** History + live updates for one text channel. */
-export function useChannelMessages(channelId: string) {
+interface FeedOptions {
+  /** REST path of the feed (without query) */
+  path: string;
+  /** does a live message belong to this feed? */
+  accepts: (m: Msg) => boolean;
+  /** my user id (to personalise reaction deltas) */
+  me: string;
+  /** channel-level feeds track thread reply counters on their parent messages */
+  trackThreads?: boolean;
+  channelId: string;
+}
+
+/** History + live updates for one feed: a channel's main timeline, or one thread. */
+function useFeed({ path, accepts, me, trackThreads, channelId }: FeedOptions) {
   const [state, dispatch] = useReducer(reducer, initial);
   const { socket, connected } = useSocket();
   const wasConnected = useRef(connected);
+  const acceptsRef = useRef(accepts);
+  acceptsRef.current = accepts;
+
+  const fetchPage = useCallback(
+    async (before?: string): Promise<{ items: Msg[]; hasMore: boolean; thread?: unknown }> => {
+      const res = await api.get<Page & { thread?: unknown }>(`${path}?limit=50${before ? `&before=${before}` : ''}`);
+      return { items: [...res.items].reverse(), hasMore: res.hasMore, thread: res.thread };
+    },
+    [path],
+  );
 
   useEffect(() => {
     let cancelled = false;
     dispatch({ type: 'reset' });
-    api
-      .get<Page>(`/api/channels/${channelId}/messages?limit=50`)
-      .then((p) => !cancelled && dispatch({ type: 'merge', items: [...p.items].reverse(), hasMore: p.hasMore }))
+    fetchPage()
+      .then((p) => !cancelled && dispatch({ type: 'merge', items: p.items, hasMore: p.hasMore }))
       .catch((e) => !cancelled && dispatch({ type: 'error', error: String(e?.message ?? e) }));
     return () => {
       cancelled = true;
     };
-  }, [channelId]);
+  }, [fetchPage]);
 
   // After a dropped connection, catch up on whatever we missed.
   useEffect(() => {
-    if (connected && !wasConnected.current) {
-      void api.get<Page>(`/api/channels/${channelId}/messages?limit=50`).then((p) => dispatch({ type: 'merge', items: [...p.items].reverse() }));
-    }
+    if (connected && !wasConnected.current) void fetchPage().then((p) => dispatch({ type: 'merge', items: p.items }));
     wasConnected.current = connected;
-  }, [connected, channelId]);
+  }, [connected, fetchPage]);
 
   useEffect(() => {
     if (!socket) return;
-    const onNew = (m: Msg) => m.channelId === channelId && dispatch({ type: 'add', msg: m });
-    const onUpd = (m: Msg) => m.channelId === channelId && dispatch({ type: 'update', msg: m });
+    const onNew = (m: Msg) => {
+      if (m.channelId !== channelId) return;
+      if (acceptsRef.current(m)) dispatch({ type: 'add', msg: m });
+      else if (trackThreads && m.threadId) dispatch({ type: 'threadReply', threadId: m.threadId, at: m.createdAt });
+    };
+    const onUpd = (m: Msg) => acceptsRef.current(m) && dispatch({ type: 'update', msg: m });
     const onDel = (p: { id: string; channelId: string }) => p.channelId === channelId && dispatch({ type: 'remove', id: p.id });
+    const onReact = (p: { messageId: string; channelId: string; emoji: string; userId: string; added: boolean }) =>
+      p.channelId === channelId && dispatch({ type: 'reaction', messageId: p.messageId, emoji: p.emoji, userId: p.userId, added: p.added, me });
     socket.on('message.new', onNew);
     socket.on('message.update', onUpd);
     socket.on('message.delete', onDel);
+    socket.on('reaction.update', onReact);
     return () => {
       socket.off('message.new', onNew);
       socket.off('message.update', onUpd);
       socket.off('message.delete', onDel);
+      socket.off('reaction.update', onReact);
     };
-  }, [socket, channelId]);
+  }, [socket, channelId, me, trackThreads]);
 
   const loadOlder = useCallback(async () => {
     const oldest = state.items.find((m) => !isLocal(m));
-    if (!oldest || state.loadingOlder || !state.hasMore) return;
+    if (!oldest || state.loadingOlder || !state.hasMore) return false;
     dispatch({ type: 'olderStart' });
     try {
-      const p = await api.get<Page>(`/api/channels/${channelId}/messages?limit=50&before=${oldest.id}`);
-      dispatch({ type: 'older', items: [...p.items].reverse(), hasMore: p.hasMore });
+      const p = await fetchPage(oldest.id);
+      dispatch({ type: 'older', items: p.items, hasMore: p.hasMore });
+      return true;
     } catch (e) {
       dispatch({ type: 'error', error: String((e as Error).message) });
+      return false;
     }
-  }, [channelId, state.items, state.loadingOlder, state.hasMore]);
+  }, [fetchPage, state.items, state.loadingOlder, state.hasMore]);
 
   return { ...state, dispatch, loadOlder };
+}
+
+/** A channel's main timeline (thread replies are not part of it). */
+export function useChannelMessages(channelId: string, me: string) {
+  return useFeed({ path: `/api/channels/${channelId}/messages`, accepts: (m) => m.channelId === channelId && !m.threadId, me, trackThreads: true, channelId });
+}
+
+/** The replies inside one thread. */
+export function useThreadMessages(threadId: string, channelId: string, me: string) {
+  return useFeed({ path: `/api/threads/${threadId}/messages`, accepts: (m) => m.threadId === threadId, me, channelId });
 }

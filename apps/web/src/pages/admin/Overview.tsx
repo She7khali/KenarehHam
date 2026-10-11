@@ -5,6 +5,7 @@ import { api } from '../../api';
 interface Overview {
   users: { total: number; disabled: number; admins: number };
   referralCodes: { active: number };
+  reports: { open: number };
   health: { database: boolean; cache: boolean };
   registrationEnabled: boolean;
   server: { version: string; uptimeSec: number; node: string };
@@ -41,6 +42,10 @@ export function OverviewPage() {
         <div className="stat">
           <div className="n">{o.referralCodes.active}</div>
           <div className="l">{t('admin.overview.activeCodes')}</div>
+        </div>
+        <div className="stat">
+          <div className="n">{o.reports.open}</div>
+          <div className="l">{t('admin.overview.openReports')}</div>
         </div>
       </div>
       <div className="card">

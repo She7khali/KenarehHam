@@ -79,7 +79,30 @@
     "message_not_found": "Message not found.",
     "role_not_found": "Role not found.",
     "not_needed": "Administrators can always create servers.",
-    "owner_cannot_be_targeted": "The owner cannot be targeted."
+    "owner_cannot_be_targeted": "The owner cannot be targeted.",
+    "invalid_reply": "That message cannot be replied to here.",
+    "too_many_attachments": "At most 10 files per message.",
+    "invalid_attachment": "One of the attached files is not available any more. Upload it again.",
+    "nested_thread": "Threads cannot be started inside threads.",
+    "thread_not_found": "Thread not found.",
+    "invalid_emoji": "That is not an emoji.",
+    "too_many_reactions": "A message can have at most 20 different reactions.",
+    "search_too_short": "Search for whole words of at least 2 letters.",
+    "too_many_pending": "Send or remove your waiting files first.",
+    "empty_file": "That file is empty.",
+    "file_too_large": "That file is too large.",
+    "malware_detected": "This file was blocked because it contains malware.",
+    "scanner_unavailable": "Virus scanning is required but the scanner is not available. Try again later.",
+    "invalid_image": "That image could not be read.",
+    "no_file": "No file was sent.",
+    "attachment_not_found": "File not found.",
+    "attachment_forbidden": "You cannot download this file.",
+    "cannot_report_self": "You cannot report your own message.",
+    "already_reported": "You already reported this message.",
+    "retention_exceeds_platform": "The administrator limits how long messages may be kept.",
+    "report_not_found": "Report not found.",
+    "already_resolved": "This report was already handled.",
+    "report_unreadable": "This report cannot be opened."
   },
   "login": {
     "title": "Welcome back",
@@ -182,7 +205,8 @@
       "users": "Users",
       "audit": "Audit log",
       "settings": "Settings",
-      "servers": "Servers"
+      "servers": "Servers",
+      "reports": "Reports"
     },
     "overview": {
       "users": "Users",
@@ -198,7 +222,8 @@
       "uptime": "Uptime",
       "registration": "Registration",
       "open": "Open",
-      "closed": "Closed"
+      "closed": "Closed",
+      "openReports": "Open reports"
     },
     "referrals": {
       "createTitle": "Create referral codes",
@@ -249,7 +274,8 @@
       "resetIssued": "Give this one-time code to the user. It expires {{when}}.",
       "empty": "No users found.",
       "done": "Done.",
-      "canCreate": "Can create servers"
+      "canCreate": "Can create servers",
+      "forceScan": "Scan every upload of this user for viruses"
     },
     "audit": {
       "action": "Action",
@@ -264,7 +290,17 @@
     },
     "settings": {
       "registration": "Allow new registrations",
-      "registrationHint": "When off, nobody can register, even with a valid referral code."
+      "registrationHint": "When off, nobody can register, even with a valid referral code.",
+      "accounts": "Accounts",
+      "files": "Files and antivirus",
+      "uploadLimit": "Maximum file size (MB)",
+      "scanAll": "Scan every upload for viruses",
+      "scannerUp": "Scanner available",
+      "scannerDown": "Scanner not available",
+      "scanHint": "Optional ClamAV service. You can also require scanning per server (Servers page) or per user (Users page). If scanning is required but the scanner is down, uploads are refused.",
+      "retention": "Message retention",
+      "retentionHint": "Each server chooses how long it keeps messages. The limit below overrides any server that keeps messages longer.",
+      "retentionMax": "Maximum retention (days)"
     },
     "servers": {
       "privacy": "You can see that servers exist and suspend them. You cannot read their messages.",
@@ -274,7 +310,37 @@
       "suspended": "Suspended",
       "suspend": "Suspend",
       "unsuspend": "Restore",
-      "empty": "No servers yet."
+      "empty": "No servers yet.",
+      "retention": "Retention",
+      "scan": "Virus scan",
+      "days": "{{n}} days",
+      "forever": "Forever"
+    },
+    "reports": {
+      "privacy": "Only messages that members report appear here. You never see anything else, and every time you open a report it is written to the audit log.",
+      "open": "Open",
+      "resolved": "Handled",
+      "all": "All",
+      "where": "Where",
+      "reporter": "Reported by",
+      "author": "Author",
+      "reason": "Reason",
+      "s_open": "Open",
+      "s_dismissed": "Dismissed",
+      "s_actioned": "Action taken",
+      "empty": "No reports.",
+      "title": "Reported message",
+      "audited": "Opening this report was recorded in the audit log.",
+      "reportedBy": "Reported by",
+      "others": "{{count}} more reports",
+      "stillThere": "The message still exists.",
+      "alreadyGone": "The message was deleted already (this is the saved copy).",
+      "note": "Note for the record (optional)",
+      "dismiss": "Dismiss",
+      "deleteMessage": "Delete message",
+      "suspendAuthor": "Suspend author",
+      "both": "Delete and suspend",
+      "confirm": "Do this now?"
     }
   },
   "join": {
@@ -343,7 +409,40 @@
     "send": "Send",
     "editHint": "Enter to save · Esc to cancel ·",
     "connected": "Connected",
-    "reconnecting": "Reconnecting…"
+    "reconnecting": "Reconnecting…",
+    "emoji": "Emoji",
+    "quickReactions": "Quick reactions",
+    "recentEmoji": "Recently used",
+    "openImage": "Open image {{name}}",
+    "replyDeleted": "The original message was deleted",
+    "attachment": "Attachment",
+    "reactionTitle": "{{emoji}} · {{count}}",
+    "replies": "Replies: {{count}}",
+    "messageActions": "Message actions",
+    "addReaction": "Add reaction",
+    "reply": "Reply",
+    "startThread": "Thread",
+    "thread": "Thread",
+    "loadEarlier": "Load earlier replies",
+    "jumpNotFound": "That message is no longer available.",
+    "mentionAll": "Notify everyone",
+    "mentionSuggestions": "Mention suggestions",
+    "cannotAttach": "You cannot attach files in this channel.",
+    "tooManyFiles": "At most {{n}} files per message.",
+    "uploading": "Uploading…",
+    "removeFile": "Remove {{name}}",
+    "attach": "Attach a file",
+    "threadPlaceholder": "Reply in thread",
+    "replyingTo": "Replying to {{name}}",
+    "search": "Search",
+    "searchPlaceholder": "Search messages",
+    "searchServer": "Whole server",
+    "searchHelp": "Finds whole words (all of them) in the channels you can read. Partial words are not matched.",
+    "noResults": "No messages found.",
+    "report": "Report",
+    "reportSent": "Thank you. The administrators will review the message.",
+    "download": "Download",
+    "mentionsCount": "{{count}} unread mentions"
   },
   "settings": {
     "tab": {
@@ -377,7 +476,13 @@
     "noBans": "Nobody is banned.",
     "unban": "Unban",
     "categoryHelp": "Rules set on a category apply to every channel inside it, unless a channel sets its own rule for the same permission.",
-    "inheritsFrom": "This channel also inherits the rules of the category “{{name}}”. Anything set here wins, bit by bit; permissions left on “/” are inherited."
+    "inheritsFrom": "This channel also inherits the rules of the category “{{name}}”. Anything set here wins, bit by bit; permissions left on “/” are inherited.",
+    "retention": "Message retention",
+    "retentionHelp": "Old messages and their files are deleted automatically. This cannot be undone.",
+    "retentionPlatform": "The administrator limits retention on this platform to {{n}} days.",
+    "keepForever": "Keep messages forever",
+    "deleteAfter": "Delete after {{n}} days",
+    "scanRequired": "Uploads in this server are scanned for viruses (set by an administrator)."
   },
   "perm": {
     "group": {
@@ -405,5 +510,12 @@
     "KickMembers": "Kick members",
     "BanMembers": "Ban members",
     "Administrator": "Administrator (all permissions)"
+  },
+  "report": {
+    "title": "Report message",
+    "privacy": "Only this message and your reason are sent to the platform administrators. They cannot read the rest of the conversation.",
+    "reason": "What is wrong? (optional)",
+    "reasonHint": "For example: harassment, spam, threats…",
+    "submit": "Send report"
   }
 }

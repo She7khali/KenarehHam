@@ -1,4 +1,4 @@
-# HTTP API reference (v0.3.0)
+# HTTP API reference (v0.4.0)
 
 Base path `/api`. JSON in, JSON out. Errors: `{ "error": { "code": "snake_case", "message": "...", "issues"?: [{path,message}] } }`.
 Authentication: session cookie (`__Host-kn_session` over HTTPS, `kn_session` in dev), `HttpOnly; Secure; SameSite=Strict`.
@@ -66,18 +66,30 @@ Non-members get 404 for everything below; `403 server_suspended` while a server 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/channels/:id/messages?before&limit<=100` | needs ViewChannel + ReadHistory; newest first `{items,hasMore}` |
-| POST | `/channels/:id/messages` | `{content}` 1-4000 chars after trim; SendMessages; 10 / 10 s per user |
+| POST | `/channels/:id/messages` | `{content?, replyToId?, threadId?, attachmentIds?}`; content 0-4000 (needs content or an attachment); SendMessages (+AttachFiles, MentionEveryone as needed); 10 / 10 s per user |
 | PATCH | `/messages/:id` | author only |
 | DELETE | `/messages/:id` | author, or ManageMessages; hard delete |
-| POST | `/channels/:id/read` | `{messageId}`; never moves backwards |
+| POST | `/channels/:id/read` | `{messageId}`; never moves backwards; clears the channel's mention count |
+| PUT / DELETE | `/messages/:id/reactions/:emoji` | add/remove own reaction; max 20 distinct emoji per message; rate limited |
+| POST | `/messages/:id/thread` | `{name?}` start a thread on a message; returns the thread |
+| GET | `/threads/:id/messages?before&limit` | thread history, newest first |
+| GET | `/servers/:id/search?q&channelId?&before?` | blind-index search over channels the caller can read; whole words, AND |
+| POST | `/channels/:id/attachments` | multipart `file`; sniffed, scanned if required, re-encoded if image; max `uploadMaxMb` (platform, default 25); 10 pending per user; returns the attachment (attach it via `attachmentIds`) |
+| GET | `/attachments/:id`, `/attachments/:id/thumb` | permission-checked download / thumbnail |
+| DELETE | `/attachments/:id` | uploader discards an unattached upload |
+| POST | `/messages/:id/report` | `{reason}`; 5/hour; not your own message |
+| GET | `/me/servers` | now includes `unread` and `mentions` per server |
 
 ### Realtime (Socket.IO, path `/socket.io`, same session cookie, Origin must match)
 
 Client -> server: `channel.subscribe {channelId}` (ack `{ok}`), `channel.unsubscribe {channelId}`, `typing {channelId}` (max 1 per 2 s; needs SendMessages).
-Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId}`, `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
+Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId,threadId?}`, `reaction.update` (delta: message, emoji, count, user, added), `mention` (to the mentioned user), `report.new` (to admins), `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
 More than 40 client events per 10 s disconnects the socket.
 
 ## Admin (role `admin` or `owner`; otherwise 401/403)
+
+M3 additions: `GET /admin/reports`, `GET /admin/reports/:id` (decrypts that one message; audited), `POST /admin/reports/:id/resolve` (action: dismiss, delete, suspend or both), `PUT /admin/users/:id/force-scan`, `PUT /admin/servers/:id/scan`; `/admin/settings` gained `uploadMaxMb`, `scanUploads`, `retentionMaxDays` (null clears) and read-only `scannerAvailable`; overview gained `reports.open`.
+
 
 | Method | Path | Notes |
 |---|---|---|

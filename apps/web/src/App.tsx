@@ -12,6 +12,7 @@ import { LoginPage, RegisterPage, ResetPasswordPage, SetupPage } from './pages/A
 import { AppShell, PageFrame } from './chat/AppShell';
 import { ServerView } from './chat/ServerView';
 import { HomePage, JoinPage } from './pages/Home';
+import { ReportsPage } from './pages/admin/Reports';
 import { ServersPage } from './pages/admin/Servers';
 
 export function App() {
@@ -43,6 +44,7 @@ export function App() {
             <Route index element={<OverviewPage />} />
             <Route path="referrals" element={<ReferralsPage />} />
             <Route path="users" element={<UsersPage />} />
+            <Route path="reports" element={<ReportsPage />} />
             <Route path="servers" element={<ServersPage />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="settings" element={<SettingsPage />} />

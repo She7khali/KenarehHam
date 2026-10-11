@@ -5,6 +5,7 @@ import { auditLog, passwordResets, referralCodes, referralUses, users, type User
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { newId, randomCode, sha256Hex } from '../lib/ids';
 import { codeKey, getSetting, putSetting, toUserDto } from './common';
+import { openReportCount } from './reports';
 
 type Actor = User;
 
@@ -42,6 +43,7 @@ export async function overview(ctx: AppContext) {
   return {
     users: { total: Number(total), disabled: Number(disabled), admins: Number(admins) },
     referralCodes: { active: Number(activeCodes) },
+    reports: { open: await openReportCount(ctx) },
     health: { database: dbOk, cache: kvOk },
     registrationEnabled: await getSetting(ctx.db, 'registration_enabled', true),
     server: { version: ctx.config.version, uptimeSec: Math.round(process.uptime()), node: process.version },
@@ -229,12 +231,49 @@ export async function listAudit(ctx: AppContext, opts: { before?: number; action
 export const auditVerify = (ctx: AppContext) => verifyAuditChain(ctx.db);
 
 export async function getAdminSettings(ctx: AppContext) {
-  return { registrationEnabled: await getSetting(ctx.db, 'registration_enabled', true) };
+  return {
+    registrationEnabled: await getSetting(ctx.db, 'registration_enabled', true),
+    uploadMaxMb: await getSetting<number>(ctx.db, 'upload_max_mb', 25),
+    scanUploads: await getSetting<boolean>(ctx.db, 'scan_uploads', false),
+    /** platform-wide ceiling for message retention; null = no ceiling */
+    retentionMaxDays: await getSetting<number | null>(ctx.db, 'retention_max_days', null),
+    scannerAvailable: ctx.scanner ? await ctx.scanner.ping() : false,
+  };
 }
 
-export async function updateAdminSettings(ctx: AppContext, actor: Actor, input: { registrationEnabled?: boolean }) {
-  if (input.registrationEnabled === undefined) throw badRequest('nothing_to_update');
-  await putSetting(ctx.db, 'registration_enabled', input.registrationEnabled);
-  await audit(ctx, actor, 'settings.update', 'settings', 'registration_enabled', { value: input.registrationEnabled });
+export interface SettingsPatch {
+  registrationEnabled?: boolean;
+  uploadMaxMb?: number;
+  scanUploads?: boolean;
+  retentionMaxDays?: number | null;
+}
+
+export async function updateAdminSettings(ctx: AppContext, actor: Actor, input: SettingsPatch) {
+  const changes: Record<string, unknown> = {};
+  if (input.registrationEnabled !== undefined) changes.registration_enabled = input.registrationEnabled;
+  if (input.uploadMaxMb !== undefined) {
+    if (!Number.isInteger(input.uploadMaxMb) || input.uploadMaxMb < 1 || input.uploadMaxMb > 100) throw badRequest('validation', 'Upload limit must be 1-100 MB.');
+    changes.upload_max_mb = input.uploadMaxMb;
+  }
+  if (input.scanUploads !== undefined) changes.scan_uploads = input.scanUploads;
+  if (input.retentionMaxDays !== undefined) {
+    if (input.retentionMaxDays !== null && (!Number.isInteger(input.retentionMaxDays) || input.retentionMaxDays < 1 || input.retentionMaxDays > 3650)) {
+      throw badRequest('validation', 'Retention must be 1-3650 days, or empty for no limit.');
+    }
+    changes.retention_max_days = input.retentionMaxDays;
+  }
+  if (Object.keys(changes).length === 0) throw badRequest('nothing_to_update');
+  if (changes.scan_uploads === true && !ctx.scanner) throw badRequest('scanner_unavailable', 'No antivirus scanner is configured on this server (ClamAV).');
+  for (const [key, value] of Object.entries(changes)) {
+    await putSetting(ctx.db, key, value);
+    await audit(ctx, actor, 'settings.update', 'settings', key, { value });
+  }
   return getAdminSettings(ctx);
+}
+
+export async function setUserForceScan(ctx: AppContext, actor: Actor, id: string, value: boolean) {
+  const target = await loadUser(ctx, id);
+  if (!ctx.scanner && value) throw badRequest('scanner_unavailable', 'No antivirus scanner is configured on this server (ClamAV).');
+  await ctx.db.update(users).set({ forceScan: value }).where(eq(users.id, target.id));
+  await audit(ctx, actor, 'user.force_scan', 'user', id, { value });
 }

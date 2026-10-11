@@ -65,6 +65,9 @@ function OverviewTab({ serverId, detail, onClose }: { serverId: string; detail: 
   const [description, setDescription] = useState(detail.server.description);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState('');
+  const platformMax = detail.platformRetentionMaxDays;
+  const [retention, setRetention] = useState<string>(detail.server.retentionDays ? String(detail.server.retentionDays) : '');
+  const presets = [7, 30, 90, 180, 365, 730].filter((d) => platformMax === null || d <= platformMax);
 
   return (
     <div className="stack">
@@ -86,6 +89,37 @@ function OverviewTab({ serverId, detail, onClose }: { serverId: string; detail: 
         <TextField label={t('chat.serverDescription')} value={description} onChange={setDescription} maxLength={200} />
         <button className="primary">{t('common.save')}</button>
       </form>
+      <div className="card stack">
+        <h3>{t('settings.retention')}</h3>
+        <p className="muted small">{t('settings.retentionHelp')}</p>
+        {platformMax !== null && <Alert>{t('settings.retentionPlatform', { n: platformMax })}</Alert>}
+        <div className="row">
+          <select value={retention} onChange={(e) => setRetention(e.target.value)} aria-label={t('settings.retention')} style={{ maxWidth: 240 }}>
+            {platformMax === null && <option value="">{t('settings.keepForever')}</option>}
+            {presets.map((d) => (
+              <option key={d} value={d}>
+                {t('settings.deleteAfter', { n: d })}
+              </option>
+            ))}
+            {retention && !presets.includes(Number(retention)) && <option value={retention}>{t('settings.deleteAfter', { n: retention })}</option>}
+          </select>
+          <button
+            className="primary small"
+            onClick={async () => {
+              try {
+                await api.patch(`/api/servers/${serverId}`, { retentionDays: retention === '' ? null : Number(retention) });
+                await qc.invalidateQueries({ queryKey: ['server', serverId] });
+                setMsg({ ok: true, text: t('account.saved') });
+              } catch (err) {
+                setMsg({ ok: false, text: errText(err) });
+              }
+            }}
+          >
+            {t('common.save')}
+          </button>
+        </div>
+        {detail.server.scanRequired && <p className="small muted">🛡 {t('settings.scanRequired')}</p>}
+      </div>
       {detail.me.isOwner && (
         <div className="card" style={{ borderColor: 'color-mix(in srgb, var(--danger) 40%, var(--border))' }}>
           <h3>{t('settings.deleteServer')}</h3>

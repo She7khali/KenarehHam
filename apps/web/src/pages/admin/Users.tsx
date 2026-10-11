@@ -166,6 +166,10 @@ function UserModal({ id, onClose }: { id: string; onClose: () => void }) {
                   {t('admin.users.reset2fa')}
                 </button>
               )}
+              <label className="switch small" style={{ flexBasis: '100%' }}>
+                <input type="checkbox" checked={u.forceScan} onChange={(e) => act(() => api.post(`/api/admin/users/${id}/force-scan`, { value: e.target.checked }))} />
+                <span>{t('admin.users.forceScan')}</span>
+              </label>
               {u.role === 'user' && (
                 <label className="switch small" style={{ flexBasis: '100%' }}>
                   <input

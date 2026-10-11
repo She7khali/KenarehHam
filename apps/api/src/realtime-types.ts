@@ -3,6 +3,8 @@ export interface Realtime {
   toChannel(channelId: string, event: string, payload: unknown): void;
   toServer(serverId: string, event: string, payload: unknown): void;
   toUser(userId: string, event: string, payload: unknown): void;
+  /** Every connected platform admin (owner or admin). */
+  toAdmins(event: string, payload: unknown): void;
   /** Re-check every socket's channel subscriptions in this server (after role/overwrite changes). */
   revalidateServer(serverId: string): Promise<void>;
   addUserToServer(userId: string, serverId: string): Promise<void>;
@@ -18,6 +20,7 @@ export const noopRealtime: Realtime = {
   toChannel() {},
   toServer() {},
   toUser() {},
+  toAdmins() {},
   async revalidateServer() {},
   async addUserToServer() {},
   async removeUserFromServer() {},

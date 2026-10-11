@@ -35,6 +35,10 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     );
     // membership changed for me (joined, kicked, server created/deleted/suspended): refresh the rail
     s.on('servers.changed', () => void qc.invalidateQueries({ queryKey: ['servers'] }));
+    // someone mentioned me: refresh the rail badges
+    s.on('mention', () => void qc.invalidateQueries({ queryKey: ['servers'] }));
+    // admins: a new report arrived
+    s.on('report.new', () => void qc.invalidateQueries({ queryKey: ['admin'] }));
     // something changed inside a server I am in: refresh its structure and member list
     s.on('server.changed', (p: { serverId: string }) => {
       void qc.invalidateQueries({ queryKey: ['server', p.serverId] });

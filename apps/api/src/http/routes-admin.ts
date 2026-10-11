@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context';
 import * as admin from '../services/admin';
+import * as reports from '../services/reports';
 import * as servers from '../services/servers';
 import { makeGuards } from './guards';
 
@@ -75,6 +76,17 @@ export function adminRoutes(ctx: AppContext) {
       return reply.code(204).send();
     });
 
+    app.post('/admin/users/:id/force-scan', async (req, reply) => {
+      const body = z.object({ value: z.boolean() }).parse(req.body);
+      await admin.setUserForceScan(ctx, actor(req), idParam.parse(req.params).id, body.value);
+      return reply.code(204).send();
+    });
+    app.post('/admin/servers/:id/scan', async (req, reply) => {
+      const body = z.object({ value: z.boolean() }).parse(req.body);
+      await servers.adminSetServerScan(ctx, actor(req), idParam.parse(req.params).id, body.value);
+      return reply.code(204).send();
+    });
+
     // servers
     app.get('/admin/servers', async () => ({ servers: await servers.adminListServers(ctx) }));
     app.post('/admin/servers/:id/suspend', async (req, reply) => {
@@ -83,6 +95,18 @@ export function adminRoutes(ctx: AppContext) {
     });
     app.post('/admin/servers/:id/unsuspend', async (req, reply) => {
       await servers.adminSetSuspended(ctx, actor(req), idParam.parse(req.params).id, false);
+      return reply.code(204).send();
+    });
+
+    // reports (only reported messages are ever shown to admins; opening one is audited)
+    app.get('/admin/reports', async (req) => {
+      const q = z.object({ status: z.enum(['open', 'resolved', 'all']).default('open'), before: z.string().max(40).optional(), limit: limitQ }).parse(req.query);
+      return reports.listReports(ctx, q);
+    });
+    app.get('/admin/reports/:id', async (req) => reports.getReport(ctx, actor(req), idParam.parse(req.params).id));
+    app.post('/admin/reports/:id/resolve', async (req, reply) => {
+      const body = z.object({ action: z.enum(['dismiss', 'delete_message', 'suspend_author', 'delete_and_suspend']), note: z.string().max(500).default('') }).parse(req.body);
+      await reports.resolveReport(ctx, actor(req), idParam.parse(req.params).id, body.action, body.note);
       return reply.code(204).send();
     });
 
@@ -98,7 +122,14 @@ export function adminRoutes(ctx: AppContext) {
     // settings
     app.get('/admin/settings', async () => admin.getAdminSettings(ctx));
     app.put('/admin/settings', async (req) => {
-      const body = z.object({ registrationEnabled: z.boolean().optional() }).parse(req.body);
+      const body = z
+        .object({
+          registrationEnabled: z.boolean().optional(),
+          uploadMaxMb: z.number().int().optional(),
+          scanUploads: z.boolean().optional(),
+          retentionMaxDays: z.number().int().nullable().optional(),
+        })
+        .parse(req.body);
       return admin.updateAdminSettings(ctx, actor(req), body);
     });
   };

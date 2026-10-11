@@ -2,7 +2,13 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context';
 import * as messages from '../services/messages';
+import * as uploads from '../services/uploads';
+import * as reactions from '../services/reactions';
+import * as reports from '../services/reports';
+import * as search from '../services/search';
+import * as threads from '../services/threads';
 import * as servers from '../services/servers';
+import { badRequest, HttpError } from '../lib/errors';
 import { makeGuards } from './guards';
 
 const id = z.string().min(1).max(40);
@@ -27,7 +33,9 @@ export function serverRoutes(ctx: AppContext) {
     app.get('/servers/:id', async (req) => servers.getServerDetail(ctx, uid(req), sid.parse(req.params).id));
 
     app.patch('/servers/:id', async (req, reply) => {
-      const body = z.object({ name: z.string().max(100).optional(), description: z.string().max(300).optional() }).parse(req.body);
+      const body = z
+        .object({ name: z.string().max(100).optional(), description: z.string().max(300).optional(), retentionDays: z.number().int().nullable().optional() })
+        .parse(req.body);
       await servers.updateServer(ctx, uid(req), sid.parse(req.params).id, body);
       return reply.code(204).send();
     });
@@ -151,13 +159,81 @@ export function serverRoutes(ctx: AppContext) {
       return messages.listMessages(ctx, uid(req), sid.parse(req.params).id, q);
     });
     app.post('/channels/:id/messages', async (req, reply) => {
-      const body = z.object({ content: z.string().max(20000) }).parse(req.body);
-      return reply.code(201).send(await messages.sendMessage(ctx, uid(req), sid.parse(req.params).id, body.content));
+      const body = z
+        .object({
+          content: z.string().max(20000).optional(),
+          replyToId: id.nullable().optional(),
+          threadId: id.nullable().optional(),
+          attachmentIds: z.array(id).max(20).optional(),
+        })
+        .parse(req.body);
+      return reply.code(201).send(await messages.sendMessage(ctx, uid(req), sid.parse(req.params).id, body));
     });
     app.post('/channels/:id/read', async (req, reply) => {
       const body = z.object({ messageId: id }).parse(req.body);
       await messages.markRead(ctx, uid(req), sid.parse(req.params).id, body.messageId);
       return reply.code(204).send();
+    });
+    app.get('/servers/:id/search', async (req) => {
+      const q = z
+        .object({ q: z.string().min(1).max(200), channelId: id.optional(), before: id.optional(), limit: z.coerce.number().int().min(1).max(50).default(25) })
+        .parse(req.query);
+      return search.searchMessages(ctx, uid(req), sid.parse(req.params).id, q);
+    });
+
+    // ---- files (encrypted at rest; only ever served through these routes) ----
+    app.post('/channels/:id/attachments', { bodyLimit: (uploads.MAX_UPLOAD_MB + 1) * 1024 * 1024 }, async (req, reply) => {
+      const dto = await uploads.storeUpload(ctx, req.auth!.user, sid.parse(req.params).id, async (limit) => {
+        const part = await req.file({ limits: { fileSize: limit, files: 1 } });
+        if (!part) throw badRequest('no_file', 'No file was sent.');
+        const chunks: Buffer[] = [];
+        for await (const chunk of part.file) chunks.push(chunk as Buffer);
+        if (part.file.truncated) throw new HttpError(413, 'file_too_large', `Files are limited to ${Math.round(limit / 1024 / 1024)} MB.`);
+        return { filename: part.filename, data: Buffer.concat(chunks) };
+      });
+      return reply.code(201).send(dto);
+    });
+
+    const sendFile = (reply: import('fastify').FastifyReply, d: uploads.Download) => {
+      const ascii = d.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+      return reply
+        .header('Content-Type', d.mime)
+        .header('Content-Disposition', `${d.inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(d.name)}`)
+        .header('Content-Security-Policy', "default-src 'none'; sandbox")
+        .header('Cache-Control', 'private, max-age=300')
+        .send(d.data);
+    };
+    app.get('/attachments/:id', async (req, reply) => sendFile(reply, await uploads.readAttachment(ctx, uid(req), sid.parse(req.params).id, 'file')));
+    app.get('/attachments/:id/thumb', async (req, reply) => sendFile(reply, await uploads.readAttachment(ctx, uid(req), sid.parse(req.params).id, 'thumb')));
+    app.delete('/attachments/:id', async (req, reply) => {
+      await uploads.discardUpload(ctx, uid(req), sid.parse(req.params).id);
+      return reply.code(204).send();
+    });
+
+    // ---- reactions & threads ----
+    const emojiParams = z.object({ id, emoji: z.string().min(1).max(40) });
+    app.put('/messages/:id/reactions/:emoji', async (req, reply) => {
+      const p = emojiParams.parse(req.params);
+      await reactions.addReaction(ctx, uid(req), p.id, p.emoji);
+      return reply.code(204).send();
+    });
+    app.delete('/messages/:id/reactions/:emoji', async (req, reply) => {
+      const p = emojiParams.parse(req.params);
+      await reactions.removeReaction(ctx, uid(req), p.id, p.emoji);
+      return reply.code(204).send();
+    });
+    app.post('/messages/:id/thread', async (req, reply) => {
+      const body = z.object({ name: z.string().max(200).optional() }).parse(req.body ?? {});
+      return reply.code(201).send(await threads.createThread(ctx, uid(req), sid.parse(req.params).id, body.name));
+    });
+    app.get('/threads/:id/messages', async (req) => {
+      const q = z.object({ before: id.optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).parse(req.query);
+      return threads.listThreadMessages(ctx, uid(req), sid.parse(req.params).id, q);
+    });
+
+    app.post('/messages/:id/report', async (req, reply) => {
+      const body = z.object({ reason: z.string().max(300).default('') }).parse(req.body ?? {});
+      return reply.code(201).send(await reports.reportMessage(ctx, uid(req), sid.parse(req.params).id, body.reason));
     });
     app.patch('/messages/:id', async (req) => {
       const body = z.object({ content: z.string().max(20000) }).parse(req.body);

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { buildApp } from '../app';
@@ -12,6 +15,8 @@ export interface TestApp {
   app: FastifyInstance;
   rt: Runtime;
   kv: MemoryKV;
+  /** where this app instance stores encrypted uploads */
+  uploadDir: string;
   /** wipe all data between tests */
   reset(): Promise<void>;
   close(): Promise<void>;
@@ -21,7 +26,9 @@ export const PASSWORD = 'correct-horse-battery';
 export const ORIGIN = 'http://localhost:5173';
 
 export async function makeTestApp(): Promise<TestApp> {
+  const uploadDir = mkdtempSync(join(tmpdir(), 'kn-uploads-'));
   const config = loadConfig({
+    UPLOAD_DIR: uploadDir,
     NODE_ENV: 'test',
     PUBLIC_ORIGIN: ORIGIN,
     ARGON_MEMORY_KIB: '1024', // cheap hashing for tests only
@@ -35,17 +42,21 @@ export async function makeTestApp(): Promise<TestApp> {
     app,
     rt,
     kv,
+    uploadDir,
     async reset() {
       await rt.ctx.db.execute(
-        sql`truncate table messages, read_states, channel_overwrites, member_roles, channels, roles, server_bans, server_invites, server_members, servers, audit_log, password_resets, referral_uses, referral_codes, settings, users restart identity cascade`,
+        sql`truncate table reports, search_tokens, attachments, message_reactions, message_mentions, threads, messages, read_states, channel_overwrites, member_roles, channels, roles, server_bans, server_invites, server_members, servers, audit_log, password_resets, referral_uses, referral_codes, settings, users restart identity cascade`,
       );
       kv.flush();
       rt.ctx.now = Date.now;
       rt.ctx.setup.token = null;
+      rt.ctx.scanner = null;
+      rmSync(uploadDir, { recursive: true, force: true });
     },
     async close() {
       await app.close();
       await rt.close();
+      rmSync(uploadDir, { recursive: true, force: true });
     },
   };
 }

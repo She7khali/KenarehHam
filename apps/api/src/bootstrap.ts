@@ -6,6 +6,8 @@ import { Keyring } from './crypto';
 import { openDb, type DbHandle } from './db/client';
 import { MemoryKV, RedisKV, type KV } from './kv';
 import { noopRealtime } from './realtime-types';
+import { ClamdScanner } from './scanner';
+import { BlobStore } from './storage';
 import { PasswordHasher } from './security/password';
 import { SessionService } from './security/sessions';
 
@@ -35,6 +37,8 @@ export async function createRuntime(config: Config, overrides: { dbHandle?: DbHa
     hasher: new PasswordHasher(config.argon),
     now: Date.now,
     rt: noopRealtime,
+    blobs: new BlobStore(config.uploadDir),
+    scanner: config.clamav ? new ClamdScanner(config.clamav.host, config.clamav.port) : null,
     setup: { token: null },
   };
   return {

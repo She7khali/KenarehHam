@@ -56,6 +56,7 @@ export interface User {
   canCreateServers: boolean;
   /** the stored switch an admin toggles (admins always can create servers) */
   canCreateServersFlag: boolean;
+  forceScan: boolean;
   createdAt: string;
   lastLoginAt: string | null;
 }
@@ -98,7 +99,12 @@ export interface ServerSummary {
   description: string;
   ownerId: string;
   suspended: boolean;
+  retentionDays: number | null;
+  scanRequired: boolean;
   createdAt: string;
+  /** rail summary from /me/servers */
+  unread?: boolean;
+  mentions?: number;
 }
 
 export interface Role {
@@ -121,6 +127,7 @@ export interface Channel {
   permissions: string;
   lastMessageId: string | null;
   lastReadId: string | null;
+  mentionCount: number;
 }
 
 export interface ServerDetail {
@@ -129,6 +136,7 @@ export interface ServerDetail {
   roles: Role[];
   channels: Channel[];
   memberCount: number;
+  platformRetentionMaxDays: number | null;
 }
 
 export interface Member {
@@ -141,16 +149,63 @@ export interface Member {
   isOwner: boolean;
 }
 
+export interface Attachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  hasThumb: boolean;
+}
+
+export interface Reaction {
+  emoji: string;
+  count: number;
+  me: boolean;
+}
+
 export interface Msg {
   id: string;
   channelId: string;
+  threadId: string | null;
   author: { id: string; username: string; displayName: string };
   content: string;
   createdAt: string;
   editedAt: string | null;
+  replyTo: { id: string; author: string; snippet: string; deleted: boolean } | null;
+  attachments: Attachment[];
+  reactions: Reaction[];
+  mentions: { userIds: string[]; everyone: boolean };
+  thread: { id: string; name: string; replyCount: number; lastReplyAt: string | null } | null;
   /** client-only state for optimistic sends */
   pending?: boolean;
   failed?: boolean;
+}
+
+export interface SearchHit extends Msg {
+  channelName: string;
+}
+
+export interface ReportItem {
+  id: string;
+  status: 'open' | 'dismissed' | 'actioned';
+  reason: string;
+  createdAt: string;
+  serverId: string;
+  serverName: string;
+  channelName: string;
+  reporter: { id: string; username: string; displayName: string };
+  author: { id: string; username: string; displayName: string };
+  messageExists: boolean;
+  resolvedBy: { id: string; username: string; displayName: string } | null;
+  resolvedAt: string | null;
+  note: string;
+}
+
+export interface ReportDetail extends ReportItem {
+  snapshot: { content: string; attachments: string[]; authorName: string; channelName: string; serverName: string; messageCreatedAt: string };
+  otherReports: number;
 }
 
 export interface Invite {
@@ -163,3 +218,20 @@ export interface Invite {
   createdBy: string;
   createdAt: string;
 }
+
+/** Upload one file (multipart). It stays private to the uploader until it is attached to a sent message. */
+export async function uploadFile(channelId: string, file: File): Promise<Attachment> {
+  const body = new FormData();
+  body.append('file', file, file.name);
+  const res = await fetch(`/api/channels/${channelId}/attachments`, { method: 'POST', credentials: 'same-origin', body });
+  let data: any = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* non-JSON error body */
+  }
+  if (!res.ok) throw new ApiError(res.status, data?.error?.code ?? 'unknown', data?.error?.message ?? res.statusText, data?.error?.issues ?? []);
+  return data as Attachment;
+}
+
+export const formatBytes = (n: number): string => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);

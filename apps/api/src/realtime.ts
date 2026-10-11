@@ -11,6 +11,7 @@ import { channelAccess } from './services/access';
 
 interface SocketData {
   userId: string;
+  isAdmin: boolean;
   sid: string;
   /** channelId -> serverId for every channel room this socket joined */
   channels: Map<string, string>;
@@ -22,6 +23,7 @@ const room = {
   user: (id: string) => `user:${id}`,
   server: (id: string) => `srv:${id}`,
   channel: (id: string) => `ch:${id}`,
+  admins: 'admins',
 };
 
 function parseCookies(header: string | undefined): Record<string, string> {
@@ -64,9 +66,9 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
       const token = parseCookies(socket.handshake.headers.cookie)[cookieName(ctx)];
       const rec = await ctx.sessions.validate(token);
       if (!rec) return next(new Error('unauthorized'));
-      const [u] = await ctx.db.select({ status: users.status }).from(users).where(eq(users.id, rec.userId));
+      const [u] = await ctx.db.select({ status: users.status, role: users.role }).from(users).where(eq(users.id, rec.userId));
       if (!u || u.status !== 'active') return next(new Error('unauthorized'));
-      socket.data = { userId: rec.userId, sid: rec.sid, channels: new Map(), budget: { count: 0, resetAt: 0 } } satisfies SocketData;
+      socket.data = { userId: rec.userId, isAdmin: u.role === 'admin' || u.role === 'owner', sid: rec.sid, channels: new Map(), budget: { count: 0, resetAt: 0 } } satisfies SocketData;
       next();
     } catch {
       next(new Error('unauthorized'));
@@ -77,6 +79,7 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
     toChannel: (channelId, event, payload) => void io.to(room.channel(channelId)).emit(event, payload),
     toServer: (serverId, event, payload) => void io.to(room.server(serverId)).emit(event, payload),
     toUser: (userId, event, payload) => void io.to(room.user(userId)).emit(event, payload),
+    toAdmins: (event, payload) => void io.to(room.admins).emit(event, payload),
 
     async addUserToServer(userId, serverId) {
       io.in(room.user(userId)).socketsJoin(room.server(serverId));
@@ -156,6 +159,7 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
   io.on('connection', async (socket) => {
     const d = dataOf(socket);
     socket.join(room.user(d.userId));
+    if (d.isAdmin) socket.join(room.admins);
     const serverIds = await memberServerIds(d.userId);
     for (const id of serverIds) socket.join(room.server(id));
     // first socket of this user -> announce online

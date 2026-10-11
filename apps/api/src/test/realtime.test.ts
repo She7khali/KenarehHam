@@ -97,7 +97,7 @@ describe('channel subscriptions and message events', () => {
     expect(bobNew).toHaveLength(1);
     expect(bobNew[0]).toMatchObject({ id: sent.id, content: 'hello gold', author: { username: 'alice' } });
     expect(bobUpd[0]).toMatchObject({ content: 'hello gold!' });
-    expect(bobDel[0]).toEqual({ id: sent.id, channelId: w.generalId });
+    expect(bobDel[0]).toEqual({ id: sent.id, channelId: w.generalId, threadId: null });
     expect(carolNew).toHaveLength(0);
     expect(daveNew).toHaveLength(0);
   });

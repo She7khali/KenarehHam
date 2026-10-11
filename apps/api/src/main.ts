@@ -1,6 +1,7 @@
 import { buildApp } from './app';
 import { createRuntime, readVersion } from './bootstrap';
 import { loadConfig } from './config';
+import { startJobs } from './jobs';
 import { initSetupToken } from './services/setup';
 
 async function main() {
@@ -21,8 +22,11 @@ async function main() {
     console.log(`\n  Kenareham first-time setup\n  Open ${url} and enter this one-time token:\n\n    ${setupToken}\n`);
   }
 
+  const stopJobs = config.jobsEnabled ? startJobs(ctx, app.log) : () => {};
+
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, 'shutting down');
+    stopJobs();
     await app.close();
     await close();
     process.exit(0);

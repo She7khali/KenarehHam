@@ -1,11 +1,13 @@
 import { count, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client';
+import { RESERVED_USERNAMES } from '../lib/content';
 import { settings, users, type User } from '../db/schema';
 
 export const usernameSchema = z
   .string()
-  .regex(/^[A-Za-z0-9_.]{3,32}$/, '3-32 characters: letters, digits, "_" or "."');
+  .regex(/^[A-Za-z0-9_.]{3,32}$/, '3-32 characters: letters, digits, "_" or "."')
+  .refine((v) => !RESERVED_USERNAMES.has(v.toLowerCase()), 'This username is reserved.');
 export const displayNameSchema = z.string().trim().min(1).max(48);
 export const passwordSchema = z.string().max(256);
 
@@ -22,6 +24,7 @@ export function toUserDto(u: User) {
     canCreateServers: u.canCreateServers || u.role === 'admin' || u.role === 'owner',
     /** the stored switch itself (admins see this to toggle it) */
     canCreateServersFlag: u.canCreateServers,
+    forceScan: u.forceScan,
     createdAt: u.createdAt.toISOString(),
     lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
   };
@@ -34,6 +37,11 @@ export async function getSetting<T>(db: Db, key: string, fallback: T): Promise<T
 }
 
 export async function putSetting(db: Db, key: string, value: unknown): Promise<void> {
+  if (value === null) {
+    // "no value" is the default of every setting: remove the row instead of storing a JSON null
+    await db.delete(settings).where(eq(settings.key, key));
+    return;
+  }
   await db
     .insert(settings)
     .values({ key, value, updatedAt: new Date() })

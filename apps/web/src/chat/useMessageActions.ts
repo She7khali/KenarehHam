@@ -1,0 +1,103 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { api, type Attachment, type Msg, type User } from '../api';
+import { useErrorText } from '../components/ui';
+import type { MessageActions } from './MessageItem';
+import type { Action } from './useMessages';
+
+interface Options {
+  dispatch: (a: Action) => void;
+  me: User;
+  /** the scrollable list that holds the messages (for jump-to-message) */
+  getRoot: () => HTMLElement | null;
+  /** open (and create if needed) the thread of a message; omit inside a thread */
+  onOpenThread?: (threadId: string) => void;
+}
+
+/** Everything a message list can do to a message, shared by the channel view and the thread panel. */
+export function useMessageActions({ dispatch, me, getRoot, onOpenThread }: Options) {
+  const { t } = useTranslation();
+  const errText = useErrorText();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [replyTo, setReplyTo] = useState<Msg | null>(null);
+  const [reporting, setReporting] = useState<Msg | null>(null);
+  const [lightbox, setLightbox] = useState<Attachment | null>(null);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const flash = (id: string) => {
+    setFlashId(id);
+    setTimeout(() => setFlashId(null), 2200);
+  };
+
+  const actions: MessageActions = {
+    onReply: setReplyTo,
+    onReact: async (m, emoji) => {
+      const mineNow = m.reactions.find((r) => r.emoji === emoji)?.me ?? false;
+      dispatch({ type: 'reaction', messageId: m.id, emoji, userId: me.id, added: !mineNow, me: me.id }); // optimistic
+      try {
+        if (mineNow) await api.del(`/api/messages/${m.id}/reactions/${encodeURIComponent(emoji)}`);
+        else await api.put(`/api/messages/${m.id}/reactions/${encodeURIComponent(emoji)}`);
+      } catch (e) {
+        dispatch({ type: 'reaction', messageId: m.id, emoji, userId: me.id, added: mineNow, me: me.id }); // undo
+        setNotice(errText(e));
+      }
+    },
+    onOpenThread: async (m) => {
+      if (!onOpenThread) return;
+      try {
+        const th = m.thread ?? (await api.post<{ id: string }>(`/api/messages/${m.id}/thread`, {}));
+        onOpenThread(th.id);
+      } catch (e) {
+        setNotice(errText(e));
+      }
+    },
+    onStartEdit: (m) => setEditing(m.id),
+    onCancelEdit: () => setEditing(null),
+    onSaveEdit: async (m, text) => {
+      try {
+        dispatch({ type: 'update', msg: await api.patch<Msg>(`/api/messages/${m.id}`, { content: text }) });
+        setEditing(null);
+      } catch (e) {
+        setNotice(errText(e));
+      }
+    },
+    onDelete: async (m) => {
+      if (!window.confirm(t('chat.confirmDelete'))) return;
+      try {
+        await api.del(`/api/messages/${m.id}`);
+        dispatch({ type: 'remove', id: m.id });
+      } catch (e) {
+        setNotice(errText(e));
+      }
+    },
+    onReport: setReporting,
+    onJump: (id) => {
+      const el = getRoot()?.querySelector<HTMLElement>(`[data-mid="${id}"]`);
+      if (el) {
+        el.scrollIntoView({ block: 'center' });
+        flash(id);
+      } else setNotice(t('chat.jumpNotFound'));
+    },
+    onImage: setLightbox,
+    onRetry: async (m) => {
+      dispatch({ type: 'remove', id: m.id });
+      dispatch({ type: 'add', msg: { ...m, pending: true, failed: false } });
+      try {
+        const real = await api.post<Msg>(`/api/channels/${m.channelId}/messages`, {
+          content: m.content,
+          replyToId: m.replyTo?.id ?? null,
+          threadId: m.threadId,
+          attachmentIds: m.attachments.map((a) => a.id),
+        });
+        dispatch({ type: 'replace', tmpId: m.id, msg: real });
+      } catch (e) {
+        dispatch({ type: 'fail', tmpId: m.id });
+        setNotice(errText(e));
+      }
+    },
+    onDiscard: (m) => dispatch({ type: 'remove', id: m.id }),
+  };
+
+  return { actions, editing, setEditing, replyTo, setReplyTo, reporting, setReporting, lightbox, setLightbox, flashId, flash, notice, setNotice };
+}

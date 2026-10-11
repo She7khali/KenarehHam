@@ -190,3 +190,28 @@ Answers given by the owner after M1. Where the owner's wording was open to inter
 - Secret files are mode 644 inside a 700 directory because the API container runs as a non-root user and reads them through bind mounts; mode-600 root-owned files would not be readable.
 - Testability: `--dry-run` prints every command; test hooks `KN_OS_RELEASE`, `KN_PKG`, `KN_SKIP_ROOT`, `KN_DAEMON_JSON` allow simulation. Never set them on a real server.
 - Not yet verified on a real server with real Docker.
+
+---
+
+## M3 decisions (2026-10-11)
+
+### ADR-041: Replies and threads are columns on messages
+- `messages.reply_to_id` and `messages.thread_id`; a `threads` table holds the name and parent. Thread messages are excluded from the channel list, unread and mention counts and shown in a side panel; the DTO of a reply carries a quote preview (author + snippet, "deleted" when the target is gone). Rejected: separate thread channels (extra permission surface).
+
+### ADR-042: Mentions only notify people who can see the channel
+- `message_mentions` rows are created only for users with ViewChannel+ReadHistory on that channel, so a mention can never leak a message to someone without access. `@everyone` needs MentionEveryone; usernames `everyone`/`here` are reserved. Counts are per channel; the rail summary comes from `/api/me/servers` (refetch 60 s + on focus) while the `mention` socket event is live.
+
+### ADR-043: Uploads are encrypted, re-encoded and served only through the API
+- Per-file random key wrapped by the Keyring (AAD `att-key:<id>`), blob layout `nonce12|tag16|ciphertext`, name sealed (AAD `att:<id>`). jpeg/png/webp are re-encoded with sharp (strips EXIF, bakes in orientation) with an encrypted webp thumbnail; GIF is kept as is. Type comes from magic bytes, never from the client. Non-images are always a download with nosniff + CSP sandbox. Cost: sharp is a native dependency (alpine image unverified) and previews cost CPU on upload.
+
+### ADR-044: ClamAV policy is "any switch requires a scan", fail closed
+- Required if platform setting OR server flag OR user flag. Scanner unreachable -> 503 (never silently skip); infected -> 422 and an audit entry. Compose service is under profile `clamav` (off by default, needs ~1-2 GB RAM); toggled with `./kenareham.sh clamav on|off`. It sits on the edge network too, because signature updates need internet.
+
+### ADR-045: Search uses per-channel blind-index tokens
+- Whole-word AND matching with the HMAC blind index (ADR-006), Persian normalization from `packages/shared`; edits re-index; `reindexAll` is the key-rotation path. No prefix/fuzzy search by design (the price of no plaintext index).
+
+### ADR-046: Retention and maintenance run inside the API, not in a worker
+- Effective retention = min(server days, platform max). An hourly scheduler (KV-counter lock so only one tick runs) purges messages and blobs, GCs unattached uploads and orphan blobs, and purges old resolved reports. A separate worker service waits until there is more than one API process or heavier jobs (M7).
+
+### ADR-047: Reports hand admins one sealed message, nothing else
+- Per ADR-028: snapshot sealed with AAD `report:<id>`, one report per (message, reporter), 5 per hour per reporter. The queue shows metadata only; opening a report decrypts that single message and writes an audit entry. Actions: dismiss, delete message, suspend author, or both. Visible to platform admins only for now (open question: server moderators).

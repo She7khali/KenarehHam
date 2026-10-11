@@ -26,6 +26,12 @@ export interface Config {
   /** undefined -> in-memory KV (development only) */
   redisUrl?: string;
   redisPassword?: string;
+  /** where encrypted uploads are stored */
+  uploadDir: string;
+  /** clamd address when antivirus scanning is available */
+  clamav?: { host: string; port: number };
+  /** background maintenance (retention, upload cleanup); disabled in tests */
+  jobsEnabled: boolean;
   masterKeys: Record<number, Buffer>;
   /** true when the master key was generated for this process (data will be unreadable after restart) */
   ephemeralMasterKey: boolean;
@@ -78,6 +84,9 @@ export function loadConfig(env: Env = process.env, version = '0.0.0'): Config {
     dataDir: env.DATA_DIR || undefined,
     redisUrl,
     redisPassword: readSecret(env, 'REDIS_PASSWORD'),
+    uploadDir: env.UPLOAD_DIR ?? (prod ? '/data/uploads' : './data/uploads'),
+    clamav: env.CLAMAV_HOST ? { host: env.CLAMAV_HOST, port: Number(env.CLAMAV_PORT ?? 3310) } : undefined,
+    jobsEnabled: nodeEnv !== 'test' && env.JOBS !== 'off',
     masterKeys: { 0: masterKey },
     ephemeralMasterKey: ephemeral,
     session: {

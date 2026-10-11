@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, type Page } from '../../api';
 import { Alert, fmtDate, useErrorText } from '../../components/ui';
@@ -79,29 +79,95 @@ export function AuditPage() {
   );
 }
 
+interface PlatformSettings {
+  registrationEnabled: boolean;
+  uploadMaxMb: number;
+  scanUploads: boolean;
+  retentionMaxDays: number | null;
+  scannerAvailable: boolean;
+}
+
 export function SettingsPage() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const errText = useErrorText();
   const [error, setError] = useState<string | null>(null);
-  const q = useQuery({ queryKey: ['admin', 'settings'], queryFn: () => api.get<{ registrationEnabled: boolean }>('/api/admin/settings') });
+  const [saved, setSaved] = useState(false);
+  const q = useQuery({ queryKey: ['admin', 'settings'], queryFn: () => api.get<PlatformSettings>('/api/admin/settings') });
+  const [mb, setMb] = useState<string>('');
+  const [days, setDays] = useState<string>('');
+  const s = q.data;
+  useEffect(() => {
+    if (s) {
+      setMb(String(s.uploadMaxMb));
+      setDays(s.retentionMaxDays === null ? '' : String(s.retentionMaxDays));
+    }
+  }, [s?.uploadMaxMb, s?.retentionMaxDays]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const save = useMutation({
-    mutationFn: (registrationEnabled: boolean) => api.put('/api/admin/settings', { registrationEnabled }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }).then(() => qc.invalidateQueries({ queryKey: ['public-config'] })),
+    mutationFn: (patch: Partial<Omit<PlatformSettings, 'scannerAvailable'>>) => api.put('/api/admin/settings', patch),
+    onSuccess: async () => {
+      setError(null);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1500);
+      await qc.invalidateQueries({ queryKey: ['admin'] });
+      await qc.invalidateQueries({ queryKey: ['public-config'] });
+    },
     onError: (e) => setError(errText(e)),
   });
+
   return (
     <>
       <h1>{t('admin.nav.settings')}</h1>
-      <div className="card">
-        {error && <Alert>{error}</Alert>}
+      {error && <Alert>{error}</Alert>}
+      {saved && <Alert kind="ok">{t('account.saved')}</Alert>}
+      <div className="card stack">
+        <h2>{t('admin.settings.accounts')}</h2>
         <label className="switch">
-          <input type="checkbox" checked={q.data?.registrationEnabled ?? true} disabled={!q.data || save.isPending} onChange={(e) => save.mutate(e.target.checked)} />
+          <input type="checkbox" checked={s?.registrationEnabled ?? true} disabled={!s || save.isPending} onChange={(e) => save.mutate({ registrationEnabled: e.target.checked })} />
           <span>{t('admin.settings.registration')}</span>
         </label>
-        <p className="muted small" style={{ marginBlockStart: '.5rem' }}>
-          {t('admin.settings.registrationHint')}
+        <p className="muted small">{t('admin.settings.registrationHint')}</p>
+      </div>
+
+      <div className="card stack">
+        <h2>{t('admin.settings.files')}</h2>
+        <div className="row">
+          <label className="small muted" htmlFor="upload-mb">
+            {t('admin.settings.uploadLimit')}
+          </label>
+          <input id="upload-mb" type="number" min={1} max={100} value={mb} onChange={(e) => setMb(e.target.value)} style={{ width: 110 }} />
+          <button className="primary small" disabled={save.isPending} onClick={() => save.mutate({ uploadMaxMb: Number(mb) })}>
+            {t('common.save')}
+          </button>
+        </div>
+        <label className="switch">
+          <input
+            type="checkbox"
+            checked={s?.scanUploads ?? false}
+            disabled={!s || save.isPending || (!s.scannerAvailable && !s.scanUploads)}
+            onChange={(e) => save.mutate({ scanUploads: e.target.checked })}
+          />
+          <span>{t('admin.settings.scanAll')}</span>
+        </label>
+        <p className="small">
+          <span className={`badge ${s?.scannerAvailable ? 'ok' : 'warn'}`}>{s?.scannerAvailable ? t('admin.settings.scannerUp') : t('admin.settings.scannerDown')}</span>{' '}
+          <span className="muted">{t('admin.settings.scanHint')}</span>
         </p>
+      </div>
+
+      <div className="card stack">
+        <h2>{t('admin.settings.retention')}</h2>
+        <p className="muted small">{t('admin.settings.retentionHint')}</p>
+        <div className="row">
+          <label className="small muted" htmlFor="ret-days">
+            {t('admin.settings.retentionMax')}
+          </label>
+          <input id="ret-days" type="number" min={1} max={3650} value={days} placeholder="∞" onChange={(e) => setDays(e.target.value)} style={{ width: 110 }} />
+          <button className="primary small" disabled={save.isPending} onClick={() => save.mutate({ retentionMaxDays: days === '' ? null : Number(days) })}>
+            {t('common.save')}
+          </button>
+        </div>
       </div>
     </>
   );

@@ -24,6 +24,8 @@ export const users = pgTable(
     mustChangePassword: boolean('must_change_password').notNull().default(false),
     /** admins/owner can always create servers; members need this switched on by an admin */
     canCreateServers: boolean('can_create_servers').notNull().default(false),
+    /** owner can force every upload of this user through the antivirus scanner */
+    forceScan: boolean('force_scan').notNull().default(false),
     referralCodeId: text('referral_code_id'),
     createdAt: ts('created_at').notNull().defaultNow(),
     lastLoginAt: ts('last_login_at'),
@@ -114,6 +116,10 @@ export const servers = pgTable('servers', {
   createdAt: ts('created_at').notNull().defaultNow(),
   /** set by a platform admin; members cannot use a suspended server */
   suspendedAt: ts('suspended_at'),
+  /** messages older than this many days are purged (null = keep; the platform maximum may be lower) */
+  retentionDays: integer('retention_days'),
+  /** uploads in this server must pass the antivirus scanner */
+  scanRequired: boolean('scan_required').notNull().default(false),
 });
 
 export const serverMembers = pgTable(
@@ -252,8 +258,13 @@ export const messages = pgTable(
     contentEnc: text('content_enc').notNull(),
     createdAt: ts('created_at').notNull().defaultNow(),
     editedAt: ts('edited_at'),
+    /** the message this one replies to (same channel); not a FK so deleting the target keeps the reply */
+    replyToId: text('reply_to_id'),
+    /** set for messages that live inside a thread (they are not part of the main channel timeline) */
+    threadId: text('thread_id'),
+    mentionEveryone: boolean('mention_everyone').notNull().default(false),
   },
-  (t) => [index('messages_channel_idx').on(t.channelId, t.id)],
+  (t) => [index('messages_channel_idx').on(t.channelId, t.id), index('messages_thread_idx').on(t.threadId, t.id)],
 );
 
 export const readStates = pgTable(
@@ -274,3 +285,129 @@ export type Server = typeof servers.$inferSelect;
 export type Role = typeof roles.$inferSelect;
 export type Channel = typeof channels.$inferSelect;
 export type Message = typeof messages.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Rich chat (M3)
+// ---------------------------------------------------------------------------
+
+export const messageReactions = pgTable(
+  'message_reactions',
+  {
+    messageId: text('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    emoji: text('emoji').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })],
+);
+
+/** Plaintext on purpose: who was mentioned is needed for notifications. The text itself stays encrypted. */
+export const messageMentions = pgTable(
+  'message_mentions',
+  {
+    messageId: text('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.userId] }), index('message_mentions_user_idx').on(t.userId, t.messageId)],
+);
+
+export const threads = pgTable(
+  'threads',
+  {
+    id: text('id').primaryKey(),
+    channelId: text('channel_id')
+      .notNull()
+      .references(() => channels.id, { onDelete: 'cascade' }),
+    parentMessageId: text('parent_message_id')
+      .notNull()
+      .unique()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('threads_channel_idx').on(t.channelId)],
+);
+
+export const attachments = pgTable(
+  'attachments',
+  {
+    id: text('id').primaryKey(),
+    /** null until the upload is attached to a sent message (unattached uploads are garbage-collected) */
+    messageId: text('message_id').references(() => messages.id, { onDelete: 'cascade' }),
+    channelId: text('channel_id')
+      .notNull()
+      .references(() => channels.id, { onDelete: 'cascade' }),
+    uploaderId: text('uploader_id')
+      .notNull()
+      .references(() => users.id),
+    /** file name sealed with Keyring (purpose messages, AAD att:<id>) */
+    nameEnc: text('name_enc').notNull(),
+    mime: text('mime').notNull(),
+    size: integer('size').notNull(),
+    width: integer('width'),
+    height: integer('height'),
+    hasThumb: boolean('has_thumb').notNull().default(false),
+    /** per-file AES key, wrapped by Keyring (purpose key-wrap, AAD att-key:<id>) */
+    keyWrapped: text('key_wrapped').notNull(),
+    scanned: boolean('scanned').notNull().default(false),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('attachments_message_idx').on(t.messageId), index('attachments_pending_idx').on(t.uploaderId, t.messageId)],
+);
+
+/** Blind index: HMAC(word, channel) per message. Whole-word AND search without storing searchable plaintext. */
+export const searchTokens = pgTable(
+  'search_tokens',
+  {
+    channelId: text('channel_id')
+      .notNull()
+      .references(() => channels.id, { onDelete: 'cascade' }),
+    token: text('token').notNull(),
+    messageId: text('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.channelId, t.token, t.messageId] })],
+);
+
+/** A member's report. Holds a sealed snapshot of that one message so admins can review it even if it is edited or deleted. */
+export const reports = pgTable(
+  'reports',
+  {
+    id: text('id').primaryKey(),
+    serverId: text('server_id').notNull(),
+    channelId: text('channel_id').notNull(),
+    messageId: text('message_id').notNull(),
+    reporterId: text('reporter_id')
+      .notNull()
+      .references(() => users.id),
+    authorId: text('author_id')
+      .notNull()
+      .references(() => users.id),
+    reason: text('reason').notNull().default(''),
+    /** sealed JSON {content, attachments:[names]} (purpose messages, AAD report:<id>) */
+    snapshotEnc: text('snapshot_enc').notNull(),
+    /** open | dismissed | actioned */
+    status: text('status').notNull().default('open'),
+    resolvedBy: text('resolved_by'),
+    resolvedAt: ts('resolved_at'),
+    note: text('note').notNull().default(''),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('reports_status_idx').on(t.status, t.id), uniqueIndex('reports_one_per_reporter').on(t.messageId, t.reporterId)],
+);
+
+export type Attachment = typeof attachments.$inferSelect;
+export type Report = typeof reports.$inferSelect;
+export type Thread = typeof threads.$inferSelect;

@@ -3,6 +3,7 @@ import { DEFAULT_EVERYONE, Permission, has, parsePerms, permsToString } from '@k
 import { writeAudit } from '../audit';
 import type { AppContext } from '../context';
 import {
+  attachments,
   channelOverwrites,
   channels,
   memberRoles,
@@ -20,6 +21,8 @@ import {
   type User,
 } from '../db/schema';
 import { badRequest, conflict, forbidden, isUniqueViolation, notFound } from '../lib/errors';
+import { removeBlobs } from './attachments';
+import { getSetting } from './common';
 import { newId, randomCode } from '../lib/ids';
 import {
   canGrant,
@@ -47,6 +50,8 @@ export const serverDto = (s: Server) => ({
   description: s.description,
   ownerId: s.ownerId,
   suspended: s.suspendedAt !== null,
+  retentionDays: s.retentionDays,
+  scanRequired: s.scanRequired,
   createdAt: s.createdAt.toISOString(),
 });
 
@@ -87,10 +92,58 @@ const cleanColor = (c: string | null | undefined) => {
 
 const notify = (ctx: AppContext, serverId: string, what: string) => ctx.rt.toServer(serverId, 'server.changed', { serverId, what });
 
+/** Unread messages that mention me (or @everyone) per channel, newer than my last-read marker, excluding my own and thread replies. */
+export async function mentionCounts(ctx: AppContext, userId: string, channelIds: string[]): Promise<Array<{ channelId: string; n: number }>> {
+  if (channelIds.length === 0) return [];
+  const rows = await ctx.db.execute(sql`
+    select m.channel_id as channel_id, count(*)::int as n
+    from messages m
+    left join read_states rs on rs.channel_id = m.channel_id and rs.user_id = ${userId}
+    where m.channel_id in (${sql.join(channelIds.map((c) => sql`${c}`), sql`, `)})
+      and m.thread_id is null
+      and m.author_id <> ${userId}
+      and (rs.last_read_id is null or m.id > rs.last_read_id)
+      and (m.mention_everyone or exists (select 1 from message_mentions mm where mm.message_id = m.id and mm.user_id = ${userId}))
+    group by m.channel_id`);
+  const list = ((rows as unknown as { rows?: Array<{ channel_id: string; n: number }> }).rows ?? (rows as unknown as Array<{ channel_id: string; n: number }>));
+  return list.map((r) => ({ channelId: r.channel_id, n: Number(r.n) }));
+}
+
+export interface ChannelActivity {
+  last: Map<string, string>;
+  read: Map<string, string>;
+  mentions: Map<string, number>;
+}
+
+/** Newest message, my last-read marker and my unread mentions for a set of text channels (thread replies excluded). */
+export async function channelActivity(ctx: AppContext, userId: string, textIds: string[]): Promise<ChannelActivity> {
+  const out: ChannelActivity = { last: new Map(), read: new Map(), mentions: new Map() };
+  if (textIds.length === 0) return out;
+  const lastRows = await ctx.db
+    .select({ channelId: messages.channelId, last: sql<string>`max(${messages.id})` })
+    .from(messages)
+    .where(and(inArray(messages.channelId, textIds), isNull(messages.threadId))) // thread replies never make a channel "unread"
+    .groupBy(messages.channelId);
+  for (const r of lastRows) out.last.set(r.channelId, r.last);
+  for (const r of await mentionCounts(ctx, userId, textIds)) out.mentions.set(r.channelId, r.n);
+  const readRows = await ctx.db
+    .select()
+    .from(readStates)
+    .where(and(eq(readStates.userId, userId), inArray(readStates.channelId, textIds)));
+  for (const r of readRows) out.read.set(r.channelId, r.lastReadId);
+  return out;
+}
+
+const isUnread = (a: ChannelActivity, id: string) => {
+  const last = a.last.get(id);
+  return !!last && (!a.read.get(id) || last > a.read.get(id)!);
+};
+
 // ---------------------------------------------------------------------------
 // servers
 // ---------------------------------------------------------------------------
 
+/** My servers with a rail summary: is anything unread, and how many unread mentions are waiting. */
 export async function listMyServers(ctx: AppContext, userId: string) {
   const rows = await ctx.db
     .select({ s: servers })
@@ -98,7 +151,24 @@ export async function listMyServers(ctx: AppContext, userId: string) {
     .innerJoin(servers, eq(servers.id, serverMembers.serverId))
     .where(eq(serverMembers.userId, userId))
     .orderBy(serverMembers.joinedAt);
-  return rows.map((r) => serverDto(r.s));
+  const out = [];
+  for (const r of rows) {
+    let unread = false;
+    let mentionTotal = 0;
+    if (!r.s.suspendedAt) {
+      const m = await loadMember(ctx, r.s.id, userId);
+      if (m) {
+        const chans = (await ctx.db.select().from(channels).where(eq(channels.serverId, r.s.id))).filter((c) => c.type === 'text');
+        const ow = await loadEffectiveOverwrites(ctx, chans);
+        const viewable = chans.filter((c) => has(channelPermsFor(m, ow.get(c.id) ?? []), Permission.ViewChannel)).map((c) => c.id);
+        const a = await channelActivity(ctx, userId, viewable);
+        unread = viewable.some((id) => isUnread(a, id));
+        mentionTotal = viewable.reduce((sum, id) => sum + (a.mentions.get(id) ?? 0), 0);
+      }
+    }
+    out.push({ ...serverDto(r.s), unread, mentions: mentionTotal });
+  }
+  return out;
 }
 
 export async function createServer(ctx: AppContext, user: User, input: { name: string; description?: string }) {
@@ -150,21 +220,7 @@ export async function getServerDetail(ctx: AppContext, userId: string, serverId:
   const shown = chans.filter((c) => (c.type === 'category' ? visibleIds.has(c.id) || shownCats.has(c.id) : visibleIds.has(c.id)));
 
   const textIds = shown.filter((c) => c.type === 'text').map((c) => c.id);
-  const last = new Map<string, string>();
-  const read = new Map<string, string>();
-  if (textIds.length) {
-    const lastRows = await ctx.db
-      .select({ channelId: messages.channelId, last: sql<string>`max(${messages.id})` })
-      .from(messages)
-      .where(inArray(messages.channelId, textIds))
-      .groupBy(messages.channelId);
-    for (const r of lastRows) last.set(r.channelId, r.last);
-    const readRows = await ctx.db
-      .select()
-      .from(readStates)
-      .where(and(eq(readStates.userId, userId), inArray(readStates.channelId, textIds)));
-    for (const r of readRows) read.set(r.channelId, r.lastReadId);
-  }
+  const { last, read, mentions } = await channelActivity(ctx, userId, textIds);
   const [{ n: memberCount }] = await ctx.db.select({ n: count() }).from(serverMembers).where(eq(serverMembers.serverId, serverId));
 
   return {
@@ -184,17 +240,33 @@ export async function getServerDetail(ctx: AppContext, userId: string, serverId:
         permissions: permsToString(channelPermsFor(m, overwrites.get(c.id) ?? [])),
         lastMessageId: last.get(c.id) ?? null,
         lastReadId: read.get(c.id) ?? null,
+        mentionCount: mentions.get(c.id) ?? 0,
       })),
     memberCount: Number(memberCount),
+    platformRetentionMaxDays: await getSetting<number | null>(ctx.db, 'retention_max_days', null),
   };
 }
 
-export async function updateServer(ctx: AppContext, userId: string, serverId: string, input: { name?: string; description?: string }) {
+export async function updateServer(
+  ctx: AppContext,
+  userId: string,
+  serverId: string,
+  input: { name?: string; description?: string; retentionDays?: number | null },
+) {
   const m = await requireMember(ctx, serverId, userId);
   requirePerm(serverPerms(m), Permission.ManageServer);
   const set: Partial<Server> = {};
   if (input.name !== undefined) set.name = cleanName(input.name, 2, 50, 'Server name');
   if (input.description !== undefined) set.description = input.description.trim().slice(0, 200);
+  if (input.retentionDays !== undefined) {
+    const d = input.retentionDays;
+    if (d !== null && (!Number.isInteger(d) || d < 1 || d > 3650)) throw badRequest('validation', 'Retention must be 1-3650 days, or empty to keep messages.');
+    const platformMax = await getSetting<number | null>(ctx.db, 'retention_max_days', null);
+    if (d !== null && platformMax !== null && d > platformMax) {
+      throw badRequest('retention_exceeds_platform', `The administrator limits retention to ${platformMax} days on this platform.`);
+    }
+    set.retentionDays = d;
+  }
   if (Object.keys(set).length) await ctx.db.update(servers).set(set).where(eq(servers.id, serverId));
   notify(ctx, serverId, 'server');
   ctx.rt.toServer(serverId, 'servers.changed', {});
@@ -205,14 +277,25 @@ export async function deleteServer(ctx: AppContext, user: User, serverId: string
   if (!m.isOwner) throw forbidden('owner_only', 'Only the server owner can delete it.');
   if (confirmName.trim() !== m.server.name) throw badRequest('name_mismatch', 'Type the server name to confirm.');
   const memberIds = await ctx.db.select({ id: serverMembers.userId }).from(serverMembers).where(eq(serverMembers.serverId, serverId));
+  const blobIds = await serverBlobIds(ctx, serverId);
   await ctx.db.transaction(async (tx) => {
     // messages and read states cascade from channels; member_roles cascade from roles/servers
     await tx.delete(serverMembers).where(eq(serverMembers.serverId, serverId));
     await tx.delete(servers).where(eq(servers.id, serverId));
     await writeAudit(tx, { actorId: user.id, action: 'server.delete', targetType: 'server', targetId: serverId }, new Date(ctx.now()));
   });
+  await removeBlobs(ctx, blobIds);
   await ctx.rt.dropServer(serverId);
   for (const { id } of memberIds) ctx.rt.toUser(id, 'servers.changed', {});
+}
+
+async function serverBlobIds(ctx: AppContext, serverId: string): Promise<string[]> {
+  const rows = await ctx.db
+    .select({ id: attachments.id })
+    .from(attachments)
+    .innerJoin(channels, eq(channels.id, attachments.channelId))
+    .where(eq(channels.serverId, serverId));
+  return rows.map((r) => r.id);
 }
 
 export async function leaveServer(ctx: AppContext, userId: string, serverId: string) {
@@ -489,11 +572,13 @@ export async function updateChannel(ctx: AppContext, actorId: string, channelId:
 
 export async function deleteChannel(ctx: AppContext, actorId: string, channelId: string) {
   const { channel } = await manageChannel(ctx, actorId, channelId);
+  const blobIds = (await ctx.db.select({ id: attachments.id }).from(attachments).where(eq(attachments.channelId, channelId))).map((r) => r.id);
   await ctx.db.transaction(async (tx) => {
     // children of a deleted category become top-level; messages/overwrites/read states cascade
     await tx.update(channels).set({ parentId: null }).where(eq(channels.parentId, channelId));
     await tx.delete(channels).where(eq(channels.id, channelId));
   });
+  await removeBlobs(ctx, blobIds);
   notify(ctx, channel.serverId, 'channels');
   await ctx.rt.revalidateServer(channel.serverId);
 }
@@ -661,6 +746,8 @@ export async function adminListServers(ctx: AppContext) {
       name: servers.name,
       createdAt: servers.createdAt,
       suspendedAt: servers.suspendedAt,
+      scanRequired: servers.scanRequired,
+      retentionDays: servers.retentionDays,
       ownerId: servers.ownerId,
       ownerName: users.username,
       members: sql<number>`(select count(*) from server_members sm where sm.server_id = ${servers.id})`,
@@ -675,8 +762,17 @@ export async function adminListServers(ctx: AppContext) {
     ownerName: r.ownerName,
     members: Number(r.members),
     suspended: r.suspendedAt !== null,
+    scanRequired: r.scanRequired,
+    retentionDays: r.retentionDays,
     createdAt: r.createdAt.toISOString(),
   }));
+}
+
+export async function adminSetServerScan(ctx: AppContext, actor: User, serverId: string, value: boolean) {
+  if (value && !ctx.scanner) throw badRequest('scanner_unavailable', 'No antivirus scanner is configured on this server (ClamAV).');
+  const res = await ctx.db.update(servers).set({ scanRequired: value }).where(eq(servers.id, serverId)).returning({ id: servers.id });
+  if (res.length === 0) throw notFound('server_not_found');
+  await writeAudit(ctx.db, { actorId: actor.id, action: 'server.scan_policy', targetType: 'server', targetId: serverId, meta: { value } }, new Date(ctx.now()));
 }
 
 export async function adminSetSuspended(ctx: AppContext, actor: User, serverId: string, suspended: boolean) {

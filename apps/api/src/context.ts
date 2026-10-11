@@ -3,7 +3,9 @@ import type { Keyring } from './crypto';
 import type { Db } from './db/client';
 import type { KV } from './kv';
 import type { Realtime } from './realtime-types';
+import type { Scanner } from './scanner';
 import type { PasswordHasher } from './security/password';
+import type { BlobStore } from './storage';
 import type { SessionService } from './security/sessions';
 
 export interface AppContext {
@@ -16,6 +18,10 @@ export interface AppContext {
   now: () => number;
   /** Socket.IO layer; a no-op until buildApp attaches it. */
   rt: Realtime;
+  /** Encrypted upload storage. */
+  blobs: BlobStore;
+  /** Antivirus scanner, or null when none is configured. */
+  scanner: Scanner | null;
   /** One-time first-admin setup token; null once an owner exists. */
   setup: { token: string | null };
 }

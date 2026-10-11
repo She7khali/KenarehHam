@@ -7,3 +7,4 @@ deploy/livekit/livekit.yaml
 *.log
 .DS_Store
 coverage/
+apps/api/data/

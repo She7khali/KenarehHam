@@ -39,7 +39,13 @@ function Shell() {
   const [joinOpen, setJoinOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const serversQ = useQuery({ queryKey: ['servers'], queryFn: () => api.get<{ servers: ServerSummary[] }>('/api/me/servers') });
+  // unread/mention summary for the rail: live on @mentions, refreshed every minute and when the window gets focus
+  const serversQ = useQuery({
+    queryKey: ['servers'],
+    queryFn: () => api.get<{ servers: ServerSummary[] }>('/api/me/servers'),
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
   const servers = serversQ.data?.servers ?? [];
   const activeServerId = /^\/s\/([^/]+)/.exec(loc.pathname)?.[1];
 
@@ -62,6 +68,12 @@ function Shell() {
           {servers.map((s) => (
             <Link key={s.id} to={`/s/${s.id}`} className={`rail-btn${activeServerId === s.id ? ' active' : ''}`} title={s.name} aria-label={s.name}>
               {initials(s.name)}
+              {activeServerId !== s.id && (s.mentions ?? 0) > 0 && (
+                <span className="rail-badge" aria-label={t('chat.mentionsCount', { count: s.mentions })}>
+                  {s.mentions! > 99 ? '99+' : s.mentions}
+                </span>
+              )}
+              {activeServerId !== s.id && !(s.mentions ?? 0) && s.unread && <span className="rail-dot" aria-label={t('chat.unread')} />}
             </Link>
           ))}
           <button className="rail-btn add" onClick={() => setJoinOpen(true)} title={t('chat.addServer')} aria-label={t('chat.addServer')}>

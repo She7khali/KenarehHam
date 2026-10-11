@@ -90,6 +90,7 @@ Everything stored in the database (messages) is encrypted with this key. **If it
 | `./kenareham.sh backup-db` | write a compressed SQL dump to `./backups/` |
 | `./kenareham.sh up` / `down` / `restart` | start / stop / restart |
 | `./kenareham.sh ca` | export the LAN-mode root certificate |
+| `./kenareham.sh clamav on` / `off` / `status` | optional antivirus scanner for uploads (about 1-2 GB RAM, downloads virus signatures on first start). Then require scans in the admin dashboard (Settings, per server or per user) |
 
 The script re-runs itself with `sudo` when it needs to read the secrets.
 
@@ -107,3 +108,7 @@ The script re-runs itself with `sudo` when it needs to read the secrets.
 ## Status of this guide
 
 The scripts were checked with `bash -n`, `shellcheck`, `--dry-run` on simulated Ubuntu, Debian, Mint and Rocky systems, and a simulation with a fake `docker`. They have **not yet been run on a real server with real Docker**: expect to report small fixes from the first real install.
+
+## Uploaded files
+
+Attachments are stored encrypted in the Docker volume `uploads` (not in the database), so `./kenareham.sh backup-db` does not include them. Back the volume up together with the dump and `deploy/secrets/master_key`; without the master key neither the files nor the messages can be read. (Verified only in simulation so far; not yet run on a real Docker host.)
