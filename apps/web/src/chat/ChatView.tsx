@@ -221,10 +221,10 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
             ☰
           </button>
         )}
-        <span className="gold-text" style={{ fontWeight: 700 }}>
+        <h1 className="gold-text chat-title">
           {dm === 'dm' ? '@ ' : dm === 'group_dm' ? '👥 ' : '# '}
           {channel.name}
-        </span>
+        </h1>
         {channel.topic && <span className="topic grow">{channel.topic}</span>}
         <span style={{ marginInlineStart: 'auto' }} className="row">
           {headExtra}
@@ -242,7 +242,7 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
       </div>
 
       {banner}
-      <div className="messages" ref={listRef} onScroll={onScroll} data-testid="messages">
+      <div className="messages" ref={listRef} onScroll={onScroll} data-testid="messages" role="log" aria-live="polite" aria-relevant="additions" aria-label={t('chat.messages')}>
         <div className="spacer" />
         {loadingOlder && (
           <div className="muted small" style={{ textAlign: 'center' }}>

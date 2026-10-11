@@ -65,7 +65,9 @@ services:
       redis: { condition: service_healthy }
     # sharp (image re-encoding) needs headroom on top of the Node heap.
     mem_limit: 768m
-    networks: [internal]
+    # edge = outbound internet, for push notifications (the browser makers' push services). Nothing is published; the code
+    # only ever contacts the vendors' hosts (apps/api/src/push.ts allow-list).
+    networks: [edge, internal]
 
   # Optional: enable with ./kenareham.sh clamav on. Needs outbound internet for signature updates,
   # so it also joins the edge network; clamd (3310) is never published to the host.
@@ -116,7 +118,7 @@ services:
 
   livekit:
     <<: *hardened
-    image: livekit/livekit-server:v1.8
+    image: livekit/livekit-server:v1.13.9
     command: ["--config", "/etc/livekit/livekit.yaml"]
     # Media must reach clients directly: host networking is the supported production setup for LiveKit.
     network_mode: host

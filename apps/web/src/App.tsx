@@ -2,19 +2,23 @@ import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { isAdmin, useAuth } from './auth';
-import { AdminLayout } from './pages/admin/AdminLayout';
-import { AuditPage, SettingsPage } from './pages/admin/AuditAndSettings';
-import { OverviewPage } from './pages/admin/Overview';
-import { ReferralsPage } from './pages/admin/Referrals';
-import { UsersPage } from './pages/admin/Users';
-import { AccountPage } from './pages/Account';
+import { lazyRoute } from './components/lazyRoute';
 import { LoginPage, RegisterPage, ResetPasswordPage, SetupPage } from './pages/AuthPages';
 import { AppShell, PageFrame } from './chat/AppShell';
 import { DmView } from './chat/DmView';
 import { ServerView } from './chat/ServerView';
 import { HomePage, JoinPage } from './pages/Home';
-import { ReportsPage } from './pages/admin/Reports';
-import { ServersPage } from './pages/admin/Servers';
+
+// The admin area and the account page are loaded when first opened.
+const AdminLayout = lazyRoute(() => import('./pages/admin/AdminLayout').then((m) => ({ default: m.AdminLayout })));
+const OverviewPage = lazyRoute(() => import('./pages/admin/Overview').then((m) => ({ default: m.OverviewPage })));
+const ReferralsPage = lazyRoute(() => import('./pages/admin/Referrals').then((m) => ({ default: m.ReferralsPage })));
+const UsersPage = lazyRoute(() => import('./pages/admin/Users').then((m) => ({ default: m.UsersPage })));
+const ReportsPage = lazyRoute(() => import('./pages/admin/Reports').then((m) => ({ default: m.ReportsPage })));
+const ServersPage = lazyRoute(() => import('./pages/admin/Servers').then((m) => ({ default: m.ServersPage })));
+const AuditPage = lazyRoute(() => import('./pages/admin/AuditAndSettings').then((m) => ({ default: m.AuditPage })));
+const SettingsPage = lazyRoute(() => import('./pages/admin/AuditAndSettings').then((m) => ({ default: m.SettingsPage })));
+const AccountPage = lazyRoute(() => import('./pages/Account').then((m) => ({ default: m.AccountPage })));
 
 export function App() {
   const { t } = useTranslation();

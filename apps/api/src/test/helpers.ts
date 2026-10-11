@@ -7,7 +7,7 @@ import { buildApp } from '../app';
 import { createRuntime, type Runtime } from '../bootstrap';
 import { loadConfig } from '../config';
 import { MemoryKV } from '../kv';
-import { FakeVoiceAdmin } from './fakes';
+import { FakePushSender, FakeVoiceAdmin } from './fakes';
 import { initSetupToken } from '../services/setup';
 import { users } from '../db/schema';
 import { eq } from 'drizzle-orm';
@@ -20,6 +20,8 @@ export interface TestApp {
   uploadDir: string;
   /** stands in for LiveKit's RoomService */
   voiceAdmin: FakeVoiceAdmin;
+  /** records push messages instead of sending them */
+  pushSender: FakePushSender;
   /** move the KV clock forward (heartbeat expiry) */
   advanceKv(ms: number): void;
   /** wipe all data between tests */
@@ -47,6 +49,8 @@ export async function makeTestApp(): Promise<TestApp> {
   const rt = await createRuntime(config, { kv });
   const voiceAdmin = new FakeVoiceAdmin();
   rt.ctx.voiceAdmin = voiceAdmin;
+  const pushSender = new FakePushSender();
+  rt.ctx.pushSender = pushSender;
   const app = await buildApp(rt.ctx);
   await app.ready();
   return {
@@ -55,6 +59,7 @@ export async function makeTestApp(): Promise<TestApp> {
     kv,
     uploadDir,
     voiceAdmin,
+    pushSender,
     advanceKv(ms: number) {
       clock.offset += ms;
     },
@@ -65,6 +70,7 @@ export async function makeTestApp(): Promise<TestApp> {
       kv.flush();
       clock.offset = 0;
       voiceAdmin.reset();
+      pushSender.reset();
       rt.ctx.now = Date.now;
       rt.ctx.setup.token = null;
       rt.ctx.scanner = null;

@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { CHANNEL_PERMS, PERMISSION_GROUPS, Permission, has, permsToString, type PermissionName } from '@kenareham/shared';
 import { api, type Channel, type Invite, type Member, type Role, type ServerDetail } from '../api';
 import { Alert, CopyButton, TextField, fmtDate, useErrorText } from '../components/ui';
+import { useDialog } from '../components/useDialog';
 import { InviteForm, inviteLink } from './Modals';
 
 type Tab = 'overview' | 'roles' | 'channels' | 'invites' | 'bans';
@@ -22,15 +23,12 @@ export function ServerSettings({ serverId, detail, members, onClose }: { serverI
   ];
   const [tab, setTab] = useState<Tab>(tabs[0] ?? 'overview');
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const box = useRef<HTMLDivElement>(null);
+  useDialog(box, onClose);
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="card modal wide" role="dialog" aria-modal="true" aria-label={t('chat.settings')}>
+      <div ref={box} className="card modal wide" role="dialog" aria-modal="true" aria-label={t('chat.settings')} tabIndex={-1}>
         <div className="row between">
           <h2>
             {detail.server.name} · {t('chat.settings')}

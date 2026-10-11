@@ -3,6 +3,7 @@ import type { Keyring } from './crypto';
 import type { Db } from './db/client';
 import type { KV } from './kv';
 import type { VoiceAdmin } from './livekit';
+import type { PushSender } from './push';
 import type { Realtime } from './realtime-types';
 import type { Scanner } from './scanner';
 import type { PasswordHasher } from './security/password';
@@ -25,6 +26,8 @@ export interface AppContext {
   scanner: Scanner | null;
   /** LiveKit RoomService client, or null when voice is not configured. */
   voiceAdmin: VoiceAdmin | null;
+  /** Delivers web push messages to the browser vendors' push services. */
+  pushSender: PushSender;
   /** One-time first-admin setup token; null once an owner exists. */
   setup: { token: string | null };
 }

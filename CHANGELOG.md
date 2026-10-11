@@ -1,10 +1,36 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **0.6.0**.
+Newest first. Current version: **0.7.0**.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.7.0] - 2026-10-11
+
+Milestone 6: client polish (installable app, push notifications, accessibility, code splitting) plus the setup hardening and first-real-server fixes collected below. Summary weight: Medium (new capability; automatic additive migration `0005_push`; the API container gets outbound internet for push; `./kenareham.sh update` applies it). Tests: 363 (API 308, web 42, shared 13), type-check and builds clean, axe-core accessibility run with zero violations.
+
+- [Medium] Added: **installable app (PWA)**: web manifest, gold "K" icons (regenerate with `node scripts/make-icons.mjs`), a small hand-written service worker (`apps/web/public/sw.js`) that keeps only the public, hashed app files and the page shell (fast start, offline shell) and **never anything from `/api`, the realtime or the voice connection**; install button on Account, Notifications (iPhone/iPad get the Add-to-Home-Screen hint); unread count on the app icon and in the tab title; the browser bar colour follows the theme (files: `apps/web/public/*`, `src/pwa/*`, `index.html`, `theme.ts`).
+- [Medium] Added: **push notifications with empty messages**: direct messages, mentions in channels, incoming calls and friend requests notify devices while the app is closed. The text is only "New message", "You were mentioned", "Incoming call" ... in the person's language (no names, no channel, no text), encrypted for the browser as well. Per-kind switches (Account, Notifications), "send a test", platform switch `pushEnabled` (Admin, Settings). Nothing is sent while the app is open and visible (reported by the client over the socket, and checked again by the service worker), at most one message of a kind per person every 15 s (calls 5 s) (files: `apps/api/src/push.ts`, `services/push.ts`, `http/routes-push.ts`, `realtime.ts`, `pages/account/Notifications.tsx`).
+- [Medium] Security: push subscriptions are tied to the login session (they end with logout, "log out everywhere", expiry, a disabled account), the endpoint URL and keys are stored sealed with the master key (only a keyed hash is searchable), the server's VAPID private key is sealed too, and endpoints are accepted only from the browser makers' push services (Google, Mozilla, Apple, Windows) over HTTPS on port 443, so nobody can aim the server at internal addresses (files: `push.ts`, `services/push.ts`). The allow-list, the session binding and the active-user check were mutation-tested.
+- [Medium] Added: `GET /push/config`, `POST /push/subscribe`, `POST /push/unsubscribe`, `POST /push/test`, `GET|PUT /me/notifications`; socket event `visibility` (client to server); migration `0005_push` (`push_subscriptions`, `users.notify_prefs`); dependency `web-push`.
+- [Medium] Changed: **code splitting**: the main bundle fell from 631 kB to 439 kB (189 to 133 kB gzip): the admin area, the account page and the server settings dialog load when first opened, and the Persian texts load only for people who use Persian (files: `components/lazyRoute.tsx`, `App.tsx`, `i18n.ts`, `ServerView.tsx`).
+- [Medium] Changed: **accessibility pass**, checked with axe-core (0 violations on every screen in dark and light themes, English and Persian, plus the dialogs): one `<main>` per page, skip link, an `<h1>` on every page and a sane heading order, the message list is a polite live region, dialogs move focus in, keep Tab inside, close on Escape and give focus back (`components/useDialog.ts`), names for table action columns and the antivirus switch, the light theme's gold and the server rail now meet the 4.5:1 contrast ratio, reduced-motion is respected everywhere.
+- [Light] Changed: Caddy sends `Cache-Control: immutable` for hashed files in `/assets` and `no-cache` for pages, the service worker and the manifest, so a release reaches people at once (file: `deploy/caddy/Caddyfile`, **unverified in Caddy**).
+- [Light] Changed: deploy: the API container joins the `edge` network (outbound internet) only so it can reach the push services; nothing is published (file: `docker-compose.yml`).
+
+Setup hardening and first-real-server fixes (see ADR-059, ADR-060):
+
+- [Medium] Changed: **setup hardened against every problem the first real-server run hit** (files: `setup-server.sh`, `install.sh`, `kenareham.sh`):
+  - a placeholder or pasted address (`VM_IP`, `<your-ip>`, `https://Chat.Example.com/`) is cleaned or refused **before** anything is installed; LAN mode without `--domain` uses this machine's address;
+  - waits (and says so) for the package lock held by the first-boot updater, never asks questions during upgrades (`NEEDRESTART_MODE=a`);
+  - refuses to start when Docker holds an earlier installation's database but `deploy/secrets` is gone, with a new `--fresh` option (asks you to type ERASE) to start clean;
+  - preflight also checks the voice/video ports (7880, 7881, UDP 3478), the clock (turns on time sync) and, on servers under 3.5 GB RAM without swap, offers a 2 GB swap file so the build is not killed;
+  - re-running the setup rewrites `deploy/livekit/livekit.yaml` from `.env` and the secrets (secrets are never touched), so config changes in newer versions apply; `KENAREHAM_NODE_IP` is now kept in `.env`;
+  - new `./kenareham.sh diagnose` reads recent container logs for the problems seen so far (password mismatch, volume permissions, port conflicts, certificate failures, out of memory) and prints the fix; it runs automatically when the API does not start, and `doctor` includes it plus LiveKit, firewall voice rules, clock and an outdated `livekit.yaml`; the setup ends with a doctor run and, in public mode, a reminder about the provider's firewall.
+- [Medium] Fixed: TURN relay ports: LiveKit relayed on UDP 30000-40000, which the firewall never opened; the relay range is now fixed to `50200-50300/udp` in `livekit.yaml` and opened by ufw/firewalld (files: `install.sh`, `setup-server.sh`).
+- [Light] Changed: the LiveKit image is pinned to `v1.13.9`, the version the voice code was tested against (it was `v1.8`) (files: `docker-compose.yml`).
 - [Medium] Fixed: LAN mode on an IP address: browsers and curl send no server name (SNI) for an IP, and inside Docker Caddy could not match the address, so the HTTPS handshake had nothing to answer with; Caddy now has `default_sni` set to the configured name (files: `deploy/caddy/Caddyfile`). Found on the first real-server run (`doctor` reported the health URL as not answering).
 - [Light] Fixed: the account menu (bottom of the left bar) was clipped by the bar's `overflow` and hidden behind the page; it is now rendered in the page body, positioned from the avatar button (also inside the phone drawer and in right-to-left layouts) (files: `apps/web/src/chat/AppShell.tsx`).
 - [Light] Changed: microphone and camera failures now say why (blocked by the browser, no device, device busy) and how to fix it, and a failed mute is reported instead of silently ignored (files: `apps/web/src/voice/VoiceProvider.tsx`, `locales/*.json`).

@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { AuthProvider } from './auth';
 import { initI18n } from './i18n';
+import { registerServiceWorker } from './pwa/register';
 import { applyTheme, getTheme } from './theme';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/vazirmatn';
@@ -13,6 +14,7 @@ import '@fontsource/cinzel/700.css';
 import './styles.css';
 
 applyTheme(getTheme());
+registerServiceWorker();
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 10_000, refetchOnWindowFocus: false, retry: 1 } },

@@ -261,3 +261,37 @@ Answers given by the owner after M1. Where the owner's wording was open to inter
 ### ADR-058: Client design for calls
 - `livekit-client` is loaded lazily (about 560 kB, only when someone joins). One provider owns the room so a call survives navigation; a dock shows controls while you browse elsewhere. Deafen mutes every remote audio element and the microphone; a connection that does not complete in 25 s is abandoned with a hint about UDP ports (a stuck "Connecting" was what blocked ports would look like). Device choices are remembered per browser. Rejected for now: push-to-talk, ringtones, call history, TURN over TLS (needs a certificate for the TURN server), LiveKit media end-to-end encryption.
 - Testing note: Chrome does not use loopback ICE candidates, so a local LiveKit test needs `node_ip` set to the machine's LAN address.
+
+## ADR-059: Setup fails early and explains itself (2026-10-11)
+
+**Context:** The first real-server run (Ubuntu VM) hit eight avoidable problems: package lock, a placeholder typed as the address, Redis volume permission, port held by our own stack, a hidden database error, a password option ignored, secrets regenerated next to an old database, and a health check that failed for an IP address.
+**Decision:** every one of these is now prevented or detected at the start of `setup-server.sh` (address validation, leftover-data guard with an explicit `--fresh`, lock wait, port/clock/swap checks), the derived LiveKit config is rewritten on every setup run, and `kenareham.sh diagnose` turns known log patterns into instructions. The setup finishes with a `doctor` run.
+**Rejected:** silently erasing old data to "make it work" (the master key would be lost and the data is unreadable); auto-fixing a mismatched database password (would hide that the secrets folder was replaced, and the master key likely changed too).
+**Trade-off:** log matching is by pattern, so new failure types print nothing until a pattern is added; the raw logs are always shown as before.
+
+## ADR-060: LiveKit pinned to the tested version, fixed TURN relay range (2026-10-11)
+
+**Decision:** the image is `livekit/livekit-server:v1.13.9` (the version the voice code was exercised against, instead of v1.8) and TURN relay ports are fixed to UDP 50200-50300 in `livekit.yaml`, so the firewall rules cover them (LiveKit's default 30000-40000 is too wide to open).
+
+## ADR-061: Push notifications carry no content (2026-10-11)
+
+**Context:** Web push goes through the browser maker's service (Google, Mozilla, Apple). The payload is encrypted for the browser (RFC 8291), but that service still sees that a notification was sent, when, to which device, and roughly how big it was.
+**Decision:** the payload is a fixed phrase per kind ("New message", "You were mentioned", "Incoming call", "New friend request") in the device's language, plus a same-site path to open. No names, no channel names, no text. Notifications are skipped while the app is open and visible, throttled (one per kind per person per 15 s, calls 5 s), switchable per kind, and the platform owner can switch push off entirely. @everyone does not notify.
+**Rejected:** showing the sender and a text preview (a nicer notification, but it would put message content on the vendor's path and on lock screens); a self-hosted push relay (no mobile browser supports it); polling instead of push (cannot wake a closed app).
+**Trade-off:** the vendor learns that a given device received a notification at a given time. That metadata cannot be avoided with web push; the owner can turn push off.
+
+## ADR-062: Push endpoints are allow-listed, subscriptions die with the login (2026-10-11)
+
+**Decision:** a subscription's endpoint is chosen by the person's browser, so the API accepts only HTTPS URLs on the known push-service hosts (Google FCM, Mozilla, Apple, Windows), port 443, no credentials: otherwise a user could register an internal address and make the server call it (SSRF). Each subscription is bound to the login session that created it and is deleted when that session ends (logout, logout everywhere, disabled account) or is found expired at send time; the client renews its subscription after each sign-in. Endpoint and keys are sealed with the master key (`push:<id>` AAD) with a keyed hash for lookup, and the VAPID private key is sealed (`vapid:private`). To reach the vendors the API container joins the `edge` network (outbound only; nothing new is published).
+**Trade-off:** a new vendor host needs a code change; the API container is no longer completely cut off from the internet (the code only ever contacts the allow-listed hosts).
+
+## ADR-063: A small hand-written service worker instead of a PWA plugin (2026-10-11)
+
+**Decision:** `apps/web/public/sw.js` (about 130 lines, tested in a sandbox) instead of Workbox/`vite-plugin-pwa`. It caches only the hashed files in `/assets` and the last page shell and ignores everything else, so no message, name or file is ever kept by the browser's cache; page loads are network-first so a release is never hidden by a stale cache. Auto-update is implicit (hashed names, no-cache pages).
+**Rejected:** Workbox precache (a large generated worker and a dependency tree to audit, for no benefit here); caching API responses for offline reading (messages must not sit in the browser's cache).
+**Trade-off:** no offline reading; offline shows the shell only. A subscription the browser rotates by itself is only repaired the next time the app is opened.
+
+## ADR-064: Accessibility as a checked baseline, not a one-off (2026-10-11)
+
+**Decision:** keep WCAG 2.1 AA as the bar. axe-core (run in a real browser against every screen, dark and light, English and Persian, plus the dialogs) found: missing landmarks and headings, unnamed controls, low gold contrast in the light theme and on the rail; all fixed (zero violations). Dialog keyboard behaviour lives in one hook (`useDialog`). Motion is disabled under `prefers-reduced-motion`.
+**Not done:** keyboard arrow navigation inside tab lists and the emoji grid, a screen-reader pass with a real screen reader (axe cannot judge reading order or wording), user-adjustable text size beyond the browser's zoom.

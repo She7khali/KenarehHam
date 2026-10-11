@@ -1,6 +1,12 @@
 # Status
 
-Last updated: 2026-10-11 · Version: **0.6.0** (M5 done) · Milestone: **M5 (voice/video) DONE**; next is M6 (client polish), ask the owner before starting.
+Last updated: 2026-10-11 · Version: **0.7.0** (M6 done) · Milestone: **M6 (client polish) DONE**; next is M7 (backups, hardening, release 1.0), ask the owner before starting.
+
+## M6 summary: client polish (decisions are ADR-061 to ADR-064)
+
+Installable app (manifest, icons, a small service worker that never stores API data), push notifications with empty messages (direct messages, mentions, calls, friend requests; per-kind switches, owner switch, throttled, skipped while the app is visible, bound to the login session, endpoint allow-list), code splitting (main bundle 631 to 439 kB), and an accessibility pass checked with axe-core (zero violations on every screen in both themes and both languages, plus dialogs). Full list in CHANGELOG [0.7.0], which also holds the setup hardening (ADR-059, ADR-060).
+
+**Verified:** 20 API push tests (privacy of the payload, allow-list, session binding, throttle, preferences, visible-tab skip, cleanup; allow-list, session and visibility checks mutation-tested), 9 service worker tests (what it may cache, notification handling, same-site links only), real-browser run (service worker registers and activates from the production build, manifest served, Notifications tab incl. the "blocked" state, Persian, dialogs keep focus and give it back, axe-core). **Not verified (needs a real device and a real server):** an actual push arriving on a phone or desktop (the browser pane blocks notification permission and has no push service), install prompts, the Caddy cache headers (not run through Caddy), Safari/iOS behavior.
 
 ## M5 summary: voice and video (decisions are ADR-054 to ADR-058)
 
@@ -29,17 +35,18 @@ Replies, threads, mentions (+ rail badges), reactions, encrypted uploads (image 
 | Server scripts: `setup-server.sh`, `install.sh`, `kenareham.sh` (guide: `docs/INSTALL.md`) | Written and tested: `bash -n`, shellcheck, dry-runs on simulated Ubuntu/Debian/Mint/Rocky, simulation with a fake `docker` (healthy, unhealthy, failed build, slow HTTPS, idempotent re-run, doctor/status/token), `install.sh` run for real. **Not yet run on a real server with real Docker.** |
 | Real Postgres (node-postgres) and real Redis (`RedisKV`) | **Unverified:** only PGlite and MemoryKV were exercised. |
 | CI (lint, test, audit, Trivy) | Not started. |
-| Test totals (0.6.0) | API 285, web 33, shared 13 = **331**; `-r lint`, `-r test`, `-r build` clean. |
+| Test totals (0.7.0) | API 308, web 42, shared 13 = **363**; `-r lint`, `-r test`, `-r build` clean. |
 | M4 direct messages (API + web) | Done. **Verified:** 35 new API tests (privacy, blocking, groups, reports, retention, live events; the stranger-access and block checks were mutation-tested), 6 web tests, and a browser run with scripted users: start from a member profile, live messages and rail badge, group creation, owner controls, block/unblock with retry, report -> admin queue (labelled "Direct message"), Persian RTL, phone layout. |
 | M3 rich chat (API): replies, threads, reactions, mentions, uploads, ClamAV client, search, reports, retention jobs | Done. **Verified:** 208 API tests (PGlite, fake clamd, real WebSocket clients). `apps/worker` is not needed yet: jobs run inside the API (ADR-046). |
 | M3 rich chat (web) | Done. **Verified:** 27 web tests, type-check, production build (174 kB gzip), manual browser run with a second scripted user (rich text, reply quote, reactions, mention badges, threads, encrypted image upload + lightbox, search + jump, report + admin queue, Persian RTL). |
 | Docker: uploads volume, optional `clamav` profile, `./kenareham.sh clamav on/off` | Written; script logic simulated with a fake docker. **Unverified in real Docker** (sharp on alpine, clamav image hardening, volume ownership). |
 | M5 voice and video (API + web) | Done, see the M5 summary above for what was and was not verified. 27 new API tests with a fake LiveKit admin client and real token parsing (the Connect check and the "drop people who lost access" logic were mutation-tested). |
-| Push notifications, backups | Not started (M6-M7). |
+| M6 client polish: PWA, push, code splitting, accessibility | Done, see the M6 summary above for what was and was not verified. |
+| Backups | Not started (M7). |
 
 Manual browser run that passed (M2, embedded DB): setup -> create server through the UI -> send message -> second user (script: register with referral code, join by invite, WebSocket) -> live member list + presence -> live message, edit ("(edited)") and delete -> typing indicator -> create channel through the UI -> unread dot while viewing another channel, cleared on open -> role created and a channel made read-only for @everyone through the settings UI, then confirmed enforced by the API (403 for the member, read access kept) -> Persian RTL layout -> light theme -> phone layout with drawer. Bugs found this way and fixed: presence set caused an infinite render loop; mobile drawer left a strip over the chat.
 
-Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` (M2), `f7df7b6` (0.3.1). `77dc07a` (M3, 0.4.0), `da55cae` (docs audit), `5adddd8` (M4, 0.5.0), `ddfaf27` (friend step, 0.5.1), `0a3de4b` (M5, 0.6.0). The first real-server fixes are in the commit after it.
+Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` (M2), `f7df7b6` (0.3.1). `77dc07a` (M3, 0.4.0), `da55cae` (docs audit), `5adddd8` (M4, 0.5.0), `ddfaf27` (friend step, 0.5.1), `0a3de4b` (M5, 0.6.0). `2be016f` and `6fd364a` are the first real-server fixes.
 
 ## Owner decisions (answered 2026-10-11; details in DECISIONS ADR-024 to ADR-031)
 
@@ -57,15 +64,18 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 
 ## Next steps (in order)
 
-1. **Owner decision:** commit 0.6.0, and confirm before starting M6.
+1. **Owner decision:** commit 0.7.0, and confirm before starting M7.
 2. **Verify on a real server:** `sudo ./setup-server.sh --domain <domain>` (see `docs/INSTALL.md`), then `./kenareham.sh doctor`; also try `--mode lan`. Exercises real Postgres/Redis, `pnpm deploy`, the Caddy image and the `/api` + `/socket.io` proxying (WebSocket through Caddy is untested).
 3. **M0 remainder:** CI (lint, test, `pnpm audit`, Trivy).
-4. **M6:** PWA install + push (generic payloads), accessibility pass, code-splitting.
-5. **M7:** backups, hardening, release 1.0.
+4. **M7:** encrypted backups and a restore drill, load test, security review and scans, CI, installer polish, release 1.0.
 
 ## Known issues / unverified
 
-- First real-server run (Ubuntu VM in VMware, NAT, LAN mode) is in progress: the first run stopped on the dpkg lock held by the unattended updater (fixed in `setup-server.sh`), then Redis failed on a volume permission (fixed in `docker-compose.yml`), then the API could not log in to Postgres because node-postgres ignores a separate password next to a connection string (fixed in `db/client.ts`); all image builds, Caddy (LAN certificate), LiveKit and Postgres started fine. See CHANGELOG [Unreleased]; further results go here. Known gap seen in the LiveKit log: TURN relay ports default to UDP 30000-40000, which the firewall rules do not open (only matters when direct media fails).
+- Push: no real delivery has been seen yet (see the M6 summary). A browser that rotates its subscription on its own is only repaired when the app is next opened; push to a device stops when its login session ends (sign in again, the app renews it). iOS needs the app added to the Home Screen. The API container now has outbound internet (edge network) for push.
+- PWA: no offline reading (the service worker keeps only the shell and hashed files, by design). The Caddy cache-header block was written without a Caddy binary to validate it: if Caddy refuses to start after the update, `./kenareham.sh logs caddy` shows the line.
+- Accessibility: tab lists and the emoji grid have no arrow-key navigation; no real screen-reader pass yet (ADR-064).
+
+- First real-server run (Ubuntu VM in VMware, NAT, LAN mode): installed and running after eight fixes (package lock, placeholder address, Redis volume permission, own-stack port check, hidden DB error, DB password option, secrets/volume mismatch guard, HTTPS on an IP address). Every one of them is now prevented or detected by the setup (ADR-059, CHANGELOG [Unreleased]). **Still unverified:** the hardened setup itself on a real server (it was simulated with a fake Docker, 23 checks), the TURN relay range, real audio/video between two people, and the mute button the owner reported as not working (suspected browser microphone permission; the app now says why).
 - Voice: **real audio/video between two people has not been tested** (see the M5 summary). Test on the real server with two devices: join a voice channel from both, check sound, camera and screen share, then a DM call. If a join hangs for 25 seconds the UDP ports (50000-50100, 3478, TCP 7881) are blocked, the app says so.
 - Voice: no push-to-talk, no ringtone for incoming calls (a dialog only), no call history or missed-call notice, no TURN over TLS (UDP 3478 and TCP 7881 only), no end-to-end encrypted media (LiveKit E2EE is a later option), one voice session per person, a call ends for you if the browser tab closes (heartbeat expires after 45 s). Presence lists refresh on events plus a 20 s poll.
 - LiveKit uses `network_mode: host`; port 7880 binds all interfaces. On hosts set up with `setup-server.sh` ufw only lets Docker's private ranges reach it; elsewhere block 7880 yourself. Not used by the app until M5.
@@ -85,7 +95,7 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 - Messages: 4000 chars, 10 per 10 s per user; reactions max 20 distinct emoji per message.
 - Optional ClamAV: scan-required uploads are refused (503) while the scanner is down.
 - Account deletion is not designed yet (needs retention rules); `must_change_password` is not enforced; failed-login attempts are not audited by design.
-- Web bundle is one 573 kB chunk (174 kB gzip); code-splitting in M6.
+- Web bundle: main chunk 439 kB (133 kB gzip), admin/account/settings/Persian/LiveKit load on demand.
 - The seeded category is named "Text channels" in English in the database (not translated).
 - The in-app browser's screenshots often lag behind the DOM; `read_page`/`find`/JS queries are reliable.
 

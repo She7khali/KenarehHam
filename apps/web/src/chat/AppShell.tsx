@@ -6,6 +6,8 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api, type ServerSummary } from '../api';
 import { isAdmin, useAuth } from '../auth';
 import { Prefs } from '../components/Prefs';
+import { useAppBadge } from '../pwa/badge';
+import { syncPush } from '../pwa/push';
 import { SocketProvider, useSocket } from '../socket';
 import { VoiceProvider, useVoice } from '../voice/VoiceProvider';
 import { IncomingCall, VoiceDock, VoiceEvents } from '../voice/VoiceUI';
@@ -39,7 +41,7 @@ export function AppShell() {
 }
 
 function Shell() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user, logout } = useAuth();
   const { connected } = useSocket();
   const nav = useNavigate();
@@ -62,6 +64,22 @@ function Shell() {
   });
   const servers = serversQ.data?.servers ?? [];
   const dmUnread = totalUnread(useDms().data?.dms ?? []) + (useFriends().data?.incoming.length ?? 0);
+  useAppBadge(dmUnread + servers.reduce((n, s) => n + (s.mentions ?? 0), 0));
+  // a notification was tapped while the app is open: the service worker asks us to go there
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMsg = (e: MessageEvent) => {
+      const d = e.data as { type?: string; path?: string } | null;
+      if (d?.type === 'navigate' && typeof d.path === 'string' && d.path.startsWith('/') && !d.path.startsWith('//')) nav(d.path);
+    };
+    navigator.serviceWorker.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker.removeEventListener('message', onMsg);
+  }, [nav]);
+  // this browser's notification subscription belongs to the current login: renew it on start and when the language changes
+  const lang = i18n.language;
+  useEffect(() => {
+    void syncPush(lang);
+  }, [lang]);
   const inDms = loc.pathname === '/dm' || loc.pathname.startsWith('/dm/');
   const activeServerId = /^\/s\/([^/]+)/.exec(loc.pathname)?.[1];
 
@@ -87,6 +105,9 @@ function Shell() {
   return (
     <NavCtx.Provider value={{ navOpen, setNavOpen }}>
       <div className={`app${navOpen ? ' nav-open' : ''}${voice.current ? ' has-voice' : ''}`}>
+        <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>
+          {t('common.skipToContent')}
+        </a>
         <nav className="rail" aria-label={t('chat.servers')}>
           <Link to="/" className={`rail-btn${loc.pathname === '/' ? ' active' : ''}`} title={t('nav.home')} aria-label={t('nav.home')}>
             K
@@ -172,7 +193,7 @@ function Shell() {
 export function PageFrame() {
   const { setNavOpen } = useNav();
   return (
-    <section className="main">
+    <main className="main" id="main" tabIndex={-1}>
       <div className="chat-head mobile-bar">
         <button className="small" onClick={() => setNavOpen(true)} aria-label="Menu">
           ☰
@@ -183,6 +204,6 @@ export function PageFrame() {
           <Outlet />
         </div>
       </div>
-    </section>
+    </main>
   );
 }

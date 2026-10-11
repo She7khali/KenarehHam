@@ -38,8 +38,8 @@
   --border-strong: #c9a94a;
   --text: #17140b;
   --muted: #6b6347;
-  --accent: #a67c00;
-  --accent-2: #8f6b12;
+  --accent: #8a6500; /* text-safe gold: >= 4.5:1 on every light surface */
+  --accent-2: #7f5d00;
   --accent-3: #6e5100;
   --accent-text: #fffaf0;
   --gold-gradient: linear-gradient(135deg, #d9b44a 0%, #a67c00 55%, #7a5800 100%);
@@ -303,14 +303,14 @@ tbody tr.clickable:hover { background: var(--surface-2); }
 .new-bar button { pointer-events: auto; box-shadow: 0 6px 20px rgba(0, 0, 0, .5); }
 
 .members { width: 244px; flex: none; background: var(--surface); border-inline-start: 1px solid var(--border); overflow-y: auto; padding: .8rem .5rem; }
-.members h4 { margin: .9rem .6rem .35rem; font-size: .68rem; text-transform: uppercase; letter-spacing: .14em; color: var(--accent); font-weight: 600; }
+.members h2 { margin: .9rem .6rem .35rem; font-size: .68rem; text-transform: uppercase; letter-spacing: .14em; color: var(--accent); font-weight: 600; }
 .member { display: flex; align-items: center; gap: .6rem; padding: .3rem .6rem; border-radius: 9px; }
 .member:hover { background: var(--surface-2); }
 .member.offline { opacity: .5; }
 .member .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .empty { display: grid; place-items: center; text-align: center; padding: 3rem 1.5rem; color: var(--muted); flex: 1; }
-.empty .big { font-family: var(--font-display); font-size: 1.6rem; color: var(--text); }
+.empty .big { font-family: var(--font-display); font-size: 1.6rem; color: var(--text); margin: 0 0 .5rem; }
 
 .perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .35rem .9rem; }
 .perm-grid label { display: flex; align-items: center; gap: .5rem; font-size: .88rem; }
@@ -471,7 +471,7 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
 .dm-tabs a.active { color: var(--accent-text); background: var(--gold-gradient); }
 .friends-panel { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .friends-body { overflow-y: auto; padding: 1rem 1.2rem; display: flex; flex-direction: column; gap: 1.2rem; max-width: 46rem; }
-.friends-body h3 { margin: 0 0 .4rem; }
+.friends-body h2 { margin: 0 0 .4rem; font-size: 1rem; }
 .person.static { cursor: default; }
 .person.static:hover { background: none; }
 
@@ -521,3 +521,20 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
   .app.has-voice .sidebar .channel-list { padding-bottom: 1rem; }
 }
 @media (prefers-reduced-motion: reduce) { .status-dot.connecting, .incoming-call { animation: none; } }
+
+/* ---- accessibility ---- */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.skip-link { position: fixed; inset-block-start: .5rem; inset-inline-start: .5rem; z-index: 200; padding: .5rem .9rem; border-radius: 8px; background: var(--accent); color: var(--accent-text); font-weight: 600; transform: translateY(-200%); }
+.skip-link:focus { transform: none; text-decoration: none; }
+.chat-head h1.chat-title { font: inherit; font-weight: 700; margin: 0; display: inline; }
+main.main:focus, [role="dialog"]:focus { outline: none; }
+.route-loading { padding: 1.5rem; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+}
+/* The server rail stays dark in the light theme, so it uses the dark theme's colours (the light gold is too dim on it). */
+:root[data-theme="light"] .rail {
+  --accent: #d4af37; --accent-2: #f5d97c; --accent-text: #15110a;
+  --surface-2: #1c1c21; --border: #2d2a22; --border-strong: #4a3f1f; --text: #f4eddc;
+  --gold-gradient: linear-gradient(135deg, #f8e397 0%, #d4af37 48%, #a67c00 100%);
+}

@@ -109,7 +109,9 @@ export function ReferralsPage() {
               <th>{t('admin.referrals.uses')}</th>
               <th>{t('admin.referrals.expiresAt')}</th>
               <th>{t('admin.referrals.status')}</th>
-              <th />
+              <th>
+                <span className="sr-only">{t('common.actions')}</span>
+              </th>
             </tr>
           </thead>
           <tbody>

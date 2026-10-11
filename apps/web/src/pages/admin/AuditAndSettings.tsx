@@ -85,6 +85,7 @@ interface PlatformSettings {
   scanUploads: boolean;
   dmRequiresFriends: boolean;
   voiceMaxParticipants: number;
+  pushEnabled: boolean;
   voiceAvailable: boolean;
   retentionMaxDays: number | null;
   scannerAvailable: boolean;
@@ -138,6 +139,11 @@ export function SettingsPage() {
           <span>{t('admin.settings.dmFriends')}</span>
         </label>
         <p className="muted small">{t('admin.settings.dmFriendsHint')}</p>
+        <label className="switch">
+          <input type="checkbox" checked={s?.pushEnabled ?? true} disabled={!s || save.isPending} onChange={(e) => save.mutate({ pushEnabled: e.target.checked })} />
+          <span>{t('admin.settings.push')}</span>
+        </label>
+        <p className="muted small">{t('admin.settings.pushHint')}</p>
       </div>
 
       <div className="card stack">

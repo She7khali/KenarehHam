@@ -22,7 +22,12 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const s = io({ path: '/socket.io', transports: ['websocket'], withCredentials: true, reconnectionDelayMax: 5000 });
     setSocket(s);
-    s.on('connect', () => setConnected(true));
+    const reportVisibility = () => s.emit('visibility', { visible: document.visibilityState === 'visible' });
+    s.on('connect', () => {
+      setConnected(true);
+      reportVisibility();
+    });
+    document.addEventListener('visibilitychange', reportVisibility);
     s.on('disconnect', () => setConnected(false));
     s.on('presence', (p: { userId: string; online: boolean }) =>
       setOnline((prev) => {
@@ -54,6 +59,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       void qc.invalidateQueries({ queryKey: ['members', p.serverId] });
     });
     return () => {
+      document.removeEventListener('visibilitychange', reportVisibility);
       s.disconnect();
       setSocket(null);
       setConnected(false);

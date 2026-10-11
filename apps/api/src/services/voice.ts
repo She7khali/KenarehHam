@@ -9,6 +9,7 @@ import { sourceEnum, type PublishSource } from '../livekit';
 import { hit } from '../security/rate-limit';
 import { channelAccess, channelPermsFor, highestPosition, isDmType, loadEffectiveOverwrites, loadMember, requireMember, requirePerm } from './access';
 import { getSetting } from './common';
+import * as push from './push';
 import { assertDmWritable, participantIds } from './dms';
 
 export const DEFAULT_MAX_PARTICIPANTS = 25;
@@ -240,9 +241,9 @@ async function ring(ctx: AppContext, caller: User, channelId: string): Promise<v
   } catch {
     return; // too many calls: still join, just do not ring
   }
-  for (const id of await participantIds(ctx, channelId)) {
-    if (id !== caller.id) ctx.rt.toUser(id, 'call.incoming', { channelId, from: { id: caller.id, displayName: caller.displayName, username: caller.username } });
-  }
+  const others = (await participantIds(ctx, channelId)).filter((id) => id !== caller.id);
+  for (const id of others) ctx.rt.toUser(id, 'call.incoming', { channelId, from: { id: caller.id, displayName: caller.displayName, username: caller.username } });
+  push.notify(ctx, others, 'call', `/dm/${channelId}`);
 }
 
 /** Sent by the client every ~20 s while connected; also carries mute / deafen / camera / screen state. */

@@ -9,7 +9,8 @@
 #   ./kenareham.sh restart [svc]
 #   ./kenareham.sh update     pull the latest code, rebuild, restart (a database backup is taken first)
 #   ./kenareham.sh token      show the one-time owner setup token (only valid before the owner exists)
-#   ./kenareham.sh doctor     check the installation and report problems
+#   ./kenareham.sh doctor     check the installation and report problems (includes diagnose)
+#   ./kenareham.sh diagnose   read the container logs for known problems and say how to fix them
 #   ./kenareham.sh ca         export the internal certificate authority (LAN mode) to kenareham-root-ca.crt
 #   ./kenareham.sh backup-db  write a compressed SQL dump to ./backups/ (see note below)
 #   ./kenareham.sh clamav on|off|status   optional antivirus scanner for uploads
@@ -46,6 +47,50 @@ if ! docker info >/dev/null 2>&1 || { [[ -f .env && ! -r .env ]]; }; then
 fi
 
 dc() { docker compose "$@"; }
+
+# Reads the recent container logs for problems we have seen on real servers and says what to do about each.
+# Prints nothing when it finds nothing it recognizes. Returns the number of recognized problems through FOUND.
+FOUND=0
+diagnose_logs() {
+  local svc log
+  hit() { # hit SERVICE REGEX MESSAGE
+    if grep -Eqi "$2" <<<"$log"; then bad "$1: $3"; FOUND=$((FOUND + 1)); fi
+  }
+  for svc in api postgres redis caddy livekit; do
+    log="$(dc logs --no-log-prefix --since 30m --tail 300 "$svc" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' || true)"
+    [[ -n "$log" ]] || continue
+    case "$svc" in
+      api)
+        hit api 'password authentication failed|28P01' "the database password in deploy/secrets/db_password is not the one the database was created with (the secrets folder was replaced after the first start). Restore the old deploy/secrets, or erase the data and start clean: sudo ./setup-server.sh --fresh"
+        hit api 'EACCES|permission denied.*(/data/uploads|uploads)' "the uploads volume is not writable by the API. Fix its owner: docker run --rm -v kenareham_uploads:/d alpine chown -R 1000:1000 /d   (then ./kenareham.sh restart api)"
+        hit api 'MASTER_KEY|master key' "the master key is missing or invalid. It must be 64 hex characters in deploy/secrets/master_key"
+        hit api 'ECONNREFUSED.*(5432|6379)|getaddrinfo (ENOTFOUND|EAI_AGAIN) (postgres|redis)' "the API cannot reach the database or Redis yet. Wait a minute; if it persists check ./kenareham.sh logs postgres redis"
+        hit api 'out of memory|heap out of memory' "the API ran out of memory. Add RAM or swap."
+        ;;
+      postgres)
+        hit postgres 'No space left on device' "the disk is full. Free some space (docker system prune -f removes unused images)."
+        hit postgres 'could not (open|create).*Permission denied|data directory.*Permission denied|chmod.*Permission denied' "the database volume has the wrong owner. If it holds nothing you need: ./kenareham.sh down, docker volume rm kenareham_pg_data, then start again."
+        ;;
+      redis)
+        hit redis 'Permission denied' "the Redis volume is not writable. Safe to reset (it only holds sessions): ./kenareham.sh down, docker volume rm kenareham_redis_data, then ./kenareham.sh up."
+        hit redis 'Can.t open the append only file|Bad file format' "the Redis data file is damaged. Safe to reset (sessions only): ./kenareham.sh down, docker volume rm kenareham_redis_data, then ./kenareham.sh up."
+        ;;
+      caddy)
+        hit caddy 'address already in use' "Caddy cannot use port 80/443: another program holds it. Find it with: sudo ss -ltnp | grep -E ':(80|443) '"
+        hit caddy '(ERROR|"level":"error").*(acme|obtain|certificate)|rateLimited|too many certificates' "no HTTPS certificate yet. Public mode needs the domain's A record to point at this server and ports 80 and 443 reachable from the internet (also in your provider's firewall)."
+        hit caddy 'unable to open database|(ERROR|"level":"error").*permission denied' "Caddy's data volume is not writable. Reset it (it only holds certificates): ./kenareham.sh down, docker volume rm kenareham_caddy_data, then ./kenareham.sh up."
+        ;;
+      livekit)
+        hit livekit 'address already in use' "LiveKit cannot bind its ports (7880, 7881, 3478/udp, 50000-50100/udp): another program uses one. Find it with: sudo ss -lntup | grep -E ':(7880|7881|3478) '"
+        hit livekit '(yaml|unmarshal).*(error|cannot|failed)|(failed|unable) to (load|parse|read).*config|invalid config' "LiveKit rejected its config. Rewrite it: sudo ./setup-server.sh (keeps your secrets and data), then ./kenareham.sh restart livekit"
+        ;;
+    esac
+  done
+  if dmesg 2>/dev/null | tail -n 200 | grep -qi 'out of memory: killed process'; then
+    bad "the kernel killed a process for lack of memory recently. The server needs more RAM (or swap)."; FOUND=$((FOUND + 1))
+  fi
+  return 0
+}
 domain() { grep -E '^KENAREHAM_DOMAIN=' .env 2>/dev/null | cut -d= -f2-; }
 mode()   { grep -E '^KENAREHAM_MODE=' .env 2>/dev/null | cut -d= -f2-; }
 
@@ -153,6 +198,12 @@ case "$cmd" in
     ok "Wrote kenareham-root-ca.crt. Install it as a trusted root certificate on every device (browsers need it for https://$(domain))."
     ;;
 
+  diagnose)
+    echo "${BOLD}Kenareham diagnose${RESET} (looking for known problems in the logs)"
+    diagnose_logs
+    if (( FOUND == 0 )); then ok "No known problems in the recent logs."; else printf '\n%s%d known problem(s) found.%s\n' "$RED" "$FOUND" "$RESET"; exit 1; fi
+    ;;
+
   doctor)
     echo "${BOLD}Kenareham doctor${RESET}"
     [[ -f .env ]] && ok ".env present (mode=$(mode), domain=$(domain))" || bad ".env missing: run ./setup-server.sh"
@@ -174,6 +225,20 @@ case "$cmd" in
       body="$(curl -ksS --max-time 10 --resolve "$(domain):443:127.0.0.1" "https://$(domain)/api/health" 2>/dev/null || true)"
       [[ "$body" == *'"status":"ok"'* ]] && ok "https://$(domain)/api/health answers" || bad "https://$(domain)/api/health does not answer"
     fi
+    # Voice and video: LiveKit answers locally, its config is current, the firewall lets the media through
+    if curl -fsS --max-time 5 http://127.0.0.1:7880/ >/dev/null 2>&1; then ok "LiveKit answers on port 7880"; else bad "LiveKit does not answer on 127.0.0.1:7880 (voice and video will not work)"; fi
+    if [[ -f deploy/livekit/livekit.yaml ]] && ! grep -q 'relay_range_start' deploy/livekit/livekit.yaml; then
+      bad "livekit.yaml is from an older version (no TURN relay range): run  sudo ./setup-server.sh  to refresh it, then ./kenareham.sh restart livekit"
+    fi
+    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+      for p in 7881/tcp 3478/udp 50000:50100/udp 50200:50300/udp; do
+        ufw status 2>/dev/null | grep -qE "^${p}[[:space:]]+ALLOW" && ok "firewall allows $p (voice/video)" || bad "firewall does not allow $p (voice/video): run  sudo ./setup-server.sh  again"
+      done
+    fi
+    if command -v timedatectl >/dev/null 2>&1; then
+      [[ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" == no ]] && bad "the clock is not synchronized (certificates and logins break): sudo timedatectl set-ntp true"
+    fi
+    diagnose_logs
     free_gb=$(df -P . | awk 'NR==2 {printf "%d", $4/1024/1024}')
     (( free_gb >= 5 )) && ok "${free_gb} GB free disk" || bad "only ${free_gb} GB free disk"
     if command -v ufw >/dev/null 2>&1; then

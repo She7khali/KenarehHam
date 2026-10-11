@@ -25,9 +25,7 @@ export function VoiceChannelView({ serverId, channel, onMenu, onMembers }: { ser
             ☰
           </button>
         )}
-        <span className="gold-text" style={{ fontWeight: 700 }}>
-          🔊 {channel.name}
-        </span>
+        <h1 className="gold-text chat-title">🔊 {channel.name}</h1>
         {channel.topic && <span className="topic grow">{channel.topic}</span>}
         <span style={{ marginInlineStart: 'auto' }} className="row">
           {onMembers && (

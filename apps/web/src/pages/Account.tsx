@@ -6,15 +6,16 @@ import { api, type Person, type SessionInfo } from '../api';
 import { useAuth } from '../auth';
 import { Prefs } from '../components/Prefs';
 import { Alert, CopyButton, TextField, fmtDate, useErrorText } from '../components/ui';
+import { NotificationsTab } from './account/Notifications';
 
 export function AccountPage() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<'profile' | 'security' | 'appearance'>('profile');
+  const [tab, setTab] = useState<'profile' | 'security' | 'appearance' | 'notifications'>('profile');
   return (
     <div className="stack">
       <h1>{t('account.title')}</h1>
       <div className="tabs" role="tablist">
-        {(['profile', 'security', 'appearance'] as const).map((k) => (
+        {(['profile', 'security', 'appearance', 'notifications'] as const).map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
             {t(`account.${k}`)}
           </button>
@@ -29,6 +30,7 @@ export function AccountPage() {
           <BlockedCard />
         </div>
       )}
+      {tab === 'notifications' && <NotificationsTab />}
       {tab === 'appearance' && (
         <div className="card">
           <Prefs />

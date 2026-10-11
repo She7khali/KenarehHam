@@ -20,7 +20,9 @@
     "dark": "Dark",
     "light": "Light",
     "version": "Version {{v}}",
-    "servers": "Servers"
+    "servers": "Servers",
+    "skipToContent": "Skip to content",
+    "actions": "Actions"
   },
   "nav": {
     "home": "Home",
@@ -123,7 +125,10 @@
     "voice_unavailable": "Voice and video are not available right now.",
     "voice_full": "This room is full.",
     "not_in_voice": "You are not in this room any more. Join again.",
-    "not_a_voice_channel": "This is not a voice channel."
+    "not_a_voice_channel": "This is not a voice channel.",
+    "push_disabled": "Notifications are switched off on this server.",
+    "invalid_push_endpoint": "This browser uses a push service that is not supported.",
+    "invalid_push_keys": "The notification keys from this browser are invalid."
   },
   "login": {
     "title": "Welcome back",
@@ -222,7 +227,8 @@
       "help": "People you blocked cannot message you and you cannot message them. They are not told.",
       "empty": "You have not blocked anyone.",
       "unblock": "Unblock"
-    }
+    },
+    "notifications": "Notifications"
   },
   "admin": {
     "title": "Administration",
@@ -334,7 +340,9 @@
       "voiceUp": "LiveKit configured",
       "voiceDown": "LiveKit not configured",
       "voiceHint": "Voice channels and calls use the self-hosted LiveKit server. Ports and requirements are in the install guide.",
-      "voiceMax": "Maximum people per room or call"
+      "voiceMax": "Maximum people per room or call",
+      "push": "Push notifications",
+      "pushHint": "Lets people get notifications while the app is closed. They pass through the browser makers' push services (Google, Mozilla, Apple), encrypted and without any names or message text."
     },
     "servers": {
       "privacy": "You can see that servers exist and suspend them. You cannot read their messages.",
@@ -478,7 +486,8 @@
     "report": "Report",
     "reportSent": "Thank you. The administrators will review the message.",
     "download": "Download",
-    "mentionsCount": "{{count}} unread mentions"
+    "mentionsCount": "{{count}} unread mentions",
+    "messages": "Messages"
   },
   "settings": {
     "tab": {
@@ -672,5 +681,36 @@
     "cameraDenied": "The browser blocked your camera. Click the padlock in the address bar, allow the camera for this site, then try again.",
     "cameraMissing": "No camera was found. Plug one in or pick another device with the gear button.",
     "deviceBusy": "Another program is using that device. Close it (or pick another device) and try again."
+  },
+  "notify": {
+    "title": "Notifications on this device",
+    "help": "Get a notification about messages, mentions, calls and friend requests while Kenareham is not open.",
+    "privacy": "Notifications pass through your browser's push service (Google, Mozilla or Apple). They are encrypted and contain no names or message text, only a short line such as \"New message\".",
+    "unsupported": "This browser cannot show notifications.",
+    "iosHint": "On iPhone and iPad, first add Kenareham to the Home Screen (Share, then Add to Home Screen) and open it from there.",
+    "serverOff": "The server owner has switched notifications off.",
+    "denied": "Notifications are blocked for this site. Allow them in the browser's site settings (the padlock next to the address), then try again.",
+    "noWorker": "Notifications are not available in this view. Reload the page and try again.",
+    "enable": "Turn on notifications",
+    "disable": "Turn off",
+    "on": "On for this device",
+    "off": "Off for this device",
+    "test": "Send a test",
+    "testSent": "Test sent. It should arrive in a moment.",
+    "testNone": "Nothing was sent: this account has no registered device.",
+    "kinds": "Notify me about",
+    "dm": "Direct messages",
+    "mention": "Mentions in channels",
+    "call": "Incoming calls",
+    "friend": "Friend requests",
+    "devices": "Devices receiving notifications: {{count}}"
+  },
+  "install": {
+    "title": "Install the app",
+    "help": "Kenareham opens in its own window and works like an app on this device.",
+    "button": "Install",
+    "installed": "Kenareham is installed on this device.",
+    "ios": "On iPhone and iPad: tap Share, then \"Add to Home Screen\".",
+    "other": "Use your browser's menu and choose \"Install app\" or \"Add to Home screen\"."
   }
 }

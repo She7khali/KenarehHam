@@ -218,9 +218,9 @@ function InfoPanel({ dm, meId, open, hidden, onClosed }: { dm: Dm; meId: string;
   return (
     <aside className={`members dm-info${open ? ' open' : ''}${hidden ? ' hidden-by-panel' : ''}`} aria-label={t('dm.info')}>
       {error && <Alert>{error}</Alert>}
-      <h4>
+      <h2>
         {t('dm.people')} — {dm.participants.length}
-      </h4>
+      </h2>
       {dm.participants.map((p) => (
         <div key={p.id} className="member" style={{ width: '100%' }}>
           <span className="avatar sm" aria-hidden>
@@ -412,7 +412,7 @@ export function DmView({ mode }: { mode?: 'friends' } = {}) {
         </div>
       </aside>
 
-      <section className="main">
+      <main className="main" id="main" tabIndex={-1}>
         {mode === 'friends' ? (
           <FriendsPanel />
         ) : active && channel ? (
@@ -454,7 +454,7 @@ export function DmView({ mode }: { mode?: 'friends' } = {}) {
         ) : (
           <div className="empty">
             <div>
-              <div className="big gold-text">{t('dm.title')}</div>
+              <h1 className="big gold-text">{t('dm.title')}</h1>
               <p>{t('dm.none')}</p>
               <button className="primary" onClick={() => setCreating(true)}>
                 {t('dm.new')}
@@ -462,7 +462,7 @@ export function DmView({ mode }: { mode?: 'friends' } = {}) {
             </div>
           </div>
         )}
-      </section>
+      </main>
 
       {mode !== 'friends' && panel === 'search' && active && channel && (
         <SearchPanel

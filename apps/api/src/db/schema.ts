@@ -22,6 +22,8 @@ export const users = pgTable(
     /** sha256 hashes of unused recovery codes */
     recoveryCodes: jsonb('recovery_codes').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     mustChangePassword: boolean('must_change_password').notNull().default(false),
+    /** which push notifications this person wants: dm, mention, call, friend (a missing key means on) */
+    notifyPrefs: jsonb('notify_prefs').$type<Record<string, boolean>>().notNull().default(sql`'{}'::jsonb`),
     /** admins/owner can always create servers; members need this switched on by an admin */
     canCreateServers: boolean('can_create_servers').notNull().default(false),
     /** owner can force every upload of this user through the antivirus scanner */
@@ -475,6 +477,31 @@ export const friendships = pgTable(
     acceptedAt: ts('accepted_at'),
   },
   (t) => [primaryKey({ columns: [t.lowId, t.highId] }), index('friendships_high_idx').on(t.highId)],
+);
+
+/**
+ * One row per browser/device that agreed to push notifications. The endpoint URL is a capability (whoever has it can
+ * push to that browser), so it is stored sealed together with the encryption keys, and only a keyed hash is searchable.
+ * Rows die with their login session (see services/push.ts).
+ */
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** the login session that registered it; the subscription ends with that session */
+    sessionId: text('session_id').notNull(),
+    endpointHash: text('endpoint_hash').notNull().unique(),
+    /** sealed JSON: { endpoint, p256dh, auth } (purpose key-wrap, AAD push:<id>) */
+    dataEnc: text('data_enc').notNull(),
+    lang: text('lang').notNull().default('en'),
+    failures: integer('failures').notNull().default(0),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    lastSentAt: ts('last_sent_at'),
+  },
+  (t) => [index('push_subscriptions_user_idx').on(t.userId), index('push_subscriptions_session_idx').on(t.sessionId)],
 );
 
 export type DmParticipant = typeof dmParticipants.$inferSelect;

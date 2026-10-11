@@ -46,7 +46,9 @@ export function ServersPage() {
               <th>{t('admin.servers.retention')}</th>
               <th>{t('admin.servers.scan')}</th>
               <th>{t('admin.referrals.status')}</th>
-              <th />
+              <th>
+                <span className="sr-only">{t('common.actions')}</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -63,6 +65,7 @@ export function ServersPage() {
                   <label className="switch small">
                     <input
                       type="checkbox"
+                      aria-label={`${t('admin.servers.scan')}: ${s.name}`}
                       checked={s.scanRequired}
                       onChange={async (e) => {
                         try {

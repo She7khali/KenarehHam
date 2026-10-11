@@ -4,13 +4,41 @@
     {
       "name": "kenareham-api",
       "runtimeExecutable": "corepack",
-      "runtimeArgs": ["pnpm@9.15.4", "--filter", "@kenareham/api", "exec", "tsx", "src/main.ts"],
+      "runtimeArgs": [
+        "pnpm@9.15.4",
+        "--filter",
+        "@kenareham/api",
+        "exec",
+        "tsx",
+        "src/main.ts"
+      ],
       "port": 3000
     },
     {
       "name": "kenareham-web",
       "runtimeExecutable": "corepack",
-      "runtimeArgs": ["pnpm@9.15.4", "--filter", "@kenareham/web", "dev"],
+      "runtimeArgs": [
+        "pnpm@9.15.4",
+        "--filter",
+        "@kenareham/web",
+        "dev"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "kenareham-preview",
+      "runtimeExecutable": "corepack",
+      "runtimeArgs": [
+        "pnpm@9.15.4",
+        "--filter",
+        "@kenareham/web",
+        "exec",
+        "vite",
+        "preview",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
       "port": 5173
     }
   ]

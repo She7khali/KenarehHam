@@ -22,7 +22,7 @@ Internet / LAN
    worker        jobs                                               (planned)
    clamav        optional upload scanning (compose profile `clamav`)  [built, unverified in Docker]
    backup        scheduled age-encrypted dumps                     (planned)
- LiveKit: network_mode host, media ports published (UDP 50000-50100, TCP 7881, TURN 3478)
+ LiveKit: network_mode host, media ports published (UDP 50000-50100, TCP 7881, TURN 3478 with relay range UDP 50200-50300)
 ```
 
 Published ports: 80, 443 (Caddy), LiveKit media/TURN. Postgres, Redis, API are never published.
@@ -60,7 +60,7 @@ Purposes derived from the master key via HKDF-SHA256: `messages`, `search-index`
 
 Bigint bitfield (19 flags: ViewChannel ... Administrator). Evaluation order: owner -> base (@everyone | roles) -> Administrator bypass -> @everyone overwrite -> role overwrites (combined) -> member overwrite. If a channel context has no ViewChannel, the result is `0n`.
 
-## Data model (Drizzle/PostgreSQL; 25 tables built: users, referral_codes, referral_uses, password_resets, settings, audit_log, servers, server_members, roles, member_roles, channels, channel_overwrites, server_invites, server_bans, messages, read_states, message_reactions, message_mentions, threads, attachments, search_tokens, reports, dm_participants, user_blocks, friendships; planned: push subscriptions)
+## Data model (Drizzle/PostgreSQL; 26 tables built: users, referral_codes, referral_uses, password_resets, settings, audit_log, servers, server_members, roles, member_roles, channels, channel_overwrites, server_invites, server_bans, messages, read_states, message_reactions, message_mentions, threads, attachments, search_tokens, reports, dm_participants, user_blocks, friendships, push_subscriptions)
 
 `User`, `ReferralCode`, `ReferralUse`, `Server`, `ServerMember`, `Role`, `Channel` (text|voice|category), `PermissionOverwrite`, `ServerInvite`, `Message` (`content_enc`, `reply_to`, `thread_id`, `edited_at`, `deleted_at`), `SearchToken`, `Thread`, `Attachment`, `Reaction`, `Mention`, `DmChannel`, `DmParticipant`, `ReadState`, `PushSubscription`, `AuditLog`, `Setting`. Sessions live in Redis. IDs are time-sortable (ULID/snowflake).
 
@@ -132,3 +132,11 @@ Referral codes (join the platform, admin-made) are separate from server invites 
 - **Revocation:** `realtime.ts` calls `voice.revalidateServer` / `revalidateDm` from `revalidateServer`, `removeUserFromServer`, `dropServer` and `revalidateChannel`; `servers.ts` closes the rooms of deleted channels and servers; blocking re-checks the 1:1 room.
 - **Config:** `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` (or `_FILE`), `LIVEKIT_URL` (what browsers connect to; default derived from `PUBLIC_ORIGIN`), `LIVEKIT_API_URL`. Without a key and secret voice is off (`/voice/config` says so, joins answer 503).
 - **Client:** `apps/web/src/voice/`: `VoiceProvider` (lazy `livekit-client`, one room for the whole app, heartbeat, controls, devices, 25 s connect timeout), `VoiceUI` (dock, stage and tiles, controls, device dialog, join button, people list, incoming call), `VoiceChannelView`.
+
+## Client polish (built in M6, ADR-061 to ADR-064)
+
+- **Installable app:** `manifest.webmanifest` + icons (`scripts/make-icons.mjs` draws them with sharp) + `public/sw.js`. The service worker caches only `/assets/*` (content-hashed, public) and the last page shell; it ignores `/api`, `/socket.io`, `/rtc`, its own file, other origins and every non-GET request (tested in `pwa/sw.test.ts`, mutation-checked). Page loads go to the network first, so a release is picked up at once; Caddy sends `immutable` for hashed files and `no-cache` for pages.
+- **Push:** the browser subscribes with the server's VAPID public key (`GET /push/config`; the key pair is created on first use, the private half sealed with the master key in `settings`). `services/push.ts` `notify()` is called after a DM message (`afterDmMessage`), a channel mention (`messages.ts`), a call ring (`voice.ts`) and a friend request (`friends.ts`); it is fire-and-forget. For each recipient it checks the per-kind switch (`users.notify_prefs`), whether any of their sockets is visible (`Realtime.isUserActive`, fed by the client's `visibility` event), and a KV throttle (`push:t:<user>:<kind>`), then sends one encrypted message per device through `PushSender` (`web-push`; a fake in tests). Subscriptions (`push_subscriptions`) hold the sealed endpoint + keys, a keyed hash of the endpoint (unique), the language and the login session id; a dead login (revoked or expired) deletes its subscriptions, `404/410` from the push service deletes the row, ten failures in a row too. `isAllowedPushEndpoint` only accepts the vendors' HTTPS hosts (SSRF guard). The API container is on the `edge` network for outbound access.
+- **Client:** `apps/web/src/pwa/` (service worker registration in production builds only, install prompt hook, push subscribe/sync helpers, icon badge + title count), `pages/account/Notifications.tsx`, `AppShell` (badge, "navigate" message from the service worker after a tap, subscription sync on start and language change), `socket.tsx` (visibility event).
+- **Code splitting:** `components/lazyRoute.tsx` for the admin area and the account page, `React.lazy` for the server settings dialog, `livekit-client` (M5) and the Persian texts load on demand.
+- **Accessibility:** `components/useDialog.ts` (focus in, Tab trap, Escape, focus back) used by `Modal` and the server settings dialog; `<main id="main">` in `AppShell`, `ServerView` and `DmView` with a skip link; the title of a channel, conversation or the friends list is the page `<h1>`; the rail has its own dark palette in the light theme; `prefers-reduced-motion` disables animation.

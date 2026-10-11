@@ -1,4 +1,4 @@
-# HTTP API reference (v0.6.0)
+# HTTP API reference (v0.7.0)
 
 Base path `/api`. JSON in, JSON out. Errors: `{ "error": { "code": "snake_case", "message": "...", "issues"?: [{path,message}] } }`.
 Authentication: session cookie (`__Host-kn_session` over HTTPS, `kn_session` in dev), `HttpOnly; Secure; SameSite=Strict`.
@@ -116,9 +116,22 @@ A conversation is also a channel: message, reaction, attachment, read and report
 | POST | `/voice/:id/participants/:userId/mute` | `{muted}` MuteMembers and a higher role than the target; takes away / gives back the microphone; 204; audited |
 | POST | `/voice/:id/participants/:userId/disconnect` | same rules; 204; audited |
 
+### Push notifications and notification settings (any signed-in user)
+
+| Route | What it does |
+|---|---|
+| `GET /push/config` | `{enabled, publicKey}`: is push on for this server (admin switch `pushEnabled`) and the VAPID public key the browser subscribes with |
+| `POST /push/subscribe` | `{endpoint, keys:{p256dh,auth}, lang}` -> 204. The endpoint must be an HTTPS URL on a browser maker's push service (otherwise 400 `invalid_push_endpoint`); one row per browser, tied to this login session, at most 10 per person; 30 per hour |
+| `POST /push/unsubscribe` | `{endpoint}` -> 204 (own subscriptions only) |
+| `POST /push/test` | sends one test notification to this person's devices -> `{sent}`; 5 per minute |
+| `GET /me/notifications` | `{dm, mention, call, friend, devices}` |
+| `PUT /me/notifications` | any of `{dm, mention, call, friend}` booleans -> the same shape |
+
+Push payloads (encrypted for the browser) are `{kind, title:"Kenareham", body, url, tag}` with a fixed phrase per kind in the language of the subscription; never names or message text. Admin: `PUT /admin/settings {pushEnabled}`.
+
 ### Realtime (Socket.IO, path `/socket.io`, same session cookie, Origin must match)
 
-Client -> server: `channel.subscribe {channelId}` (ack `{ok}`), `channel.unsubscribe {channelId}`, `typing {channelId}` (max 1 per 2 s; needs SendMessages).
+Client -> server: `visibility {visible}` (is the tab in front; push notifications are skipped while it is), `channel.subscribe {channelId}` (ack `{ok}`), `channel.unsubscribe {channelId}`, `typing {channelId}` (max 1 per 2 s; needs SendMessages).
 Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId,threadId?}`, `reaction.update {messageId,channelId,emoji,userId,added}`, `mention` (to the mentioned user), `report.new {id,serverId}` and `report.resolved {id}` (to admins only), `dm.activity {channelId,messageId,authorId}` (to every participant of a conversation that got a message, subscribed or not), `dm.changed {channelId}` (conversation created, renamed, people changed), `friend.changed {}` (a request or friendship involving you changed), `voice.changed {channelId}` (to the server room: someone joined, left or changed state in that voice channel; re-read `/servers/:id/voice`), `call.changed {channelId}` and `call.incoming {channelId, from:{id,displayName,username}}` (to the participants of a conversation), `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
 More than 40 client events per 10 s disconnects the socket.
 

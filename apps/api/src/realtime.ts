@@ -16,6 +16,8 @@ interface SocketData {
   sid: string;
   /** channelId -> serverId (null for direct messages) for every channel room this socket joined */
   channels: Map<string, string | null>;
+  /** the tab is visible (reported by the client); a hidden tab does not count as looking at the app */
+  visible: boolean;
   /** simple per-socket event budget */
   budget: { count: number; resetAt: number };
 }
@@ -69,7 +71,7 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
       if (!rec) return next(new Error('unauthorized'));
       const [u] = await ctx.db.select({ status: users.status, role: users.role }).from(users).where(eq(users.id, rec.userId));
       if (!u || u.status !== 'active') return next(new Error('unauthorized'));
-      socket.data = { userId: rec.userId, isAdmin: u.role === 'admin' || u.role === 'owner', sid: rec.sid, channels: new Map(), budget: { count: 0, resetAt: 0 } } satisfies SocketData;
+      socket.data = { userId: rec.userId, isAdmin: u.role === 'admin' || u.role === 'owner', sid: rec.sid, channels: new Map(), visible: true, budget: { count: 0, resetAt: 0 } } satisfies SocketData;
       next();
     } catch {
       next(new Error('unauthorized'));
@@ -153,6 +155,11 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
       return [...new Set(sockets.map((s) => dataOf(s as unknown as Socket).userId))];
     },
 
+    async isUserActive(userId) {
+      const sockets = await io.in(room.user(userId)).fetchSockets();
+      return sockets.some((s) => (s.data as SocketData).visible);
+    },
+
     async close() {
       // Close sockets only; Fastify closes the HTTP server itself afterwards.
       io.disconnectSockets(true);
@@ -200,6 +207,10 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
       socket.join(room.channel(channelId));
       d.channels.set(channelId, access.channel.serverId);
       ack?.({ ok: true });
+    });
+
+    socket.on('visibility', (payload: { visible?: boolean }) => {
+      d.visible = payload?.visible !== false;
     });
 
     socket.on('channel.unsubscribe', (payload: { channelId?: string }) => {

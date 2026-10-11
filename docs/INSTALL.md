@@ -8,7 +8,7 @@ One command sets up a fresh Linux server: it installs Docker, secures the machin
 |---|---|
 | A Linux server | Ubuntu 22.04/24.04 or Debian 12 recommended. 4 vCPU / 8 GB RAM / 80 GB disk is the target size (2 GB RAM is the hard minimum). Root or `sudo` access. |
 | A domain name (public mode) | Create an **A record** (for example `chat.example.com`) that points at the server's public IP address **before** running the script, so HTTPS certificates can be issued. |
-| Open ports | The script opens them on the host firewall. If your provider has its own firewall (cloud security group), allow the same ports there: `22` (SSH) `80/tcp` `443/tcp` `443/udp` `3478/udp` `7881/tcp` `50000-50100/udp`. |
+| Open ports | The script opens them on the host firewall. If your provider has its own firewall (cloud security group), allow the same ports there: `22` (SSH) `80/tcp` `443/tcp` `443/udp` `3478/udp` `7881/tcp` `50000-50100/udp` `50200-50300/udp`. |
 | No other web server | Ports 80 and 443 must be free (stop nginx/apache if they are installed). |
 
 No domain, or a home/office network? Use **LAN mode** (see below).
@@ -37,14 +37,14 @@ When it finishes it prints the address to open and a **one-time owner setup toke
 
 ## What the script does
 
-1. **Checks the machine:** RAM, disk space, ports 80/443 free, internet access.
+1. **Checks the machine:** the address you gave is a real one (not a placeholder such as `VM_IP`), RAM, disk space, ports 80/443 and the voice ports free, internet access, clock synchronized, a leftover database from an earlier installation (see `--fresh`), and a swap file on small servers (under 3.5 GB RAM) so the build is not killed. On a fresh Ubuntu it waits for the first-boot updater to release the package lock.
 2. **Installs Docker Engine + Compose** from Docker's official repository (skipped if already installed; other Linux families use Docker's convenience installer).
 3. **Docker log rotation:** container logs are capped (5 files x 10 MB) so the disk cannot fill. Your own `/etc/docker/daemon.json` is never overwritten.
 4. **Firewall (ufw, or firewalld):** deny everything incoming except SSH (rate-limited; your current SSH port is detected and kept open so you are not locked out), 80, 443, and the voice/video ports. Docker publishes only 80 and 443; the database, Redis and the API are never reachable from outside.
 5. **fail2ban:** 5 failed SSH logins in 10 minutes bans the address for an hour.
 6. **Automatic security updates** (Debian/Ubuntu): installed automatically, never reboots by itself, and leaves Docker packages alone so a Docker upgrade never restarts your containers unexpectedly.
 7. **Configuration:** runs `./install.sh`, which creates `.env`, random passwords and the **master encryption key** in `deploy/secrets/`, and the LiveKit (video) config.
-8. **Builds and starts** the containers, waits until the API is healthy, checks the HTTPS entrance, and prints the setup token.
+8. **Builds and starts** the containers, waits until the API is healthy, checks the HTTPS entrance and the voice server, prints the setup token, and finishes with a `doctor` check. If the API does not start it reads the logs and says what is wrong (`./kenareham.sh diagnose`).
 
 It is safe to run again: finished steps are skipped and existing secrets are never replaced. A log is written to `/var/log/kenareham-setup.log`.
 
@@ -57,6 +57,7 @@ It is safe to run again: finished steps are skipped and existing secrets are nev
 | `--node-ip IP` | address clients use for voice/video in LAN mode (detected if omitted) |
 | `--ssh-port PORT` | SSH port to keep open (detected if omitted) |
 | `-y`, `--yes` | no questions |
+| `--fresh` | erase an earlier installation's database and files (you must type ERASE) and start clean. Only needed when the old `deploy/secrets` is gone |
 | `--skip-docker`, `--skip-firewall`, `--skip-fail2ban`, `--skip-auto-updates`, `--skip-dns-check` | skip a step |
 | `--no-start` | configure only; start later with `./kenareham.sh up` |
 | `--dry-run` | print every command instead of running it |
@@ -86,7 +87,8 @@ Everything stored in the database (messages) and every uploaded file is encrypte
 | `./kenareham.sh logs [service]` | follow the logs (`api`, `caddy`, `postgres`, `redis`, `livekit`) |
 | `./kenareham.sh token` | show the owner setup token (only valid before the owner exists) |
 | `./kenareham.sh update` | back up the database, pull the latest code, rebuild, restart |
-| `./kenareham.sh doctor` | check secrets, config, container health, HTTPS answer, disk, firewall, exposed ports |
+| `./kenareham.sh doctor` | check secrets, config, container health, HTTPS answer, voice server, firewall rules, clock, disk, exposed ports, and known problems in the logs |
+| `./kenareham.sh diagnose` | only the log check: recognizes the problems seen on real servers and prints how to fix each |
 | `./kenareham.sh backup-db` | write a compressed SQL dump to `./backups/` |
 | `./kenareham.sh up` / `down` / `restart` | start / stop / restart |
 | `./kenareham.sh ca` | export the LAN-mode root certificate |
@@ -101,9 +103,11 @@ The script re-runs itself with `sudo` when it needs to read the secrets.
 | `Port 80/443 is already in use` | another web server is running: stop it (`sudo systemctl stop nginx apache2`) and run again |
 | Browser shows a certificate error on a real domain | DNS does not point at this server yet, or the provider firewall blocks 80/443; Caddy retries automatically. See `./kenareham.sh logs caddy` |
 | `The API is unhealthy` | `./kenareham.sh logs api`. A wrong or unreadable file in `deploy/secrets/` is the usual cause; `./kenareham.sh doctor` checks them |
-| Video calls fail (when voice/video ships) | `3478/udp`, `7881/tcp` and `50000-50100/udp` must be open in the provider firewall too |
+| Video calls fail | `3478/udp`, `7881/tcp`, `50000-50100/udp` and `50200-50300/udp` must be open in the provider firewall too; `./kenareham.sh doctor` checks the host firewall |
+| `looks like a placeholder` | you typed an example value (`VM_IP`, `<your-ip>`); use the server's real IP address or domain name |
+| Anything else | run `./kenareham.sh diagnose`, then `./kenareham.sh doctor` |
 | `Could not get lock /var/lib/dpkg/lock-frontend` | a new Ubuntu installs updates in the background for a few minutes. Wait until `pgrep -a unattended-upgr` prints nothing and run the same command again (finished steps are skipped). Newer versions of the script wait for the lock by themselves |
-| `password authentication failed for user "kenareham"` in the API log | the secrets in `deploy/secrets` no longer match the database volume (usually after the Kenareham folder was deleted and unpacked again). Restore the old `deploy/secrets` and `.env`, or, if the data does not matter, `docker compose down -v` (deletes the database, files and certificates) and run the setup again. The installer now refuses to create new secrets next to an existing database volume |
+| `password authentication failed for user "kenareham"` in the API log | the secrets in `deploy/secrets` no longer match the database volume (usually after the Kenareham folder was deleted and unpacked again). Restore the old `deploy/secrets` and `.env`, or, if the data does not matter, `sudo ./setup-server.sh --fresh` (deletes the database, files and certificates). The setup refuses to create new secrets next to an existing database volume |
 | Locked out of SSH | the script keeps your current SSH port open; if you use a different port later, `sudo ufw allow <port>/tcp` |
 | Forgot the setup token | `./kenareham.sh token` |
 
@@ -111,7 +115,7 @@ The script re-runs itself with `sudo` when it needs to read the secrets.
 
 Voice channels and calls run on a self-hosted LiveKit server that `docker compose` starts next to the app (host networking). Browsers connect to it through the same HTTPS address (`/rtc`), and the media itself flows over UDP:
 
-- Open `3478/udp`, `7881/tcp` and `50000-50100/udp` in your **provider's firewall** as well (the setup script opens them on the host). Without them, people can join a room but hear nothing.
+- Open `3478/udp`, `7881/tcp`, `50000-50100/udp` and `50200-50300/udp` (TURN relay, used when a direct path is blocked) in your **provider's firewall** as well (the setup script opens them on the host). Without them, people can join a room but hear nothing.
 - Camera, microphone and screen sharing need HTTPS in the browser, which is already mandatory (LAN mode: install the root certificate on every device).
 - In LAN mode the server advertises the address given with `--node-ip` (or detected); clients must be able to reach that address.
 - The platform owner sets the maximum people per room under Admin, Settings (default 25). One person can be in one room at a time.
@@ -126,3 +130,9 @@ Attachments are stored encrypted in the Docker volume `uploads` (not in the data
 ## Status of this guide
 
 The scripts were checked with `bash -n`, `shellcheck`, `--dry-run` on simulated Ubuntu, Debian, Mint and Rocky systems, and a simulation with a fake `docker`. They have **not yet been run on a real server with real Docker**: expect to report small fixes from the first real install.
+
+## Installing the app and notifications (for the people who use it)
+
+- **Install:** in Chrome, Edge or Samsung Internet people open Account, Notifications and press Install (or use the browser's install icon). On iPhone and iPad: Share, then Add to Home Screen. This needs HTTPS (LAN mode: the root certificate must be trusted on the device).
+- **Notifications:** Account, Notifications, "Turn on notifications". The message travels through the browser maker's push service (Google, Mozilla or Apple), encrypted, and says only "New message", "Incoming call" and the like. On iPhone and iPad it works only once the app is added to the Home Screen.
+- **For the owner:** the API container needs outbound internet (HTTPS) to reach those push services; compose already allows it. Admin, Settings has a switch to turn push off completely.

@@ -82,14 +82,14 @@ export function FriendsPanel() {
   return (
     <div className="friends-panel">
       <div className="chat-head">
-        <strong className="gold-text">{t('friends.title')}</strong>
+        <h1 className="gold-text chat-title">{t('friends.title')}</h1>
       </div>
       <div className="friends-body">
         {error && <Alert>{error}</Alert>}
         {data && !data.dmRequiresFriends && <p className="muted small">{t('friends.optional')}</p>}
 
         <section>
-          <h3>{t('friends.addTitle')}</h3>
+          <h2>{t('friends.addTitle')}</h2>
           <p className="muted small">{t('friends.addHelp')}</p>
           <TextField label={t('friends.search')} value={q} onChange={setQ} maxLength={60} />
           <div className="people-list">
@@ -104,9 +104,9 @@ export function FriendsPanel() {
 
         {data && data.incoming.length > 0 && (
           <section>
-            <h3>
+            <h2>
               {t('friends.incoming')} — {data.incoming.length}
-            </h3>
+            </h2>
             {data.incoming.map((p) => (
               <PersonRow key={p.id} p={p}>
                 <button className="primary small" onClick={() => void accept(p)}>
@@ -122,9 +122,9 @@ export function FriendsPanel() {
 
         {data && data.outgoing.length > 0 && (
           <section>
-            <h3>
+            <h2>
               {t('friends.outgoing')} — {data.outgoing.length}
-            </h3>
+            </h2>
             {data.outgoing.map((p) => (
               <PersonRow key={p.id} p={p}>
                 <button className="small" onClick={() => void drop(p)}>
@@ -136,9 +136,9 @@ export function FriendsPanel() {
         )}
 
         <section>
-          <h3>
+          <h2>
             {t('friends.list')} — {data?.friends.length ?? 0}
-          </h3>
+          </h2>
           {data && data.friends.length === 0 && <p className="muted small">{t('friends.none')}</p>}
           {data?.friends.map((p) => (
             <PersonRow key={p.id} p={p}>

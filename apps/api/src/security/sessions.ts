@@ -103,6 +103,11 @@ export class SessionService {
     return out.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
   }
 
+  /** Is this login session still valid? (used to stop push notifications to a device whose login expired) */
+  async isLive(sid: string): Promise<boolean> {
+    return (await this.kv.get(this.key(sid))) !== null;
+  }
+
   async revoke(userId: string, sid: string): Promise<void> {
     await this.kv.del(this.key(sid));
     await this.kv.srem(this.userKey(userId), sid);

@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import type { PublishSource, VoiceAdmin } from '../livekit';
+import type { PushResult, PushSender, PushTarget, Vapid } from '../push';
 
 /** Builds a multipart/form-data body with one file field (what browsers send for FormData). */
 export function multipartFile(filename: string, data: Buffer, contentType = 'application/octet-stream', field = 'file') {
@@ -98,5 +99,24 @@ export class FakeVoiceAdmin implements VoiceAdmin {
   reset() {
     this.calls = [];
     this.broken = false;
+  }
+}
+
+/** Records what would be pushed instead of calling the browser vendors. */
+export class FakePushSender implements PushSender {
+  sent: Array<{ target: PushTarget; payload: string; ttlSec: number; urgency: string }> = [];
+  /** answer every send with this result */
+  result: PushResult = 'ok';
+  async send(target: PushTarget, payload: string, _vapid: Vapid, opts: { ttlSec: number; urgency: 'normal' | 'high' }): Promise<PushResult> {
+    this.sent.push({ target, payload, ttlSec: opts.ttlSec, urgency: opts.urgency });
+    return this.result;
+  }
+  reset() {
+    this.sent = [];
+    this.result = 'ok';
+  }
+  /** decoded payloads, newest last */
+  get payloads(): Array<{ kind: string; title: string; body: string; url: string; tag: string }> {
+    return this.sent.map((s) => JSON.parse(s.payload));
   }
 }

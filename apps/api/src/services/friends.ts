@@ -4,6 +4,7 @@ import { friendships, userBlocks, users } from '../db/schema';
 import { badRequest, forbidden } from '../lib/errors';
 import { hit } from '../security/rate-limit';
 import { getSetting } from './common';
+import * as push from './push';
 
 export interface PersonRef {
   id: string;
@@ -150,6 +151,7 @@ export async function sendRequest(ctx: AppContext, me: string, targetId: string)
   const p = pairOf(me, targetId);
   await ctx.db.insert(friendships).values({ ...p, requestedBy: me, createdAt: new Date(ctx.now()) }).onConflictDoNothing();
   notify(ctx, [me, targetId]);
+  push.notify(ctx, [targetId], 'friend', '/dm/friends');
   const [now] = await ctx.db.select().from(friendships).where(pairWhere(me, targetId));
   return { status: now?.status === 'accepted' ? 'friends' : 'pending' };
 }

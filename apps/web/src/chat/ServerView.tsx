@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { Permission, has } from '@kenareham/shared';
@@ -10,7 +10,8 @@ import { useNav } from './AppShell';
 import { ChatView, type JumpRequest } from './ChatView';
 import { CreateChannelModal, InviteModal, MemberModal } from './Modals';
 import { SearchPanel } from './SearchPanel';
-import { ServerSettings } from './ServerSettings';
+
+const ServerSettings = lazy(() => import('./ServerSettings').then((m) => ({ default: m.ServerSettings })));
 import { ThreadPanel } from './ThreadPanel';
 import { VoiceChannelView } from '../voice/VoiceChannelView';
 import { PeopleInRoom, useServerVoice } from '../voice/VoiceUI';
@@ -259,7 +260,7 @@ export function ServerView() {
         </div>
       </aside>
 
-      <section className="main">
+      <main className="main" id="main" tabIndex={-1}>
         {activeChannel?.type === 'voice' ? (
           <VoiceChannelView
             key={activeChannel.id}
@@ -291,12 +292,12 @@ export function ServerView() {
         ) : (
           <div className="empty">
             <div>
-              <div className="big gold-text">{detail.server.name}</div>
+              <h1 className="big gold-text">{detail.server.name}</h1>
               <p>{t('chat.noChannels')}</p>
             </div>
           </div>
         )}
-      </section>
+      </main>
 
       {panel?.kind === 'thread' && activeChannel?.type === 'text' && panel.channelId === activeChannel.id && (
         <ThreadPanel key={panel.id} threadId={panel.id} channel={activeChannel} serverId={serverId} me={user} members={members} onClose={() => setPanel(null)} />
@@ -319,21 +320,25 @@ export function ServerView() {
         />
       )}
       <aside className={`members${membersOpen ? ' open' : ''}${panel && (panel.kind === 'search' || panel.channelId === activeChannel?.id) ? ' hidden-by-panel' : ''}`} aria-label={t('chat.members')}>
-        <h4>
+        <h2>
           {t('chat.online')} — {onlineMembers.length}
-        </h4>
+        </h2>
         {onlineMembers.map((m) => renderMember(m))}
         {offlineMembers.length > 0 && (
-          <h4>
+          <h2>
             {t('chat.offline')} — {offlineMembers.length}
-          </h4>
+          </h2>
         )}
         {offlineMembers.map((m) => renderMember(m, true))}
       </aside>
 
       {modal === 'invite' && <InviteModal serverId={serverId} onClose={() => setModal(null)} />}
       {modal === 'channel' && <CreateChannelModal serverId={serverId} detail={detail} parentId={channelParent} onClose={() => setModal(null)} />}
-      {modal === 'settings' && <ServerSettings serverId={serverId} detail={detail} members={members} onClose={() => setModal(null)} />}
+      {modal === 'settings' && (
+        <Suspense fallback={null}>
+          <ServerSettings serverId={serverId} detail={detail} members={members} onClose={() => setModal(null)} />
+        </Suspense>
+      )}
       {member && <MemberModal serverId={serverId} detail={detail} member={member} me={user} onClose={() => setMember(null)} />}
     </>
   );

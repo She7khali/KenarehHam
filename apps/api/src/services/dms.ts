@@ -5,6 +5,7 @@ import { HttpError, badRequest, forbidden, isUniqueViolation, notFound } from '.
 import { newId } from '../lib/ids';
 import { hit } from '../security/rate-limit';
 import { channelAccess, isDmType, type ChannelAccess } from './access';
+import * as push from './push';
 import { removeBlobs } from './attachments';
 import { areFriends, dropFriendship, friendsRequired, isBlockedEitherWay, relationsOf, rowsOf, sharesServer, type Relation } from './friends';
 
@@ -330,6 +331,7 @@ export async function afterDmMessage(ctx: AppContext, access: ChannelAccess, aut
     .set({ hiddenAt: null })
     .where(and(eq(dmParticipants.channelId, access.channel.id), isNotNull(dmParticipants.hiddenAt)));
   for (const id of ids) ctx.rt.toUser(id, 'dm.activity', { channelId: access.channel.id, messageId, authorId });
+  push.notify(ctx, ids.filter((id) => id !== authorId), 'dm', `/dm/${access.channel.id}`);
 }
 
 // ---------------------------------------------------------------------------

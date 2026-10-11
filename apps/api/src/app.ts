@@ -8,6 +8,8 @@ import { authRoutes } from './http/routes-auth';
 import { serverRoutes } from './http/routes-servers';
 import { dmRoutes } from './http/routes-dms';
 import { voiceRoutes } from './http/routes-voice';
+import { pushRoutes } from './http/routes-push';
+import * as push from './services/push';
 import { attachRealtime } from './realtime';
 import { adminRoutes } from './http/routes-admin';
 import { publicRoutes } from './http/routes-public';
@@ -30,7 +32,10 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   // Realtime (Socket.IO) shares the HTTP server and the session cookie.
   const rt = attachRealtime(app, ctx);
   ctx.rt = rt;
-  ctx.sessions.onRevoke = (_userId, sid) => rt.disconnectSession(sid);
+  ctx.sessions.onRevoke = (_userId, sid) => {
+    rt.disconnectSession(sid);
+    void push.dropSession(ctx, sid).catch(() => {}); // a logged-out device stops getting notifications
+  };
   app.addHook('onClose', async () => {
     await rt.close();
   });
@@ -92,6 +97,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       await api.register(serverRoutes(ctx));
       await api.register(dmRoutes(ctx));
       await api.register(voiceRoutes(ctx));
+      await api.register(pushRoutes(ctx));
       await api.register(adminRoutes(ctx));
     },
     { prefix: '/api' },

@@ -15,6 +15,8 @@ export interface Realtime {
   dropServer(serverId: string): Promise<void>;
   disconnectSession(sid: string): void;
   onlineUserIds(serverId: string): Promise<string[]>;
+  /** Does this person have the app open and visible right now? (then a push notification would only be noise) */
+  isUserActive(userId: string): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -31,6 +33,9 @@ export const noopRealtime: Realtime = {
   disconnectSession() {},
   async onlineUserIds() {
     return [];
+  },
+  async isUserActive() {
+    return false;
   },
   async close() {},
 };

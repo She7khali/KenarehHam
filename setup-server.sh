@@ -31,6 +31,7 @@
 #   --skip-auto-updates  do not enable automatic security updates
 #   --skip-dns-check     do not compare the domain's DNS with this server's public IP
 #   --no-start           configure only; do not build or start the containers
+#   --fresh              ERASE an earlier installation's data (database, files) and start clean
 #   --dry-run            print every command instead of running it
 #   -h, --help           show this help
 # =============================================================================
@@ -54,6 +55,7 @@ DO_FAIL2BAN=1
 DO_AUTO_UPDATES=1
 DO_DNS_CHECK=1
 DO_START=1
+DO_FRESH=0
 
 usage() { sed -n '2,/^# ====.*$/p' "$0" | sed '1d;$d' | sed 's/^# \{0,1\}//'; }
 
@@ -70,6 +72,7 @@ while [[ $# -gt 0 ]]; do
     --skip-auto-updates) DO_AUTO_UPDATES=0; shift ;;
     --skip-dns-check) DO_DNS_CHECK=0; shift ;;
     --no-start) DO_START=0; shift ;;
+    --fresh) DO_FRESH=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
@@ -155,9 +158,28 @@ detect_os() {
   PKG="${KN_PKG:-$PKG}" # test hook
 }
 
+# A fresh Ubuntu/Debian installs updates in the background for the first minutes and holds the package lock; wait for it
+# (and say so) instead of failing. apt itself also waits up to 10 minutes (DPkg::Lock::Timeout).
+APT_WAITED=0
+wait_for_package_lock() {
+  [[ "$PKG" == apt && "$DRY_RUN" != 1 && "$APT_WAITED" == 0 ]] || return 0
+  APT_WAITED=1
+  command -v fuser >/dev/null 2>&1 || return 0
+  local lock deadline=$((SECONDS + 600)) told=0
+  for lock in /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock; do
+    while [[ -e "$lock" ]] && fuser "$lock" >/dev/null 2>&1; do
+      if (( told == 0 )); then info "Waiting for the system's automatic updates to finish (they hold the package lock; usually a few minutes)..."; told=1; fi
+      (( SECONDS < deadline )) || die "The package manager is still locked after 10 minutes. Run 'sudo systemctl stop unattended-upgrades' (or reboot) and run this script again."
+      sleep 5
+    done
+  done
+  return 0
+}
+
 pkg_install() {
+  wait_for_package_lock
   case "$PKG" in
-    apt) run env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends "$@" ;;
+    apt) run env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends "$@" ;;
     dnf) run dnf install -y "$@" ;;
     yum) run yum install -y "$@" ;;
     *) die "No supported package manager found; install these yourself: $*" ;;
@@ -172,9 +194,47 @@ public_ip() {
   curl -fsS --max-time 6 https://api.ipify.org 2>/dev/null || curl -fsS --max-time 6 https://ifconfig.me 2>/dev/null || true
 }
 
-port_in_use() { # port_in_use 443
+port_in_use() { # port_in_use 443 [udp]
   command -v ss >/dev/null 2>&1 || return 1
-  ss -ltnH 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$1$"
+  local flags=-ltnH; [[ "${2:-tcp}" == udp ]] && flags=-lunH
+  ss "$flags" 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$1$"
+}
+
+# Accept what people paste from a browser ("https://Chat.Example.com/") and reduce it to the host name.
+clean_host() {
+  local h="$1"
+  h="${h#http://}"; h="${h#https://}"; h="${h%%/*}"; h="${h%.}"
+  printf '%s' "$h" | tr '[:upper:]' '[:lower:]'
+}
+
+# A value copied from instructions ("VM_IP", "<your-domain>") is not an address. Checked before anything is installed.
+validate_host_input() {
+  [[ -n "$DOMAIN" ]] || return 0
+  DOMAIN="$(clean_host "$DOMAIN")"
+  if [[ "$DOMAIN" == *"<"* || "$DOMAIN" == *">"* || "$DOMAIN" == *"_"* || "$DOMAIN" == *" "* || "$DOMAIN" =~ ^(your|my|vm|server)[-.]?(domain|ip|server|address|host)([-.]|$) || "$DOMAIN" =~ ^(ip|domain|address|host)$ ]]; then
+    die "'$DOMAIN' looks like a placeholder from the instructions, not a real address. Use the server's actual IP (for example 192.168.1.10) or domain name (for example chat.example.com)."
+  fi
+  [[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die "'$DOMAIN' is not a valid host name or IP address."
+  if [[ -n "$NODE_IP" ]] && ! valid_ipv4 "$NODE_IP"; then die "--node-ip '$NODE_IP' is not an IPv4 address."; fi
+  if [[ -n "$SSH_PORT" && ! "$SSH_PORT" =~ ^[0-9]+$ ]]; then die "--ssh-port '$SSH_PORT' is not a number."; fi
+  return 0
+}
+
+# Is Kenareham's own stack running here? (Then its ports are not a conflict.)
+own_stack_running() {
+  command -v docker >/dev/null 2>&1 && [[ -n "$(docker compose ps -q caddy 2>/dev/null)" ]]
+}
+
+# Data volumes from an earlier installation of this folder, when this folder has no secrets for them.
+leftover_volume() {
+  command -v docker >/dev/null 2>&1 || return 1
+  [[ -f deploy/secrets/db_password && -f deploy/secrets/master_key ]] && return 1
+  local project vol
+  project="$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
+  for vol in "${COMPOSE_PROJECT_NAME:-$project}_pg_data" kenareham_pg_data; do
+    if docker volume inspect "$vol" >/dev/null 2>&1; then echo "$vol"; return 0; fi
+  done
+  return 1
 }
 
 # ---------- 1. preflight -------------------------------------------------------
@@ -200,9 +260,28 @@ preflight() {
   elif (( free_gb < 20 )); then warn "${free_gb} GB free on /: plan for growth (uploads, database, backups)."
   else ok "${free_gb} GB free disk space"; fi
 
-  # On a re-run the ports are held by Kenareham's own Caddy container: that is fine, it is replaced when the stack is updated.
+  # Data from an earlier installation of this folder without its secrets: new secrets would not open that database.
+  local left; left="$(leftover_volume || true)"
+  if [[ -n "$left" ]]; then
+    if [[ "$DO_FRESH" == 1 ]]; then
+      warn "An earlier installation's data was found ($left) and --fresh was given: it will be ERASED."
+      if [[ "$ASSUME_YES" != 1 && -t 0 ]]; then
+        local typed; read -rp "   Type ERASE to delete the old database and uploaded files: " typed
+        [[ "$typed" == ERASE ]] || die "Cancelled: nothing was deleted."
+      fi
+      if [[ "$DRY_RUN" == 1 ]]; then info "[dry-run] docker compose down -v"; else docker compose down -v --remove-orphans; fi
+      ok "Old data erased"
+    else
+      die "Docker already holds a database from an earlier installation of this folder ($left), but deploy/secrets is missing.
+   New secrets would not match it, and a new master key would make its encrypted data unreadable. Either:
+     - restore the old deploy/secrets folder and .env, or
+     - start clean (DELETES the old database and uploaded files):  sudo ./setup-server.sh --fresh"
+    fi
+  fi
+
+  # On a re-run the ports are held by Kenareham's own containers: that is fine, they are replaced when the stack is updated.
   local own_stack=0
-  if command -v docker >/dev/null 2>&1 && [[ -n "$(docker compose ps -q caddy 2>/dev/null)" ]]; then own_stack=1; fi
+  if own_stack_running; then own_stack=1; fi
   for p in 80 443; do
     if port_in_use "$p" && [[ "$own_stack" != 1 ]]; then
       local who; who=$(ss -ltnpH 2>/dev/null | awk -v p=":$p" '$4 ~ p"$" {print $6}' | head -1)
@@ -210,9 +289,47 @@ preflight() {
     fi
   done
   if [[ "$own_stack" == 1 ]]; then ok "Ports 80 and 443 are held by this Kenareham installation (it will be updated)"; else ok "Ports 80 and 443 are free"; fi
+  # LiveKit (voice/video) listens on the host itself.
+  if [[ "$own_stack" != 1 ]]; then
+    for p in 7880 7881; do port_in_use "$p" && die "Port $p (voice/video) is already in use by another program. Stop it and run again."; done
+    port_in_use 3478 udp && die "UDP port 3478 (voice/video relay) is already in use by another program (a TURN/STUN server?). Stop it and run again."
+  fi
 
   if curl -fsS --max-time 8 -o /dev/null https://download.docker.com 2>/dev/null; then ok "Internet access"; else
     warn "Cannot reach download.docker.com. If this server has no internet, install Docker by hand and use --skip-docker."
+  fi
+
+  check_clock
+  ensure_swap
+}
+
+# Wrong clocks break HTTPS certificates (Let's Encrypt and the internal CA) and login sessions.
+check_clock() {
+  command -v timedatectl >/dev/null 2>&1 || return 0
+  local synced; synced="$(timedatectl show -p NTPSynchronized --value 2>/dev/null || true)"
+  if [[ "$synced" == yes ]]; then ok "Clock is synchronized"; return; fi
+  [[ "$synced" == no ]] || return 0
+  warn "The clock is not synchronized with a time server. Turning time synchronization on."
+  run timedatectl set-ntp true || warn "Could not enable time synchronization: check the date with 'timedatectl'."
+}
+
+# Building the web app and the API needs more memory than a 2 GB server has: add a swap file so the build is not killed.
+ensure_swap() {
+  [[ -r /proc/meminfo ]] || return 0
+  local mem_mb swap_mb free_gb
+  mem_mb=$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)
+  swap_mb=$(awk '/SwapTotal/ {printf "%d", $2/1024}' /proc/meminfo)
+  (( mem_mb < 3500 && swap_mb < 512 )) || return 0
+  free_gb=$(df -P / | awk 'NR==2 {printf "%d", $4/1024/1024}')
+  (( free_gb >= 12 )) || return 0
+  [[ -e /swapfile ]] && return 0
+  if confirm "Only $mem_mb MB RAM and no swap: create a 2 GB swap file so the build does not run out of memory?" y; then
+    run fallocate -l 2G /swapfile || run dd if=/dev/zero of=/swapfile bs=1M count=2048
+    run chmod 600 /swapfile
+    run mkswap /swapfile
+    run swapon /swapfile
+    if [[ "$DRY_RUN" != 1 ]] && ! grep -q '^/swapfile ' /etc/fstab; then echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi
+    ok "2 GB swap file created"
   fi
 }
 
@@ -290,13 +407,14 @@ setup_firewall() {
   detect_ssh_port
   info "SSH port to keep open: $SSH_PORT"
 
-  # Ports: web (80/443, 443/udp = HTTP/3), voice/video (TURN 3478/udp, TCP fallback 7881, media 50000-50100/udp)
+  # Ports: web (80/443, 443/udp = HTTP/3), voice/video (TURN 3478/udp, TCP fallback 7881, media 50000-50100/udp, TURN relay 50200-50300/udp)
+  # Keep the voice ports in step with install.sh (livekit.yaml).
   if [[ "$PKG" == apt ]]; then
     command -v ufw >/dev/null 2>&1 || pkg_install ufw
     if [[ "$DRY_RUN" != 1 ]] && ufw status 2>/dev/null | grep -q "Status: active"; then
       info "ufw is already active: adding the Kenareham rules to it"
     elif ! confirm "Enable the ufw firewall (SSH on port $SSH_PORT stays open)?" y; then
-      warn "Firewall left unchanged. Open these ports yourself: $SSH_PORT/tcp 80/tcp 443/tcp 443/udp 3478/udp 7881/tcp 50000:50100/udp"
+      warn "Firewall left unchanged. Open these ports yourself: $SSH_PORT/tcp 80/tcp 443/tcp 443/udp 3478/udp 7881/tcp 50000:50100/udp 50200:50300/udp"
       return
     fi
     run ufw default deny incoming
@@ -308,17 +426,18 @@ setup_firewall() {
     run ufw allow 3478/udp comment 'Kenareham TURN'
     run ufw allow 7881/tcp comment 'Kenareham media TCP fallback'
     run ufw allow 50000:50100/udp comment 'Kenareham media'
+    run ufw allow 50200:50300/udp comment 'Kenareham TURN relay'
     # Caddy (in a container) talks to LiveKit on the host through Docker's private networks only.
     run ufw allow from 172.16.0.0/12 to any port 7880 proto tcp comment 'LiveKit signaling (Docker networks only)'
     run ufw --force enable
     ok "ufw is active"
   elif command -v firewall-cmd >/dev/null 2>&1; then
     run firewall-cmd --permanent --add-port="$SSH_PORT/tcp"
-    for p in 80/tcp 443/tcp 443/udp 3478/udp 7881/tcp 50000-50100/udp; do run firewall-cmd --permanent --add-port="$p"; done
+    for p in 80/tcp 443/tcp 443/udp 3478/udp 7881/tcp 50000-50100/udp 50200-50300/udp; do run firewall-cmd --permanent --add-port="$p"; done
     run firewall-cmd --reload
     ok "firewalld rules added"
   else
-    warn "No supported firewall tool found. Open these ports yourself: $SSH_PORT/tcp 80/tcp 443/tcp 443/udp 3478/udp 7881/tcp 50000-50100/udp"
+    warn "No supported firewall tool found. Open these ports yourself: $SSH_PORT/tcp 80/tcp 443/tcp 443/udp 3478/udp 7881/tcp 50000-50100/udp 50200-50300/udp"
   fi
   info "Note: only ports 80 and 443 are published by Docker; the database, Redis and the API are never reachable from outside."
 }
@@ -392,12 +511,24 @@ choose_mode_and_domain() {
   fi
   [[ "$MODE" == public || "$MODE" == lan ]] || die "--mode must be 'public' or 'lan'."
 
+  if [[ -z "$DOMAIN" && "$MODE" == lan ]]; then
+    # No name given: clients can use this machine's own address.
+    DOMAIN="$(primary_ip)"
+    if [[ -n "$DOMAIN" ]]; then
+      if [[ "$ASSUME_YES" == 1 || ! -t 0 ]]; then info "No --domain given: using this machine's address $DOMAIN"
+      else
+        local answer; read -rp "   Hostname or IP clients will use [$DOMAIN]: " answer
+        DOMAIN="${answer:-$DOMAIN}"
+      fi
+    fi
+  fi
   if [[ -z "$DOMAIN" ]]; then
     [[ "$ASSUME_YES" == 1 || ! -t 0 ]] && die "--domain is required when running unattended."
     if [[ "$MODE" == public ]]; then read -rp "   Domain name (e.g. chat.example.com): " DOMAIN
     else read -rp "   Hostname or IP clients will use (e.g. 192.168.1.10): " DOMAIN; fi
   fi
   [[ -n "$DOMAIN" ]] || die "A domain/hostname is required."
+  validate_host_input
 
   if [[ "$MODE" == public ]]; then
     valid_ipv4 "$DOMAIN" && die "Public mode needs a domain name, not an IP address (use --mode lan for a bare IP)."
@@ -425,7 +556,11 @@ check_dns() {
 }
 
 run_installer() {
-  if [[ -f .env ]]; then return; fi
+  if [[ -f .env ]]; then
+    # Keeps .env and the secrets; rewrites deploy/livekit/livekit.yaml so config changes in a newer version apply.
+    [[ "$DRY_RUN" == 1 ]] || bash ./install.sh --if-missing >/dev/null
+    return
+  fi
   if [[ "$DRY_RUN" == 1 ]]; then
     info "[dry-run] KENAREHAM_MODE=$MODE KENAREHAM_DOMAIN=$DOMAIN KENAREHAM_NODE_IP=${NODE_IP:-} ./install.sh --if-missing"
     info "          would create .env, deploy/secrets/* (random passwords + master key) and deploy/livekit/livekit.yaml"
@@ -445,6 +580,7 @@ start_stack() {
     if [[ "$DRY_RUN" != 1 ]]; then
       docker compose ps || true
       docker compose logs --tail 40 || true
+      bash ./kenareham.sh diagnose || true
     fi
     die "Starting the containers failed. The log above shows why; fix it and run this script again."
   fi
@@ -467,12 +603,13 @@ wait_until_ready() {
     [[ "$st" == healthy ]] && break
     if [[ "$st" == exited || "$st" == dead || "$st" == unhealthy ]]; then
       docker compose logs --tail 40 api || true
+      bash ./kenareham.sh diagnose || true
       die "The API is $st. See the log above (a common cause: a wrong or unreadable secret file)."
     fi
     printf '   waiting for the API (%s)...\r' "$st"
     sleep 3
   done
-  [[ "$(service_health api)" == healthy ]] || { docker compose logs --tail 40 api || true; die "The API did not become healthy within 3 minutes."; }
+  [[ "$(service_health api)" == healthy ]] || { docker compose logs --tail 40 api || true; bash ./kenareham.sh diagnose || true; die "The API did not become healthy within 3 minutes."; }
   ok "API is healthy                       "
 
   # Through the reverse proxy, as a browser would reach it (certificate checks skipped: it may still be being issued).
@@ -481,6 +618,16 @@ wait_until_ready() {
   if [[ "$body" == *'"status":"ok"'* ]]; then ok "HTTPS entrance answers at https://$DOMAIN"; else
     warn "The API is up but https://$DOMAIN did not answer yet. Caddy may still be getting the certificate."
     warn "Check:  docker compose logs caddy"
+  fi
+
+  # Voice and video need LiveKit on the host (it is not behind Caddy's health check).
+  local lk=0
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if curl -fsS --max-time 3 http://127.0.0.1:7880/ >/dev/null 2>&1; then lk=1; break; fi
+    sleep 2
+  done
+  if [[ "$lk" == 1 ]]; then ok "Voice/video server (LiveKit) answers"; else
+    warn "LiveKit did not answer on port 7880: voice and video will not work. Check:  docker compose logs livekit"
   fi
 }
 
@@ -503,13 +650,24 @@ print_summary() {
   echo "   ${BOLD}Back this up now, somewhere safe and offline:${RESET}  $SCRIPT_DIR/deploy/secrets/master_key"
   echo "   Without it the stored messages cannot be decrypted, and it cannot be recovered."
   echo
-  echo "   Manage the server:  ./kenareham.sh status | logs | update | doctor"
+  echo "   Manage the server:  ./kenareham.sh status | logs | update | doctor | diagnose"
+  if [[ "$MODE" == public ]]; then
+    echo
+    echo "   ${BOLD}Provider firewall:${RESET} many VPS providers (Hetzner, AWS, Azure, Oracle, ...) have their own firewall in front of the server."
+    echo "   Allow there too: 80/tcp 443/tcp 443/udp 3478/udp 7881/tcp 50000-50100/udp 50200-50300/udp (plus SSH)."
+    echo "   Without the voice ports people can join a call but hear nothing."
+  fi
   if [[ "$MODE" == lan ]]; then
     echo
     echo "   LAN mode: every device must trust the internal certificate once."
     echo "   Export it with  ./kenareham.sh ca  and install kenareham-root-ca.crt on the devices."
   fi
   [[ "$DRY_RUN" == 1 ]] && echo && echo "   ${YELLOW}This was a dry run: nothing was changed.${RESET}"
+  if [[ "$DRY_RUN" != 1 && "$DO_START" == 1 ]]; then
+    echo
+    echo "   Final check (./kenareham.sh doctor):"
+    bash ./kenareham.sh doctor 2>&1 | sed 's/^/   /' || warn "The check found problems: read the lines marked above, then run  ./kenareham.sh doctor  after fixing."
+  fi
   true
 }
 
@@ -522,6 +680,7 @@ main() {
   fi
   printf '%sKenareham server setup%s%s\n' "$GOLD$BOLD" "$RESET" "$([[ "$DRY_RUN" == 1 ]] && echo '  (dry run)')"
 
+  validate_host_input # a wrong --domain is reported now, before anything is installed
   preflight
   install_docker
   configure_docker_daemon

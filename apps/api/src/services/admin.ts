@@ -239,6 +239,8 @@ export async function getAdminSettings(ctx: AppContext) {
     dmRequiresFriends: await getSetting<boolean>(ctx.db, 'dm_requires_friends', true),
     /** people allowed in one voice room or call at the same time */
     voiceMaxParticipants: await getSetting<number>(ctx.db, 'voice_max_participants', 25),
+    /** web push notifications (they pass through the browser vendors' push services, with empty messages) */
+    pushEnabled: await getSetting<boolean>(ctx.db, 'push_enabled', true),
     /** is a LiveKit server configured for this API? */
     voiceAvailable: !!ctx.config.livekit,
     /** platform-wide ceiling for message retention; null = no ceiling */
@@ -253,6 +255,7 @@ export interface SettingsPatch {
   scanUploads?: boolean;
   dmRequiresFriends?: boolean;
   voiceMaxParticipants?: number;
+  pushEnabled?: boolean;
   retentionMaxDays?: number | null;
 }
 
@@ -265,6 +268,7 @@ export async function updateAdminSettings(ctx: AppContext, actor: Actor, input: 
   }
   if (input.scanUploads !== undefined) changes.scan_uploads = input.scanUploads;
   if (input.dmRequiresFriends !== undefined) changes.dm_requires_friends = input.dmRequiresFriends;
+  if (input.pushEnabled !== undefined) changes.push_enabled = input.pushEnabled;
   if (input.voiceMaxParticipants !== undefined) {
     if (!Number.isInteger(input.voiceMaxParticipants) || input.voiceMaxParticipants < 2 || input.voiceMaxParticipants > 100) throw badRequest('validation', 'A room holds 2 to 100 people.');
     changes.voice_max_participants = input.voiceMaxParticipants;

@@ -23,7 +23,11 @@ export function getTheme(): Theme {
   return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 }
 
+/** colour of the browser's address bar / the installed app's title bar */
+const BAR: Record<Theme, string> = { dark: '#0a0a0c', light: '#faf6ea' };
+
 export function applyTheme(t: Theme) {
   document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', BAR[t]);
   safeSet(KEY, t);
 }

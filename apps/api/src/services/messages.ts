@@ -8,6 +8,7 @@ import { MAX_MESSAGE_CHARS, extractMentions, searchWords, snippet } from '../lib
 import { newId } from '../lib/ids';
 import { hit } from '../security/rate-limit';
 import { channelAccess, channelPermsFor, isDmType, loadEffectiveOverwrites, loadMember, requirePerm, type ChannelAccess } from './access';
+import * as push from './push';
 import { afterDmMessage, assertDmWritable } from './dms';
 import { attachmentIdsOf, attachmentsByMessage, claimAttachments, removeBlobs, type AttachmentDto } from './attachments';
 
@@ -247,6 +248,8 @@ export async function sendMessage(ctx: AppContext, userId: string, channelId: st
   ctx.rt.toChannel(channelId, 'message.new', broadcast);
   if (access.participantIds) await afterDmMessage(ctx, access, userId, id);
   for (const uid of mentioned) ctx.rt.toUser(uid, 'mention', { serverId: access.channel.serverId, channelId, messageId: id });
+  // in a direct message the 'dm' notification already covers it
+  if (access.channel.serverId) push.notify(ctx, mentioned, 'mention', `/s/${access.channel.serverId}/${channelId}`);
   const [mine] = await toDtos(ctx, [row], userId);
   return mine;
 }
