@@ -6,6 +6,7 @@ import { newId } from '../lib/ids';
 import { hit } from '../security/rate-limit';
 import { channelAccess, isDmType, type ChannelAccess } from './access';
 import { removeBlobs } from './attachments';
+import { areFriends, dropFriendship, friendsRequired, isBlockedEitherWay, relationsOf, rowsOf, sharesServer, type Relation } from './friends';
 
 export const MAX_GROUP_MEMBERS = 10;
 export const MAX_GROUP_NAME = 60;
@@ -15,6 +16,10 @@ export interface PersonDto {
   id: string;
   username: string;
   displayName: string;
+}
+
+export interface PersonWithRelation extends PersonDto {
+  relation: Relation;
 }
 
 export interface DmDto {
@@ -39,39 +44,22 @@ const generic = () => forbidden('dm_unavailable', 'You cannot message this perso
 // who may message whom
 // ---------------------------------------------------------------------------
 
-export async function isBlockedEitherWay(ctx: AppContext, a: string, b: string): Promise<boolean> {
-  const rows = await ctx.db
-    .select({ x: userBlocks.blockerId })
-    .from(userBlocks)
-    .where(sql`(${userBlocks.blockerId} = ${a} AND ${userBlocks.blockedId} = ${b}) OR (${userBlocks.blockerId} = ${b} AND ${userBlocks.blockedId} = ${a})`)
-    .limit(1);
-  return rows.length > 0;
-}
-
-async function sharesServer(ctx: AppContext, a: string, b: string): Promise<boolean> {
-  const res = await ctx.db.execute(
-    sql`SELECT 1 FROM server_members x JOIN server_members y ON y.server_id = x.server_id WHERE x.user_id = ${a} AND y.user_id = ${b} LIMIT 1`,
-  );
-  return rowsOf(res).length > 0;
-}
-
-/** drizzle returns different shapes for node-postgres and PGlite */
-function rowsOf(res: unknown): unknown[] {
-  const r = res as { rows?: unknown[] } | unknown[];
-  return Array.isArray(r) ? r : (r.rows ?? []);
-}
-
-/** Same generic error for "no such user", "disabled", "not in a shared server" and "blocked", so none of them is revealed. */
+/**
+ * Same generic error for "no such user", "disabled", "blocked", "not friends" and "no shared server", so none of them is revealed.
+ * New conversations need a friendship unless the platform setting is switched off (then a shared server is enough).
+ */
 export async function assertCanDm(ctx: AppContext, me: string, target: string): Promise<void> {
   if (me === target) throw badRequest('dm_self', 'You cannot message yourself.');
   const [u] = await ctx.db.select({ status: users.status }).from(users).where(eq(users.id, target));
   if (!u || u.status !== 'active') throw generic();
   if (await isBlockedEitherWay(ctx, me, target)) throw generic();
-  if (!(await sharesServer(ctx, me, target))) throw generic();
+  if (await friendsRequired(ctx)) {
+    if (!(await areFriends(ctx, me, target))) throw generic();
+  } else if (!(await sharesServer(ctx, me, target))) throw generic();
 }
 
 /** People you could start a conversation with: members of servers you are in, minus blocks either way. */
-export async function searchPeople(ctx: AppContext, me: string, q: string): Promise<PersonDto[]> {
+export async function searchPeople(ctx: AppContext, me: string, q: string): Promise<PersonWithRelation[]> {
   await hit(ctx.kv, `people:${me}`, 60, 60);
   const term = q.trim().toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`);
   if (!term) return [];
@@ -88,7 +76,9 @@ export async function searchPeople(ctx: AppContext, me: string, q: string): Prom
       )
     ORDER BY "displayName"
     LIMIT 20`);
-  return rowsOf(res) as PersonDto[];
+  const found = rowsOf(res) as PersonDto[];
+  const rel = await relationsOf(ctx, me, found.map((p) => p.id));
+  return found.map((p) => ({ ...p, relation: rel.get(p.id) ?? 'none' }));
 }
 
 // ---------------------------------------------------------------------------
@@ -361,6 +351,7 @@ export async function blockUser(ctx: AppContext, me: string, targetId: string): 
   if (!u) throw notFound('user_not_found');
   await hit(ctx.kv, `block:${me}`, 30, 3600);
   await ctx.db.insert(userBlocks).values({ blockerId: me, blockedId: targetId }).onConflictDoNothing();
+  await dropFriendship(ctx, me, targetId); // a block ends a friendship and cancels pending requests
 }
 
 export async function unblockUser(ctx: AppContext, me: string, targetId: string): Promise<void> {

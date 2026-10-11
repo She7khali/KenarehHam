@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context';
 import * as dms from '../services/dms';
+import * as friends from '../services/friends';
 import * as search from '../services/search';
 import { makeGuards } from './guards';
 
@@ -58,6 +59,26 @@ export function dmRoutes(ctx: AppContext) {
     app.get('/dms/:id/search', async (req) => {
       const q = z.object({ q: z.string().min(1).max(200), before: id.optional(), limit: z.coerce.number().int().min(1).max(50).default(25) }).parse(req.query);
       return search.searchDm(ctx, uid(req), sid.parse(req.params).id, q);
+    });
+
+    // ---- friends ----
+    app.get('/friends', async (req) => friends.listFriends(ctx, uid(req)));
+    app.post('/friends/requests', async (req, reply) => {
+      const body = z.object({ userId: id }).parse(req.body);
+      return reply.code(201).send(await friends.sendRequest(ctx, uid(req), body.userId));
+    });
+    app.post('/friends/requests/:id/accept', async (req, reply) => {
+      await friends.acceptRequest(ctx, uid(req), sid.parse(req.params).id);
+      return reply.code(204).send();
+    });
+    /** decline a request you received, or cancel one you sent */
+    app.delete('/friends/requests/:id', async (req, reply) => {
+      await friends.dropRequest(ctx, uid(req), sid.parse(req.params).id);
+      return reply.code(204).send();
+    });
+    app.delete('/friends/:id', async (req, reply) => {
+      await friends.removeFriend(ctx, uid(req), sid.parse(req.params).id);
+      return reply.code(204).send();
     });
 
     // ---- people and blocking ----

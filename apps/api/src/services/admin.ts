@@ -235,6 +235,8 @@ export async function getAdminSettings(ctx: AppContext) {
     registrationEnabled: await getSetting(ctx.db, 'registration_enabled', true),
     uploadMaxMb: await getSetting<number>(ctx.db, 'upload_max_mb', 25),
     scanUploads: await getSetting<boolean>(ctx.db, 'scan_uploads', false),
+    /** new conversations need a friendship (otherwise a shared server is enough) */
+    dmRequiresFriends: await getSetting<boolean>(ctx.db, 'dm_requires_friends', true),
     /** platform-wide ceiling for message retention; null = no ceiling */
     retentionMaxDays: await getSetting<number | null>(ctx.db, 'retention_max_days', null),
     scannerAvailable: ctx.scanner ? await ctx.scanner.ping() : false,
@@ -245,6 +247,7 @@ export interface SettingsPatch {
   registrationEnabled?: boolean;
   uploadMaxMb?: number;
   scanUploads?: boolean;
+  dmRequiresFriends?: boolean;
   retentionMaxDays?: number | null;
 }
 
@@ -256,6 +259,7 @@ export async function updateAdminSettings(ctx: AppContext, actor: Actor, input: 
     changes.upload_max_mb = input.uploadMaxMb;
   }
   if (input.scanUploads !== undefined) changes.scan_uploads = input.scanUploads;
+  if (input.dmRequiresFriends !== undefined) changes.dm_requires_friends = input.dmRequiresFriends;
   if (input.retentionMaxDays !== undefined) {
     if (input.retentionMaxDays !== null && (!Number.isInteger(input.retentionMaxDays) || input.retentionMaxDays < 1 || input.retentionMaxDays > 3650)) {
       throw badRequest('validation', 'Retention must be 1-3650 days, or empty for no limit.');

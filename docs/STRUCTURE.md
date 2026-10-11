@@ -6,7 +6,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 .
 ├── CLAUDE.md                  Rules + maintenance protocol for Claude (auto-read)
 ├── CHANGELOG.md               Per-version change log with weight tags
-├── package.json               Root: workspace scripts, version source of truth (0.5.0)
+├── package.json               Root: workspace scripts, version source of truth (0.5.1)
 ├── pnpm-workspace.yaml        Workspaces: apps/*, packages/*
 ├── pnpm-lock.yaml             Lockfile
 ├── tsconfig.base.json         Shared strict TS config
@@ -38,7 +38,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │   ├── tsup.config.ts     Bundles to dist/main.js; bundles @kenareham/shared, keeps PGlite external
 │   │   ├── drizzle.config.ts  drizzle-kit config
 │   │   ├── vitest.config.ts   Test config (each file boots its own PGlite)
-│   │   ├── drizzle/           Generated SQL migrations (0000_init, 0001_servers_and_messages, 0002_rich_chat, 0003_direct_messages + meta/). Commit them.
+│   │   ├── drizzle/           Generated SQL migrations (0000_init, 0001_servers_and_messages, 0002_rich_chat, 0003_direct_messages, 0004_friends + meta/). Commit them.
 │   │   └── src/
 │   │       ├── main.ts              Entry: load config, start, print setup token, graceful shutdown
 │   │       ├── bootstrap.ts         createRuntime(): db + kv + keyring + sessions + hasher -> AppContext
@@ -50,7 +50,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── crypto.ts            Keyring: AES-256-GCM seal/open, HKDF, rotation, blind index (+ .test.ts)
 │   │       ├── audit.ts             writeAudit (hash chain, advisory lock), verifyAuditChain, stableStringify
 │   │       ├── kv.ts                KV interface + MemoryKV (dev/tests) + RedisKV (prod)
-│   │       ├── db/schema.ts         Drizzle tables (24): users, referral_codes, referral_uses, password_resets, settings, audit_log, servers, server_members, roles, member_roles, channels, channel_overwrites, server_invites, server_bans, messages, read_states, message_reactions, message_mentions, threads, attachments, search_tokens, reports, dm_participants, user_blocks
+│   │       ├── db/schema.ts         Drizzle tables (25): users, referral_codes, referral_uses, password_resets, settings, audit_log, servers, server_members, roles, member_roles, channels, channel_overwrites, server_invites, server_bans, messages, read_states, message_reactions, message_mentions, threads, attachments, search_tokens, reports, dm_participants, user_blocks, friendships
 │   │       ├── db/client.ts         openDb(): node-postgres (prod) or PGlite (dev/tests); migrate()
 │   │       ├── lib/ids.ts           newId (ULID-style), randomCode, randomToken, sha256Hex
 │   │       ├── lib/errors.ts        HttpError helpers, isUniqueViolation
@@ -73,6 +73,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── services/search.ts blind-index search + reindexAll
 │   │       ├── services/reports.ts report a message, admin queue, resolve (audited)
 │   │       ├── services/dms.ts     direct messages: open/create, groups, hide, blocks, people search, send hooks
+│   │       ├── services/friends.ts friend requests, friendships, block and shared-server helpers
 │   │       ├── storage.ts          BlobStore (encrypted blobs on disk, GC listing)
 │   │       ├── scanner.ts          clamd INSTREAM client (optional antivirus)
 │   │       ├── jobs.ts             hourly in-API jobs: retention purge, upload/orphan GC, old reports
@@ -82,8 +83,8 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── http/routes-auth.ts    /auth/* endpoints
 │   │       ├── http/routes-servers.ts /me/servers, /servers/*, /channels/*, /invites/*, /messages/*
 │   │       ├── http/routes-admin.ts   /admin/* endpoints
-│   │       ├── http/routes-dms.ts     /dms/*, /people, /me/blocks/*
-│   │       └── test/                helpers.ts (+makeWorld), fakes.ts (multipart helper, fake clamd) + register, auth, admin, servers, messages, realtime, rich, uploads, search, reports, jobs, activity, dms tests (PGlite + real sockets). Unit tests sit beside source: crypto, lib, totp, access
+│   │       ├── http/routes-dms.ts     /dms/*, /friends/*, /people, /me/blocks/*
+│   │       └── test/                helpers.ts (+makeWorld), fakes.ts (multipart helper, fake clamd) + register, auth, admin, servers, messages, realtime, rich, uploads, search, reports, jobs, activity, dms, friends tests (PGlite + real sockets). Unit tests sit beside source: crypto, lib, totp, access
 │   ├── web/                   React 19 + Vite SPA
 │   │   ├── index.html, vite.config.ts (dev proxy /api and /socket.io -> :3000), tsconfig.json
 │   │   └── src/
@@ -94,7 +95,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── i18n.test.ts         Locale key/placeholder parity tests
 │   │       ├── i18n-usage.test.ts   Every t('key') used in source exists in en.json
 │   │       ├── socket.tsx           SocketProvider: one WebSocket, presence set, server/servers.changed/mention/report.new -> cache invalidation
-│   │       ├── chat/                Chat application: AppShell (rail + unread/mention badges, user menu, PageFrame), ServerView (sidebar, members, side panels), ChatView (timeline, read tracking, jump-to-message), MessageItem, Composer (attachments, mention autocomplete, reply bar), RichText + rich.ts (safe markdown-lite parser, tested), EmojiPicker/emoji.ts, ThreadPanel, SearchPanel, DmView (conversation list, new message/group dialog, details panel) + dm.ts (title/channel adapters, tested), useMessages (reducer + live events, tested), useMessageActions, Modals (join/create/invite/channel/member/report), ServerSettings (roles, channels+overwrites, invites, bans, retention)
+│   │       ├── chat/                Chat application: AppShell (rail + unread/mention badges, user menu, PageFrame), ServerView (sidebar, members, side panels), ChatView (timeline, read tracking, jump-to-message), MessageItem, Composer (attachments, mention autocomplete, reply bar), RichText + rich.ts (safe markdown-lite parser, tested), EmojiPicker/emoji.ts, ThreadPanel, SearchPanel, DmView (conversation list + Friends tab, new message/group dialog, details panel), FriendsPanel + useFriends (friend requests), dm.ts (title/channel adapters, tested), useMessages (reducer + live events, tested), useMessageActions, Modals (join/create/invite/channel/member/report), ServerSettings (roles, channels+overwrites, invites, bans, retention)
 │   │       ├── styles.css           All styling (CSS variables, logical properties for RTL)
 │   │       ├── locales/en.json, fa.json
 │   │       ├── components/ui.tsx    TextField, Alert, Modal, CopyButton, error translation, fmtDate
@@ -134,6 +135,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 | Uploads, encryption of files, ClamAV policy | `apps/api/src/services/uploads.ts`, `storage.ts`, `scanner.ts` |
 | Reports, search, retention jobs | `services/reports.ts`, `services/search.ts`, `jobs.ts` |
 | Direct messages (service, routes, UI) | `services/dms.ts`, `http/routes-dms.ts`, `apps/web/src/chat/DmView.tsx`, `dm.ts` |
+| Friends (requests, rules, UI) | `services/friends.ts`, `apps/web/src/chat/FriendsPanel.tsx`, `useFriends.ts` |
 | Chat UI pieces (message, composer, thread, search, rich text) | `apps/web/src/chat/` (`MessageItem`, `Composer`, `ThreadPanel`, `SearchPanel`, `rich.ts`, `useMessages.ts`) |
 | Colours / theme | `apps/web/src/styles.css` (CSS variables at the top) |
 | Audit hash chain | `apps/api/src/audit.ts` |

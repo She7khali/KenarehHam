@@ -124,6 +124,15 @@ export async function promote(t: TestApp, username: string, role: 'admin' | 'use
 
 export const meId = async (c: Client): Promise<string> => json(await c.get('/api/auth/me')).user.id;
 
+/** Make two people friends through the real request + accept flow. */
+export async function befriend(a: Client, aId: string, b: Client, bId: string): Promise<void> {
+  const req = await a.post('/api/friends/requests', { userId: bId });
+  if (req.statusCode !== 201) throw new Error(`friend request failed: ${req.body}`);
+  if (json(req).status === 'friends') return;
+  const acc = await b.post(`/api/friends/requests/${aId}/accept`);
+  if (acc.statusCode !== 204) throw new Error(`accept failed: ${acc.body}`);
+}
+
 /** A small world: platform owner, a server owned by "alice" (allowed to create servers), members bob and carol. */
 export interface World {
   admin: Client;

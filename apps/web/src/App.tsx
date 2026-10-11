@@ -37,6 +37,7 @@ export function App() {
 
       <Route element={user ? <AppShell /> : <Navigate to="/login" replace state={{ from: loc.pathname }} />}>
         <Route path="s/:serverId/:channelId?" element={<ServerView />} />
+        <Route path="dm/friends" element={<DmView mode="friends" />} />
         <Route path="dm/:channelId?" element={<DmView />} />
         <Route element={<PageFrame />}>
           <Route index element={<HomePage />} />

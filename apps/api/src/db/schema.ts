@@ -455,4 +455,26 @@ export const userBlocks = pgTable(
   (t) => [primaryKey({ columns: [t.blockerId, t.blockedId] }), index('user_blocks_blocked_idx').on(t.blockedId)],
 );
 
+/**
+ * Friend requests and friendships. One row per pair, ids sorted (low < high) so a pair can only exist once.
+ * 'pending' rows were requested by requestedBy; 'accepted' rows are friendships.
+ */
+export const friendships = pgTable(
+  'friendships',
+  {
+    lowId: text('low_id')
+      .notNull()
+      .references(() => users.id),
+    highId: text('high_id')
+      .notNull()
+      .references(() => users.id),
+    requestedBy: text('requested_by').notNull(),
+    /** pending | accepted */
+    status: text('status').notNull().default('pending'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    acceptedAt: ts('accepted_at'),
+  },
+  (t) => [primaryKey({ columns: [t.lowId, t.highId] }), index('friendships_high_idx').on(t.highId)],
+);
+
 export type DmParticipant = typeof dmParticipants.$inferSelect;

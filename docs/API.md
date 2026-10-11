@@ -1,4 +1,4 @@
-# HTTP API reference (v0.5.0)
+# HTTP API reference (v0.5.1)
 
 Base path `/api`. JSON in, JSON out. Errors: `{ "error": { "code": "snake_case", "message": "...", "issues"?: [{path,message}] } }`.
 Authentication: session cookie (`__Host-kn_session` over HTTPS, `kn_session` in dev), `HttpOnly; Secure; SameSite=Strict`.
@@ -87,21 +87,26 @@ A conversation is also a channel: message, reaction, attachment, read and report
 |---|---|---|
 | GET | `/dms` | `{dms:[Dm]}` open conversations, latest activity first. Dm: `{id, type:"dm"|"group_dm", name (group only), encryptionMode, ownerId, participants:[{id,username,displayName}], lastMessageId, lastReadId, unread (cap 99), createdAt}` |
 | GET | `/dms/:id` | one conversation (also when you closed it) |
-| POST | `/dms` | 1:1: `{userId}` finds or creates, re-opens for you; group: `{memberIds:[2..9], name?}`; optional `encryption` ("server"; "e2ee" -> 501 `e2ee_not_available`). 201. Errors: 403 `dm_unavailable` (same for every reason), 400 `dm_self`, `group_too_small`, `group_too_big`. 20 new conversations / hour |
+| POST | `/dms` | 1:1: `{userId}` finds or creates, re-opens for you; group: `{memberIds:[2..9], name?}`; optional `encryption` ("server"; "e2ee" -> 501 `e2ee_not_available`). 201. Errors: 403 `dm_unavailable` (same for every reason, including "not friends" when `dmRequiresFriends` is on), 400 `dm_self`, `group_too_small`, `group_too_big`. 20 new conversations / hour |
 | PATCH | `/dms/:id` | `{name}` group owner only (403 `not_group_owner`) |
 | POST | `/dms/:id/participants` | `{memberIds}` group owner only; each must be messageable by you; max 10 people |
 | DELETE | `/dms/:id/participants/:userId` | group owner removes someone (400 `use_leave` for yourself); they stop receiving messages at once |
 | POST | `/dms/:id/leave` | group only (400 `not_a_group` for 1:1); last person leaving deletes it |
 | POST | `/dms/:id/hide` | close for yourself only; a new message brings it back |
 | GET | `/dms/:id/search?q&before&limit` | whole-word search in that conversation |
-| GET | `/people?q=` | up to 20 people who share a server with you (username prefix or display-name substring), never yourself or blocked people; 60 / minute |
+| GET | `/friends` | `{friends, incoming, outgoing: [{id,username,displayName}], dmRequiresFriends}`; incoming = people who asked you, outgoing = people you asked |
+| POST | `/friends/requests` | `{userId}` -> 201 `{status:"pending"|"friends"}`. Needs a shared server and no block; asking someone who already asked you accepts; idempotent. 403 `friend_unavailable` (same for every reason), 400 `friend_self`; 20 / hour |
+| POST | `/friends/requests/:id/accept` | accept the request from user :id; 204, 400 `no_request` |
+| DELETE | `/friends/requests/:id` | decline a request you received or cancel one you sent; 204 even when there is none |
+| DELETE | `/friends/:id` | remove a friend (existing conversations stay); 204 |
+| GET | `/people?q=` | up to 20 people who share a server with you (username prefix or display-name substring), never yourself or blocked people, each with `relation` ("none", "friends", "pending_out", "pending_in"); 60 / minute |
 | GET | `/me/blocks` | `{blocked:[{id,username,displayName}]}` |
 | PUT / DELETE | `/me/blocks/:id` | block (idempotent, 204; 400 `block_self`, 404 `user_not_found`; 30 / hour) / unblock |
 
 ### Realtime (Socket.IO, path `/socket.io`, same session cookie, Origin must match)
 
 Client -> server: `channel.subscribe {channelId}` (ack `{ok}`), `channel.unsubscribe {channelId}`, `typing {channelId}` (max 1 per 2 s; needs SendMessages).
-Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId,threadId?}`, `reaction.update {messageId,channelId,emoji,userId,added}`, `mention` (to the mentioned user), `report.new {id,serverId}` and `report.resolved {id}` (to admins only), `dm.activity {channelId,messageId,authorId}` (to every participant of a conversation that got a message, subscribed or not), `dm.changed {channelId}` (conversation created, renamed, people changed), `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
+Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId,threadId?}`, `reaction.update {messageId,channelId,emoji,userId,added}`, `mention` (to the mentioned user), `report.new {id,serverId}` and `report.resolved {id}` (to admins only), `dm.activity {channelId,messageId,authorId}` (to every participant of a conversation that got a message, subscribed or not), `dm.changed {channelId}` (conversation created, renamed, people changed), `friend.changed {}` (a request or friendship involving you changed), `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
 More than 40 client events per 10 s disconnects the socket.
 
 ## Admin (role `admin` or `owner`; otherwise 401/403)
@@ -131,7 +136,7 @@ More than 40 client events per 10 s disconnects the socket.
 | GET | `/admin/reports?status=open|resolved|all&before&limit` | metadata only (no message text); each item has `kind` ("channel", "dm", "group_dm"); for DMs `serverId`/`serverName` are null |
 | GET | `/admin/reports/:id` | decrypts that one reported message; **audited** (`report.view`) |
 | POST | `/admin/reports/:id/resolve` | `{action: dismiss|delete_message|suspend_author|delete_and_suspend, note?}`; 204; audited |
-| GET/PUT | `/admin/settings` | `{registrationEnabled, uploadMaxMb (default 25), scanUploads, retentionMaxDays (null = no ceiling), scannerAvailable (read-only)}`; PUT takes any subset, `null` clears `retentionMaxDays` |
+| GET/PUT | `/admin/settings` | `{registrationEnabled, uploadMaxMb (default 25), scanUploads, dmRequiresFriends (default true), retentionMaxDays (null = no ceiling), scannerAvailable (read-only)}`; PUT takes any subset, `null` clears `retentionMaxDays` |
 
 Role rules: nobody can act on themselves destructively or on the owner; admins manage only normal users; only the owner manages admins/roles.
 

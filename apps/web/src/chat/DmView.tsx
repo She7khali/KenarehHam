@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError, MAX_GROUP_MEMBERS, type Dm, type Person, type SearchHit } from '../api';
 import { useAuth } from '../auth';
 import { Alert, Field, Modal, TextField, useErrorText } from '../components/ui';
@@ -9,6 +9,8 @@ import { useSocket } from '../socket';
 import { useNav } from './AppShell';
 import { ChatView, type JumpRequest } from './ChatView';
 import { dmChannel, dmMembers, dmTitle } from './dm';
+import { FriendsPanel } from './FriendsPanel';
+import { useFriends, usePeopleSearch } from './useFriends';
 import { SearchPanel } from './SearchPanel';
 
 const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase();
@@ -27,37 +29,17 @@ export function useDms() {
 // choosing people
 // ---------------------------------------------------------------------------
 
-/** Search people you share a server with and pick some of them. */
+/** Pick people to talk to: your friends when the platform requires friendship, otherwise anyone you share a server with. */
 function PeoplePicker({ exclude, picked, onChange, max }: { exclude: string[]; picked: Person[]; onChange: Dispatch<SetStateAction<Person[]>>; max: number }) {
   const { t } = useTranslation();
   const [q, setQ] = useState('');
-  const [found, setFound] = useState<Person[]>([]);
-  const [searched, setSearched] = useState(false);
-
-  useEffect(() => {
-    const term = q.trim();
-    if (!term) {
-      setFound([]);
-      setSearched(false);
-      return;
-    }
-    let cancelled = false;
-    const id = setTimeout(async () => {
-      try {
-        const r = await api.get<{ people: Person[] }>(`/api/people?q=${encodeURIComponent(term)}`);
-        if (!cancelled) {
-          setFound(r.people);
-          setSearched(true);
-        }
-      } catch {
-        if (!cancelled) setFound([]);
-      }
-    }, 200);
-    return () => {
-      cancelled = true;
-      clearTimeout(id);
-    };
-  }, [q]);
+  const friendsQ = useFriends();
+  const friendsOnly = friendsQ.data?.dmRequiresFriends ?? true;
+  const remote = usePeopleSearch(friendsOnly ? '' : q);
+  const term = q.trim().toLowerCase();
+  const local = (friendsQ.data?.friends ?? []).filter((p) => !term || p.displayName.toLowerCase().includes(term) || p.username.toLowerCase().startsWith(term));
+  const found: Person[] = friendsOnly ? local : remote.found;
+  const searched = friendsOnly ? true : remote.searched;
 
   const isPicked = (id: string) => picked.some((p) => p.id === id);
   const toggle = (p: Person) => onChange((cur) => (cur.some((x) => x.id === p.id) ? cur.filter((x) => x.id !== p.id) : cur.length < max ? [...cur, p] : cur));
@@ -74,7 +56,7 @@ function PeoplePicker({ exclude, picked, onChange, max }: { exclude: string[]; p
           ))}
         </div>
       )}
-      <TextField label={t('dm.searchPeople')} value={q} onChange={setQ} autoFocus maxLength={60} />
+      <TextField label={friendsOnly ? t('dm.searchFriends') : t('dm.searchPeople')} value={q} onChange={setQ} autoFocus maxLength={60} />
       <div className="people-list" role="listbox" aria-multiselectable="true">
         {visible.map((p) => (
           <button key={p.id} type="button" role="option" aria-selected={isPicked(p.id)} className={`person${isPicked(p.id) ? ' picked' : ''}`} onClick={() => toggle(p)}>
@@ -87,7 +69,16 @@ function PeoplePicker({ exclude, picked, onChange, max }: { exclude: string[]; p
             {isPicked(p.id) && <span aria-hidden>✓</span>}
           </button>
         ))}
-        {searched && visible.length === 0 && <p className="muted small">{t('dm.noPeople')}</p>}
+        {searched && visible.length === 0 && (
+          <p className="muted small">
+            {friendsOnly ? t('dm.noFriends') : t('dm.noPeople')}{' '}
+            {friendsOnly && (
+              <Link to="/dm/friends" className="link">
+                {t('friends.title')}
+              </Link>
+            )}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -318,7 +309,7 @@ function InfoPanel({ dm, meId, open, hidden, onClosed }: { dm: Dm; meId: string;
 // the page
 // ---------------------------------------------------------------------------
 
-export function DmView() {
+export function DmView({ mode }: { mode?: 'friends' } = {}) {
   const { channelId } = useParams();
   const { t } = useTranslation();
   const { user } = useAuth();
@@ -327,6 +318,7 @@ export function DmView() {
   const { socket } = useSocket();
   const { setNavOpen } = useNav();
   const dmsQ = useDms();
+  const incoming = useFriends().data?.incoming.length ?? 0;
   const [creating, setCreating] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [panel, setPanel] = useState<null | 'search'>(null);
@@ -337,14 +329,14 @@ export function DmView() {
   const detailQ = useQuery({
     queryKey: ['dm', channelId],
     queryFn: () => api.get<Dm>(`/api/dms/${channelId}`),
-    enabled: !!channelId,
+    enabled: !!channelId && mode !== 'friends',
     retry: false,
   });
   const active = detailQ.data;
 
   // listen to the open conversation (the server only lets participants in)
   useEffect(() => {
-    if (!socket || !channelId) return;
+    if (!socket || !channelId || mode === 'friends') return;
     const subscribe = () => socket.emit('channel.subscribe', { channelId });
     if (socket.connected) subscribe();
     socket.on('connect', subscribe);
@@ -363,7 +355,7 @@ export function DmView() {
   const channel = useMemo(() => (active && user ? dmChannel(active, user.id) : null), [active, user]);
 
   if (!user) return null;
-  if (channelId && detailQ.isError) {
+  if (channelId && mode !== 'friends' && detailQ.isError) {
     const gone = detailQ.error instanceof ApiError && (detailQ.error.status === 404 || detailQ.error.status === 403);
     return gone ? <Navigate to="/dm" replace /> : <div className="empty">{t('errors.generic')}</div>;
   }
@@ -376,6 +368,15 @@ export function DmView() {
           <button className="small" onClick={() => setCreating(true)} aria-label={t('dm.new')} title={t('dm.new')}>
             ＋
           </button>
+        </div>
+        <div className="dm-tabs" role="tablist">
+          <Link role="tab" aria-selected={mode !== 'friends'} className={mode !== 'friends' ? 'active' : ''} to="/dm">
+            {t('dm.messagesTab')}
+          </Link>
+          <Link role="tab" aria-selected={mode === 'friends'} className={mode === 'friends' ? 'active' : ''} to="/dm/friends" onClick={() => setNavOpen(false)}>
+            {t('friends.title')}
+            {incoming > 0 && <span className="badge-count">{incoming}</span>}
+          </Link>
         </div>
         <div className="channel-list">
           {listed.length === 0 && <p className="muted small" style={{ padding: '.8rem' }}>{t('dm.empty')}</p>}
@@ -408,7 +409,9 @@ export function DmView() {
       </aside>
 
       <section className="main">
-        {active && channel ? (
+        {mode === 'friends' ? (
+          <FriendsPanel />
+        ) : active && channel ? (
           <ChatView
             key={active.id}
             serverId={null}
@@ -439,7 +442,7 @@ export function DmView() {
         )}
       </section>
 
-      {panel === 'search' && active && channel && (
+      {mode !== 'friends' && panel === 'search' && active && channel && (
         <SearchPanel
           dmId={active.id}
           channels={[channel]}
@@ -448,7 +451,7 @@ export function DmView() {
           onJump={(hit: SearchHit) => setJump({ messageId: hit.id, nonce: Date.now() })}
         />
       )}
-      {active && <InfoPanel dm={active} meId={user.id} open={infoOpen} hidden={panel === 'search'} onClosed={() => nav('/dm', { replace: true })} />}
+      {mode !== 'friends' && active && <InfoPanel dm={active} meId={user.id} open={infoOpen} hidden={panel === 'search'} onClosed={() => nav('/dm', { replace: true })} />}
 
       {creating && (
         <NewDmModal

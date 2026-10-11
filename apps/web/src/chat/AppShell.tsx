@@ -7,6 +7,7 @@ import { isAdmin, useAuth } from '../auth';
 import { Prefs } from '../components/Prefs';
 import { SocketProvider, useSocket } from '../socket';
 import { useDms } from './DmView';
+import { useFriends } from './useFriends';
 import { totalUnread } from './dm';
 import { CreateJoinModal } from './Modals';
 
@@ -49,7 +50,7 @@ function Shell() {
     refetchOnWindowFocus: true,
   });
   const servers = serversQ.data?.servers ?? [];
-  const dmUnread = totalUnread(useDms().data?.dms ?? []);
+  const dmUnread = totalUnread(useDms().data?.dms ?? []) + (useFriends().data?.incoming.length ?? 0);
   const inDms = loc.pathname === '/dm' || loc.pathname.startsWith('/dm/');
   const activeServerId = /^\/s\/([^/]+)/.exec(loc.pathname)?.[1];
 

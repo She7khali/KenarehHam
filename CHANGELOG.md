@@ -1,11 +1,21 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **0.5.0**.
+Newest first. Current version: **0.5.1**.
 
 ## [Unreleased]
 
 (nothing yet)
+
+## [0.5.1] - 2026-10-11
+
+Friend step before direct messages (owner request), kept inside the 0.5.x band because it completes Milestone 4. Weight: Medium (new capability, automatic additive migration `0004_friends`; behavior change: new conversations now need a friendship by default, switchable by the platform owner). Tests: 304 (API 258, web 33, shared 13), type-check and build clean, plus a browser run (request from a member profile, live rail badge for an incoming request, accept from either side, Message from the friends list, picker lists friends only, admin switch, Persian RTL). The "needs a friendship" check was mutation-tested.
+
+- [Medium] Added: friend requests and friendships: send a request (needs a shared server and no block; asking someone who already asked you accepts), accept, decline, cancel, remove; a block ends a friendship and cancels pending requests; requests are limited to 20 an hour; every failure returns the same `friend_unavailable` (files: `apps/api/src/services/friends.ts`, `http/routes-dms.ts`, `db/schema.ts`, migration `0004_friends.sql`).
+- [Medium] Changed: starting a conversation or adding someone to a group now requires a friendship (still the generic `dm_unavailable` otherwise). New platform setting `dmRequiresFriends` (default on; admin Settings page): when off, sharing a server is enough as before. Existing conversations keep working after an unfriend (files: `services/dms.ts`, `services/admin.ts`).
+- [Medium] Added: `GET /friends`, `POST /friends/requests`, `POST /friends/requests/:id/accept`, `DELETE /friends/requests/:id`, `DELETE /friends/:id`; `/people` results carry a `relation` (none, friends, pending_out, pending_in); realtime `friend.changed` (files: `http/routes-dms.ts`, `realtime` via `ctx.rt.toUser`).
+- [Medium] Added: web: Friends tab in the Direct messages area (add by search, incoming/sent requests, friends with Message and Remove), rail badge counts incoming requests, member profile shows Add friend / Request sent / Accept / Message, the new-message picker lists friends, admin switch (files: `apps/web/src/chat/FriendsPanel.tsx`, `useFriends.ts`, `DmView.tsx`, `Modals.tsx`, `AppShell.tsx`, `pages/admin/AuditAndSettings.tsx`).
+- [Light] Added: about 35 UI strings in English and Persian.
 
 ## [0.5.0] - 2026-10-11
 

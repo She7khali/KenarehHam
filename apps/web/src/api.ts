@@ -260,3 +260,20 @@ export interface Dm {
 }
 
 export const MAX_GROUP_MEMBERS = 10;
+
+// ---- friends ----
+export type Relation = 'none' | 'friends' | 'pending_out' | 'pending_in';
+
+export interface PersonWithRelation extends Person {
+  relation: Relation;
+}
+
+export interface FriendsData {
+  friends: Person[];
+  /** people who asked you */
+  incoming: Person[];
+  /** people you asked */
+  outgoing: Person[];
+  /** when true, new conversations need a friendship (platform setting) */
+  dmRequiresFriends: boolean;
+}

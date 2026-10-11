@@ -7,6 +7,7 @@ import { api, type Invite, type Member, type Msg, type ServerDetail, type Server
 import { useAuth } from '../auth';
 import { Alert, CopyButton, Field, Modal, TextField, useErrorText } from '../components/ui';
 import { parseRich, plainText } from './rich';
+import { useFriends } from './useFriends';
 
 export const inviteLink = (code: string) => `${location.origin}/join/${code}`;
 
@@ -238,6 +239,10 @@ export function MemberModal({ serverId, detail, member, me, onClose }: { serverI
   const nav = useNavigate();
   const qc = useQueryClient();
   const errText = useErrorText();
+  const friendsQ = useFriends();
+  const fd = friendsQ.data;
+  const rel = fd?.friends.some((p) => p.id === member.userId) ? 'friends' : fd?.outgoing.some((p) => p.id === member.userId) ? 'pending_out' : fd?.incoming.some((p) => p.id === member.userId) ? 'pending_in' : 'none';
+  const canMessage = fd ? !fd.dmRequiresFriends || rel === 'friends' : false;
   const perms = BigInt(detail.me.permissions);
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -265,7 +270,27 @@ export function MemberModal({ serverId, detail, member, me, onClose }: { serverI
     <Modal title={member.nickname ?? member.displayName} onClose={onClose}>
       {error && <Alert>{error}</Alert>}
       <p className="muted small ltr">@{member.username}</p>
-      {!isMe && (
+      {!isMe && !canMessage && friendsQ.data && (
+        <div className="row">
+          {rel === 'pending_out' ? (
+            <span className="badge">{t('friends.requested')}</span>
+          ) : (
+            <button
+              className="primary small"
+              onClick={() =>
+                void run(async () => {
+                  await api.post(rel === 'pending_in' ? `/api/friends/requests/${member.userId}/accept` : '/api/friends/requests', { userId: member.userId });
+                  await qc.invalidateQueries({ queryKey: ['friends'] });
+                })
+              }
+            >
+              {rel === 'pending_in' ? t('friends.accept') : t('friends.add')}
+            </button>
+          )}
+          <span className="muted small">{t('friends.needFirst')}</span>
+        </div>
+      )}
+      {!isMe && canMessage && (
         <button
           className="primary small"
           onClick={async () => {

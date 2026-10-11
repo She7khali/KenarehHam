@@ -116,7 +116,10 @@
     "no_threads_in_dms": "Threads are not available in direct messages.",
     "participant_not_found": "That person is not in this conversation.",
     "user_not_found": "That person was not found.",
-    "block_self": "You cannot block yourself."
+    "block_self": "You cannot block yourself.",
+    "friend_unavailable": "You cannot send a friend request to this person.",
+    "friend_self": "You cannot add yourself.",
+    "no_request": "There is no request from this person."
   },
   "login": {
     "title": "Welcome back",
@@ -320,7 +323,9 @@
       "scanHint": "Optional ClamAV service. You can also require scanning per server (Servers page) or per user (Users page). If scanning is required but the scanner is down, uploads are refused.",
       "retention": "Message retention",
       "retentionHint": "Each server chooses how long it keeps messages. The limit below overrides any server that keeps messages longer.",
-      "retentionMax": "Maximum retention (days)"
+      "retentionMax": "Maximum retention (days)",
+      "dmFriends": "People must be friends before they can start a conversation",
+      "dmFriendsHint": "On: members send friend requests (to people they share a server with) and can message each other once accepted. Off: sharing a server is enough. Existing conversations keep working either way."
     },
     "servers": {
       "privacy": "You can see that servers exist and suspend them. You cannot read their messages.",
@@ -577,6 +582,29 @@
     "picked": "Selected people",
     "unpick": "Remove {{name}} from the selection",
     "unreadCount": "{{count}} unread messages",
-    "placeholder": "Message {{name}}"
+    "placeholder": "Message {{name}}",
+    "messagesTab": "Messages",
+    "searchFriends": "Search your friends",
+    "noFriends": "No friends found. Add friends first:"
+  },
+  "friends": {
+    "title": "Friends",
+    "addTitle": "Add a friend",
+    "addHelp": "You can send a friend request to people who share a server with you. Once they accept, you can message each other.",
+    "search": "Search people you share a server with",
+    "add": "Add friend",
+    "requested": "Request sent",
+    "accept": "Accept",
+    "decline": "Decline",
+    "cancel": "Cancel request",
+    "remove": "Remove",
+    "isFriend": "Friends",
+    "incoming": "Friend requests",
+    "outgoing": "Sent requests",
+    "list": "Your friends",
+    "none": "No friends yet. Search above to send a request.",
+    "confirmRemove": "Remove {{name}} from your friends? Your existing conversation stays.",
+    "needFirst": "Become friends to start a conversation.",
+    "optional": "On this server you can also message people you only share a server with."
   }
 }

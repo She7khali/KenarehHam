@@ -127,6 +127,7 @@ export function adminRoutes(ctx: AppContext) {
           registrationEnabled: z.boolean().optional(),
           uploadMaxMb: z.number().int().optional(),
           scanUploads: z.boolean().optional(),
+          dmRequiresFriends: z.boolean().optional(),
           retentionMaxDays: z.number().int().nullable().optional(),
         })
         .parse(req.body);

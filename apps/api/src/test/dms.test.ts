@@ -3,7 +3,7 @@ import { io as connectClient, type Socket } from 'socket.io-client';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runRetention } from '../jobs';
 import { multipartFile } from './fakes';
-import { Client, json, makeTestApp, makeWorld, registerUser, type TestApp, type World } from './helpers';
+import { Client, befriend, json, makeTestApp, makeWorld, registerUser, type TestApp, type World } from './helpers';
 
 let t: TestApp;
 let w: World;
@@ -18,6 +18,10 @@ afterAll(() => t.close());
 beforeEach(async () => {
   await t.reset();
   w = await makeWorld(t);
+  // new conversations need a friendship (platform default)
+  await befriend(w.alice, w.ids.alice, w.bob, w.ids.bob);
+  await befriend(w.alice, w.ids.alice, w.carol, w.ids.carol);
+  await befriend(w.bob, w.ids.bob, w.carol, w.ids.carol);
 });
 afterEach(() => {
   while (sockets.length) sockets.pop()!.disconnect();
@@ -78,18 +82,30 @@ describe('starting a conversation', () => {
     expect(bobs[0].lastMessageId).toBeTruthy();
   });
 
-  it('is only possible between people who share a server, and says the same thing for every failure', async () => {
+  it('is only possible between friends, and says the same thing for every failure', async () => {
     const dave = await makeDave();
-    const noShared = await openDm(w.alice, dave.id);
+    const stranger = await openDm(w.alice, dave.id);
     const ghost = await openDm(w.alice, '01ZZZZZZZZZZZZZZZZZZZZZZZZ');
-    expect(noShared.statusCode).toBe(403);
-    expect(json(noShared).error.code).toBe('dm_unavailable');
+    expect(stranger.statusCode).toBe(403);
+    expect(json(stranger).error.code).toBe('dm_unavailable');
     expect(ghost.statusCode).toBe(403);
-    expect(json(ghost).error).toEqual(json(noShared).error);
+    expect(json(ghost).error).toEqual(json(stranger).error);
     expect((await openDm(w.alice, w.ids.alice)).statusCode).toBe(400);
-    // once they share a server it works
+    // sharing a server is not enough any more
     const invite = json(await w.alice.post(`/api/servers/${w.serverId}/invites`, {})).code;
     await dave.client.post(`/api/invites/${invite}/join`);
+    expect((await openDm(w.alice, dave.id)).statusCode).toBe(403);
+    // a friendship is
+    await befriend(w.alice, w.ids.alice, dave.client, dave.id);
+    expect((await openDm(w.alice, dave.id)).statusCode).toBe(201);
+  });
+
+  it('falls back to "share a server" when the platform setting is switched off', async () => {
+    const dave = await makeDave();
+    const invite = json(await w.alice.post(`/api/servers/${w.serverId}/invites`, {})).code;
+    await dave.client.post(`/api/invites/${invite}/join`);
+    expect((await openDm(w.alice, dave.id)).statusCode).toBe(403);
+    expect((await w.admin.put('/api/admin/settings', { dmRequiresFriends: false })).statusCode).toBe(200);
     expect((await openDm(w.alice, dave.id)).statusCode).toBe(201);
   });
 
@@ -325,6 +341,7 @@ describe('group conversations', () => {
     const dave = await makeDave();
     const invite = json(await w.alice.post(`/api/servers/${w.serverId}/invites`, {})).code;
     await dave.client.post(`/api/invites/${invite}/join`);
+    await befriend(w.alice, w.ids.alice, dave.client, dave.id);
     const g = json(await group(w.alice, [w.ids.bob, w.ids.carol]));
     expect((await w.bob.req('PATCH', `/api/dms/${g.id}`, { name: 'mine' })).statusCode).toBe(403);
     expect((await w.bob.post(`/api/dms/${g.id}/participants`, { memberIds: [dave.id] })).statusCode).toBe(403);
