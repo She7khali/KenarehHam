@@ -136,7 +136,7 @@ Answers given by the owner after M1. Where the owner's wording was open to inter
 - Supersedes the assumption in ADR-009 that admins have no access at all: they have access only to reported messages.
 
 ### ADR-029: Retention = per server, with a platform-wide override
-- Each server owner sets how long its messages/files are kept (including "forever"). The platform owner can force a platform-wide maximum from the admin dashboard that overrides any server setting. Enforced by the worker (M3+). Account-deletion rules are designed on top of this (to do).
+- Each server owner sets how long its messages/files are kept (including "forever"). The platform owner can force a platform-wide maximum from the admin dashboard that overrides any server setting. Enforced by an hourly job inside the API (built in M3, see ADR-046). Account-deletion rules are designed on top of this (to do).
 
 ### ADR-030: E2EE = DMs and group DMs only, chosen when the conversation is created
 - Owner's wording: "E2EE for all messages but members can choose before starting a DM".
@@ -168,7 +168,7 @@ Answers given by the owner after M1. Where the owner's wording was open to inter
 - Body is sealed with `Keyring` (purpose `messages`, AAD `msg:<id>`) so a row cannot be swapped. Edit re-seals. Delete removes the row. A message that cannot be decrypted renders as "[unreadable message]" instead of breaking the page. Search index (blind index) and the report queue (ADR-028) arrive in M3.
 
 ### ADR-037: Unread = last-read id per user and channel
-- `read_states(user, channel, last_read_id)`; the server detail reports `lastMessageId` and `lastReadId` per visible channel; the UI shows a dot when last > read. Authors' own messages count as read. Mention counts come with mentions (M3). The client subscribes to all readable text channels of the open server to keep dots live; other servers' unread is not shown on the rail yet.
+- `read_states(user, channel, last_read_id)`; the server detail reports `lastMessageId` and `lastReadId` per visible channel; the UI shows a dot when last > read. Authors' own messages count as read. Mention counts were added in M3 (ADR-042). The client subscribes to all readable text channels of the open server to keep dots live; other servers' unread is not shown on the rail yet.
 
 ### ADR-038: Server invites are separate from referral codes
 - A server invite (8 chars, optional expiry/max uses, revocable) only joins a server and needs an existing account; a referral code creates an account. Both use the same atomic claim pattern (single guarded UPDATE in the same transaction as the insert). Share link format: `/join/<code>`.

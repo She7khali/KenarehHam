@@ -1,6 +1,6 @@
 # Architecture
 
-Target design (from the approved plan, with deviations in DECISIONS ADR-014 to ADR-016). Items marked **[built]** exist in code and are tested, **[unverified]** are written but never run on a Docker host, everything else is planned.
+Design (from the approved plan, with deviations in DECISIONS ADR-014 to ADR-016). Items marked **[built]** exist in code and are tested, **[unverified]** are written but never run on a Docker host, everything else is planned.
 
 ## Services
 
@@ -10,15 +10,16 @@ Internet / LAN
   Caddy :80/:443  [unverified]  TLS: Let's Encrypt (public) | internal CA (lan)
      |-- /                -> static React build (inside the caddy image) [built, unverified in Docker]
      |-- /api             -> api (Fastify 5 + zod + Drizzle)             [built]
-     |-- /socket.io       -> api (Socket.IO realtime)                    (planned, M2)
+     |-- /socket.io       -> api (Socket.IO realtime)                    [built, unverified through Caddy]
      '-- /rtc             -> livekit :7880 (host network)           [unverified]
 
  Docker network "internal" (internal: true, nothing published)
    postgres 16   data                                              [unverified]
-   redis 7       sessions, pub/sub, rate limits, BullMQ            [unverified]
-   api           auth, admin, (later) chat logic                    [built, unverified in Docker]
+   redis 7       sessions, rate limits, job locks (no pub/sub yet, ADR-035) [unverified]
+   api           auth, admin, chat, uploads, search, reports, hourly jobs [built, unverified in Docker]
+   uploads       volume with encrypted attachment blobs (mounted in api)   [built, unverified in Docker]
    worker        jobs                                               (planned)
-   clamav        optional upload scanning                          (planned)
+   clamav        optional upload scanning (compose profile `clamav`)  [built, unverified in Docker]
    backup        scheduled age-encrypted dumps                     (planned)
  LiveKit: network_mode host, media ports published (UDP 50000-50100, TCP 7881, TURN 3478)
 ```
@@ -41,10 +42,10 @@ Published ports: 80, 443 (Caddy), LiveKit media/TURN. Postgres, Redis, API are n
 | 2FA | TOTP (own RFC 6238 code), replay-protected, secret sealed by Keyring, 8 hashed single-use recovery codes; passkeys v1.1 | **[built]** |
 | Message bodies | AES-256-GCM per message, AAD = row id, key from HKDF(master, purpose) | **[built]** `Keyring` |
 | Key management | Master key from Docker secret (`MASTER_KEY_FILE`); key id byte allows rotation (`needsRotation`) | **[built]** (single key loaded; rotation tooling planned) |
-| Search | HMAC blind index per (channel, normalized word); exact word match only | **[built]** primitive; table planned (M3) |
-| Attachments | Per-file key wrapped by master key; served only via API after permission check | planned (M3) |
+| Search | HMAC blind index per (channel, normalized word); exact word match only | **[built]** (`search_tokens`, M3) |
+| Attachments | Per-file key wrapped by master key (purpose `key-wrap`, AAD `att-key:<id>`), encrypted blobs, sealed names, image re-encode, magic-byte sniffing, optional ClamAV; served only via API after permission check | **[built]** (M3) |
 | Authorization | One permission engine used by REST and WebSocket handlers | **[built]** `computePermissions` |
-| Admin | Can manage accounts, **cannot read message content**; role hierarchy owner > admin > user; all actions in a hash-chained audit log | **[built]** (content part arrives with messages) |
+| Admin | Can manage accounts, **cannot read message content**; role hierarchy owner > admin > user; all actions in a hash-chained audit log | **[built]**; the only content an admin ever sees is a reported message (sealed snapshot, opening it is audited) |
 | Containers | non-root, `cap_drop ALL`, `no-new-privileges`, internal network, resource limits | partly in compose [unverified] |
 | Push | Generic payloads only (push relay is a third party) | planned (M6) |
 
@@ -52,23 +53,23 @@ Published ports: 80, 443 (Caddy), LiveKit media/TURN. Postgres, Redis, API are n
 
 `base64url( version(1) | keyId(1) | nonce(12) | tag(16) | ciphertext )`. `version` is currently `1`. Changing this format is a Heavy change (see VERSIONING.md).
 
-Purposes derived from the master key via HKDF-SHA256: `messages`, `search-index`, `key-wrap`.
+Purposes derived from the master key via HKDF-SHA256: `messages`, `search-index`, `key-wrap`. Different data types share a purpose but are bound by AAD: `msg:<id>` (messages), `att:<id>` (attachment names), `report:<id>` (report snapshots) all use `messages`; `att-key:<id>`, `totp:<userId>` use `key-wrap`.
 
 ### Permissions (`packages/shared/src/permissions.ts`)
 
 Bigint bitfield (19 flags: ViewChannel ... Administrator). Evaluation order: owner -> base (@everyone | roles) -> Administrator bypass -> @everyone overwrite -> role overwrites (combined) -> member overwrite. If a channel context has no ViewChannel, the result is `0n`.
 
-## Data model (Drizzle/PostgreSQL; built: users, referral_codes, referral_uses, password_resets, settings, audit_log, servers, server_members, roles, member_roles, channels, channel_overwrites, server_invites, server_bans, messages, read_states; planned: threads, attachments, reactions, mentions, DMs, search tokens, push subscriptions, reports)
+## Data model (Drizzle/PostgreSQL; 22 tables built: users, referral_codes, referral_uses, password_resets, settings, audit_log, servers, server_members, roles, member_roles, channels, channel_overwrites, server_invites, server_bans, messages, read_states, message_reactions, message_mentions, threads, attachments, search_tokens, reports; planned: DMs, push subscriptions)
 
 `User`, `ReferralCode`, `ReferralUse`, `Server`, `ServerMember`, `Role`, `Channel` (text|voice|category), `PermissionOverwrite`, `ServerInvite`, `Message` (`content_enc`, `reply_to`, `thread_id`, `edited_at`, `deleted_at`), `SearchToken`, `Thread`, `Attachment`, `Reaction`, `Mention`, `DmChannel`, `DmParticipant`, `ReadState`, `PushSubscription`, `AuditLog`, `Setting`. Sessions live in Redis. IDs are time-sortable (ULID/snowflake).
 
 Referral codes (join the platform, admin-made) are separate from server invites (join one server).
 
-## Key flows (register, first admin, password recovery are built; the rest planned)
+## Key flows (register, first admin, password recovery, send message are built; voice/video planned)
 
 - **Register:** username + password + display name + referral code -> atomic code validation (not expired, uses left, not revoked) -> create user -> log `ReferralUse`.
 - **First admin:** one-time setup token printed at first start (or CLI); no default password.
-- **Send message:** WS event -> permission check -> normalize + tokenize -> seal body (AAD = message id) + blind-index tokens -> insert -> fan out over Redis pub/sub.
+- **Send message:** `POST /channels/:id/messages` -> permission check -> normalize + tokenize -> seal body (AAD `msg:<id>`) + blind-index tokens + mention rows -> insert -> emit `message.new` to the channel room (in-process Socket.IO; Redis fan-out only when a second API instance is needed, ADR-035).
 - **Voice/video:** client asks API -> permission check (`Connect`/`Speak`/`Video`) -> API mints short-lived LiveKit token -> client connects via `/rtc`. One voice channel = one LiveKit room; DM calls use ad-hoc rooms.
 - **Password recovery (no email):** admin-issued single-use reset code, or user recovery codes.
 
@@ -92,7 +93,7 @@ Referral codes (join the platform, admin-made) are separate from server invites 
 - **Channels:** `category | text | voice`; a text channel may sit under a category and inherits the category's overwrites (merged per bit, ADR-039); per-channel overwrites for roles or members; voice channels exist as data but cannot be joined until M5 (the UI shows them greyed).
 - **Messages:** sealed body (`content_enc`), author, timestamps; list is keyset-paginated on the ULID id; unread via `read_states`.
 - **Realtime flow:** browser opens one WebSocket (session cookie) -> joins `user:<id>` and `srv:<id>` rooms -> the open server view subscribes every readable text channel (`ch:<id>`) -> `POST /channels/:id/messages` stores the sealed message then emits `message.new` to `ch:<id>`. Any change to roles/overwrites/membership calls `revalidateServer` / `removeUserFromServer` / `dropServer`, which drop sockets from rooms they may no longer read. A revoked session disconnects its sockets (`SessionService.onRevoke`).
-- **Platform vs server admin:** platform admins manage accounts and can suspend servers, but are not members and see no message content (reported-message review arrives in M3, ADR-028).
+- **Platform vs server admin:** platform admins manage accounts and can suspend servers, but are not members and see no message content (reported-message review is built, ADR-028/ADR-047).
 - **Client state:** react-query for server detail/members/lists, a reducer per open channel for messages, one `SocketProvider` for presence and invalidations.
 
 - **Web:** SPA with react-router; `AuthProvider` holds `me` and `public-config` queries; fresh installs (`needsSetup`) redirect everything to `/setup`; admin routes gated by role in UI and API.

@@ -6,21 +6,21 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 .
 ├── CLAUDE.md                  Rules + maintenance protocol for Claude (auto-read)
 ├── CHANGELOG.md               Per-version change log with weight tags
-├── package.json               Root: workspace scripts, version source of truth (0.3.1)
+├── package.json               Root: workspace scripts, version source of truth (0.4.0)
 ├── pnpm-workspace.yaml        Workspaces: apps/*, packages/*
 ├── pnpm-lock.yaml             Lockfile
 ├── tsconfig.base.json         Shared strict TS config
 ├── .gitignore / .gitattributes / .dockerignore
-├── .env.example               Template for .env (mode, domain, TLS)
+├── .env.example               Template for .env (mode, domain, TLS); `kenareham.sh clamav on` adds COMPOSE_PROFILES/CLAMAV_HOST
 ├── .claude/launch.json        Dev servers for the in-app browser: kenareham-api (:3000), kenareham-web (:5173)
-├── docker-compose.yml         Prod stack: caddy(+web), api, postgres, redis, livekit (UNVERIFIED, no Docker on dev PC)
+├── docker-compose.yml         Prod stack: caddy(+web), api (+uploads volume), postgres, redis, livekit, optional clamav (profile `clamav`) (UNVERIFIED, no Docker on dev PC)
 ├── setup-server.sh            ONE-COMMAND server setup: Docker, firewall, fail2ban, auto-updates, config, build, start, health wait, token (dry-run + simulation tested; not yet run on real Docker)
 ├── install.sh                 Configuration only: mode/domain, secrets (dir 700, files 644), .env, livekit.yaml; non-interactive via env (tested for real)
-├── kenareham.sh               Day-to-day tool: status, logs, update, token, doctor, backup-db, ca, up/down/restart
+├── kenareham.sh               Day-to-day tool: status, logs, update, token, doctor, backup-db, ca, clamav on/off/status, up/down/restart
 ├── scripts/
 │   └── bump-version.mjs       Syncs the version across all package.json files (--dry to preview)
 ├── deploy/
-│   ├── caddy/Caddyfile        Reverse proxy, security headers, CSP, TLS modes, /api proxy, SPA fallback
+│   ├── caddy/Caddyfile        Reverse proxy, security headers, CSP, TLS modes, /api + /socket.io + /rtc proxy, SPA fallback
 │   ├── caddy/Dockerfile       Caddy image that also contains the built web app (/srv)
 │   ├── livekit/               livekit.yaml is generated here by install.sh (git-ignored)
 │   └── secrets/               Generated secrets (git-ignored; only .gitkeep tracked)
@@ -28,7 +28,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   └── shared/                Code shared by api and web (pure TypeScript, no runtime deps)
 │       └── src/
 │           ├── permissions.ts       Permission bitfield, computePermissions (owner/admin/roles/overwrites)
-│           ├── permissions.test.ts  10 tests: permissions + search normalization
+│           ├── permissions.test.ts  13 tests: permissions + search normalization
 │           ├── search-normalize.ts  normalizeForSearch, tokenize (Persian/Arabic folding)
 │           └── index.ts             Re-exports
 ├── apps/
@@ -38,7 +38,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │   ├── tsup.config.ts     Bundles to dist/main.js; bundles @kenareham/shared, keeps PGlite external
 │   │   ├── drizzle.config.ts  drizzle-kit config
 │   │   ├── vitest.config.ts   Test config (each file boots its own PGlite)
-│   │   ├── drizzle/           Generated SQL migrations (0000_init.sql + meta/). Commit them.
+│   │   ├── drizzle/           Generated SQL migrations (0000_init, 0001_servers_and_messages, 0002_rich_chat + meta/). Commit them.
 │   │   └── src/
 │   │       ├── main.ts              Entry: load config, start, print setup token, graceful shutdown
 │   │       ├── bootstrap.ts         createRuntime(): db + kv + keyring + sessions + hasher -> AppContext
@@ -50,7 +50,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── crypto.ts            Keyring: AES-256-GCM seal/open, HKDF, rotation, blind index (+ .test.ts)
 │   │       ├── audit.ts             writeAudit (hash chain, advisory lock), verifyAuditChain, stableStringify
 │   │       ├── kv.ts                KV interface + MemoryKV (dev/tests) + RedisKV (prod)
-│   │       ├── db/schema.ts         Drizzle tables: users, referral_codes, referral_uses, password_resets, settings, audit_log
+│   │       ├── db/schema.ts         Drizzle tables (22): users, referral_codes, referral_uses, password_resets, settings, audit_log, servers, server_members, roles, member_roles, channels, channel_overwrites, server_invites, server_bans, messages, read_states, message_reactions, message_mentions, threads, attachments, search_tokens, reports
 │   │       ├── db/client.ts         openDb(): node-postgres (prod) or PGlite (dev/tests); migrate()
 │   │       ├── lib/ids.ts           newId (ULID-style), randomCode, randomToken, sha256Hex
 │   │       ├── lib/errors.ts        HttpError helpers, isUniqueViolation
@@ -81,9 +81,9 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── http/routes-auth.ts    /auth/* endpoints
 │   │       ├── http/routes-servers.ts /me/servers, /servers/*, /channels/*, /invites/*, /messages/*
 │   │       ├── http/routes-admin.ts   /admin/* endpoints
-│   │       └── test/                helpers.ts (+makeWorld) + register, auth, admin, servers, messages, realtime tests (PGlite + real sockets)
+│   │       └── test/                helpers.ts (+makeWorld), fakes.ts (multipart helper, fake clamd) + register, auth, admin, servers, messages, realtime, rich, uploads, search, reports, jobs, activity tests (PGlite + real sockets). Unit tests sit beside source: crypto, lib, totp, access
 │   ├── web/                   React 19 + Vite SPA
-│   │   ├── index.html, vite.config.ts (dev proxy /api -> :3000), tsconfig.json
+│   │   ├── index.html, vite.config.ts (dev proxy /api and /socket.io -> :3000), tsconfig.json
 │   │   └── src/
 │   │       ├── main.tsx / App.tsx   Bootstrap, providers, routes + guards (setup redirect, admin gate)
 │   │       ├── api.ts               fetch wrapper, ApiError, DTO types
@@ -91,8 +91,8 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── i18n.ts, theme.ts    i18next (en/fa, RTL), dark/light
 │   │       ├── i18n.test.ts         Locale key/placeholder parity tests
 │   │       ├── i18n-usage.test.ts   Every t('key') used in source exists in en.json
-│   │       ├── socket.tsx           SocketProvider: one WebSocket, presence set, server/servers.changed -> cache invalidation
-│   │       ├── chat/                Chat application: AppShell (rail, user menu, PageFrame), ServerView (sidebar, members), ChatView (messages, composer), useMessages (reducer + live events), Modals (join/create/invite/channel/member), ServerSettings (roles, channels+overwrites, invites, bans)
+│   │       ├── socket.tsx           SocketProvider: one WebSocket, presence set, server/servers.changed/mention/report.new -> cache invalidation
+│   │       ├── chat/                Chat application: AppShell (rail + unread/mention badges, user menu, PageFrame), ServerView (sidebar, members, side panels), ChatView (timeline, read tracking, jump-to-message), MessageItem, Composer (attachments, mention autocomplete, reply bar), RichText + rich.ts (safe markdown-lite parser, tested), EmojiPicker/emoji.ts, ThreadPanel, SearchPanel, useMessages (reducer + live events, tested), useMessageActions, Modals (join/create/invite/channel/member/report), ServerSettings (roles, channels+overwrites, invites, bans, retention)
 │   │       ├── styles.css           All styling (CSS variables, logical properties for RTL)
 │   │       ├── locales/en.json, fa.json
 │   │       ├── components/ui.tsx    TextField, Alert, Modal, CopyButton, error translation, fmtDate
@@ -102,7 +102,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │           ├── Home.tsx         HomePage + JoinPage (/join/<code>)
 │   │           ├── Account.tsx      Profile, password, 2FA (QR), sessions, appearance
 │   │           └── admin/           AdminLayout, Overview, Referrals, Users, Servers, AuditAndSettings, Reports (M3)
-│   └── worker/                (planned) BullMQ jobs: push, thumbnails, cleanup, backups
+│   └── worker/                (planned, not needed yet: retention and cleanup jobs run inside the API, ADR-046) push, backups
 └── docs/
     ├── README.md              Index of memory docs
     ├── INSTALL.md             Server installation guide (setup-server.sh, LAN mode, troubleshooting)

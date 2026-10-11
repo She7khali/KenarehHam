@@ -39,10 +39,10 @@ Non-members get 404 for everything below; `403 server_suspended` while a server 
 
 | Method | Path | Perm / notes |
 |---|---|---|
-| GET | `/me/servers` | servers I am in |
+| GET | `/me/servers` | servers I am in, each with `unread` (bool) and `mentions` (count) for the rail |
 | POST | `/servers` | `{name, description?}`; needs `canCreateServers` (admins/owner always); max 10 owned for members |
-| GET | `/servers/:id` | `{server, me:{permissions,isOwner,roleIds,highestPosition}, roles, channels[{...,permissions,lastMessageId,lastReadId}], memberCount}`; only channels I can view |
-| PATCH / DELETE | `/servers/:id` | ManageServer / owner only (`{confirmName}` must equal the name) |
+| GET | `/servers/:id` | `{server, me:{permissions,isOwner,roleIds,highestPosition}, roles, channels[{...,permissions,lastMessageId,lastReadId,mentionCount}], memberCount, platformRetentionMaxDays}`; only channels I can view; server has `retentionDays` and `scanRequired` |
+| PATCH / DELETE | `/servers/:id` | ManageServer (name, description, `retentionDays` capped by the platform maximum) / owner only (`{confirmName}` must equal the name) |
 | POST | `/servers/:id/leave` | owner cannot leave |
 | GET | `/servers/:id/members` | `{members:[{userId,username,displayName,nickname,roleIds,isOwner,joinedAt}]}` |
 | GET | `/servers/:id/presence` | `{online:[userId]}` |
@@ -66,7 +66,7 @@ Non-members get 404 for everything below; `403 server_suspended` while a server 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/channels/:id/messages?before&limit<=100` | needs ViewChannel + ReadHistory; newest first `{items,hasMore}` |
-| POST | `/channels/:id/messages` | `{content?, replyToId?, threadId?, attachmentIds?}`; content 0-4000 (needs content or an attachment); SendMessages (+AttachFiles, MentionEveryone as needed); 10 / 10 s per user |
+| POST | `/channels/:id/messages` | `{content?, replyToId?, threadId?, attachmentIds?}`; content up to 4000 chars (needs content or an attachment; the route accepts a larger body and the service rejects it with `message_too_long`); SendMessages (+AttachFiles, MentionEveryone as needed); 10 / 10 s per user |
 | PATCH | `/messages/:id` | author only |
 | DELETE | `/messages/:id` | author, or ManageMessages; hard delete |
 | POST | `/channels/:id/read` | `{messageId}`; never moves backwards; clears the channel's mention count |
@@ -77,23 +77,20 @@ Non-members get 404 for everything below; `403 server_suspended` while a server 
 | POST | `/channels/:id/attachments` | multipart `file`; sniffed, scanned if required, re-encoded if image; max `uploadMaxMb` (platform, default 25); 10 pending per user; returns the attachment (attach it via `attachmentIds`) |
 | GET | `/attachments/:id`, `/attachments/:id/thumb` | permission-checked download / thumbnail |
 | DELETE | `/attachments/:id` | uploader discards an unattached upload |
-| POST | `/messages/:id/report` | `{reason}`; 5/hour; not your own message |
-| GET | `/me/servers` | now includes `unread` and `mentions` per server |
+| POST | `/messages/:id/report` | `{reason?}` max 300; 201; 5/hour per user; one report per (message, reporter); not your own message |
 
 ### Realtime (Socket.IO, path `/socket.io`, same session cookie, Origin must match)
 
 Client -> server: `channel.subscribe {channelId}` (ack `{ok}`), `channel.unsubscribe {channelId}`, `typing {channelId}` (max 1 per 2 s; needs SendMessages).
-Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId,threadId?}`, `reaction.update` (delta: message, emoji, count, user, added), `mention` (to the mentioned user), `report.new` (to admins), `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
+Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId,threadId?}`, `reaction.update {messageId,channelId,emoji,userId,added}`, `mention` (to the mentioned user), `report.new {id,serverId}` and `report.resolved {id}` (to admins only), `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
 More than 40 client events per 10 s disconnects the socket.
 
 ## Admin (role `admin` or `owner`; otherwise 401/403)
 
-M3 additions: `GET /admin/reports`, `GET /admin/reports/:id` (decrypts that one message; audited), `POST /admin/reports/:id/resolve` (action: dismiss, delete, suspend or both), `PUT /admin/users/:id/force-scan`, `PUT /admin/servers/:id/scan`; `/admin/settings` gained `uploadMaxMb`, `scanUploads`, `retentionMaxDays` (null clears) and read-only `scannerAvailable`; overview gained `reports.open`.
-
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/admin/overview` | counts, `health:{database,cache}`, registration state, server info |
+| GET | `/admin/overview` | counts, `health:{database,cache}`, `reports:{open}`, registration state, server info |
 | GET | `/admin/referrals?limit&before` | newest first, `nextCursor` |
 | POST | `/admin/referrals` | `{note?, maxUses 1-1000, expiresInDays 1-365|null, count 1-50}` -> 201 `{items}` |
 | POST | `/admin/referrals/:id/revoke` | 204 |
@@ -106,14 +103,19 @@ M3 additions: `GET /admin/reports`, `GET /admin/reports/:id` (decrypts that one 
 | POST | `/admin/users/:id/reset-2fa` | 204; also signs the user out |
 | POST | `/admin/users/:id/role` | `{role:"admin"|"user"}`; owner only |
 | POST | `/admin/users/:id/can-create-servers` | `{value:boolean}`; normal members only (400 `not_needed` for admins) |
-| GET | `/admin/servers` | `{servers:[{id,name,ownerName,members,suspended,createdAt}]}`, no message content |
+| GET | `/admin/servers` | `{servers:[{id,name,ownerId,ownerName,members,suspended,scanRequired,retentionDays,createdAt}]}`, no message content |
 | POST | `/admin/servers/:id/suspend` / `unsuspend` | suspended servers refuse all member actions; sockets are dropped |
 | GET | `/admin/audit?limit&before&action&actorId` | newest first by `seq` |
 | GET | `/admin/audit/verify` | `{ok, checked, brokenAtSeq?}` |
-| GET/PUT | `/admin/settings` | `{registrationEnabled}` |
+| POST | `/admin/users/:id/force-scan` | `{value:boolean}`; every upload by that user is scanned; 204 |
+| POST | `/admin/servers/:id/scan` | `{value:boolean}`; require scans for that server's uploads; 204 |
+| GET | `/admin/reports?status=open|resolved|all&before&limit` | metadata only (no message text) |
+| GET | `/admin/reports/:id` | decrypts that one reported message; **audited** (`report.view`) |
+| POST | `/admin/reports/:id/resolve` | `{action: dismiss|delete_message|suspend_author|delete_and_suspend, note?}`; 204; audited |
+| GET/PUT | `/admin/settings` | `{registrationEnabled, uploadMaxMb (default 25), scanUploads, retentionMaxDays (null = no ceiling), scannerAvailable (read-only)}`; PUT takes any subset, `null` clears `retentionMaxDays` |
 
 Role rules: nobody can act on themselves destructively or on the owner; admins manage only normal users; only the owner manages admins/roles.
 
 ## Audit actions currently written
 
-`setup.owner_created`, `user.register`, `auth.login`, `auth.password_changed`, `auth.password_reset_used`, `auth.2fa_enabled`, `auth.2fa_disabled`, `auth.recovery_code_used`, `referral.create`, `referral.revoke`, `user.disable`, `user.enable`, `user.force_logout`, `user.password_reset_issued`, `user.2fa_reset`, `user.role_change`, `user.can_create_servers`, `server.create`, `server.delete`, `server.suspend`, `server.unsuspend`, `settings.update`. Failed logins are deliberately not audited (log noise under attack); no secrets or IPs are stored.
+`setup.owner_created`, `user.register`, `auth.login`, `auth.password_changed`, `auth.password_reset_used`, `auth.2fa_enabled`, `auth.2fa_disabled`, `auth.recovery_code_used`, `referral.create`, `referral.revoke`, `user.disable`, `user.enable`, `user.force_logout`, `user.password_reset_issued`, `user.2fa_reset`, `user.role_change`, `user.can_create_servers`, `user.force_scan`, `server.create`, `server.delete`, `server.suspend`, `server.unsuspend`, `server.scan_policy`, `settings.update`, `report.create`, `report.view`, `report.resolve`, `upload.blocked` (infected file or scanner outage on a required scan), `retention.purge`. Failed logins are deliberately not audited (log noise under attack); no secrets or IPs are stored.

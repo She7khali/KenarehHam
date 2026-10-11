@@ -76,7 +76,7 @@ The server uses its own certificate authority, so every device must trust `kenar
 sudo cp deploy/secrets/master_key /somewhere/safe/offline
 ```
 
-Everything stored in the database (messages) is encrypted with this key. **If it is lost, the data cannot be read, and it cannot be recovered.** Keep it separate from database dumps.
+Everything stored in the database (messages) and every uploaded file is encrypted with this key. **If it is lost, the data cannot be read, and it cannot be recovered.** Keep it separate from database dumps.
 
 ## Day-to-day: `./kenareham.sh`
 
@@ -105,10 +105,10 @@ The script re-runs itself with `sudo` when it needs to read the secrets.
 | Locked out of SSH | the script keeps your current SSH port open; if you use a different port later, `sudo ufw allow <port>/tcp` |
 | Forgot the setup token | `./kenareham.sh token` |
 
-## Status of this guide
-
-The scripts were checked with `bash -n`, `shellcheck`, `--dry-run` on simulated Ubuntu, Debian, Mint and Rocky systems, and a simulation with a fake `docker`. They have **not yet been run on a real server with real Docker**: expect to report small fixes from the first real install.
-
 ## Uploaded files
 
 Attachments are stored encrypted in the Docker volume `uploads` (not in the database), so `./kenareham.sh backup-db` does not include them. Back the volume up together with the dump and `deploy/secrets/master_key`; without the master key neither the files nor the messages can be read. (Verified only in simulation so far; not yet run on a real Docker host.)
+
+## Status of this guide
+
+The scripts were checked with `bash -n`, `shellcheck`, `--dry-run` on simulated Ubuntu, Debian, Mint and Rocky systems, and a simulation with a fake `docker`. They have **not yet been run on a real server with real Docker**: expect to report small fixes from the first real install.
