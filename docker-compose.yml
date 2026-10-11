@@ -100,6 +100,9 @@ services:
   redis:
     <<: *hardened
     image: redis:7-alpine
+    # Run as the image's redis user from the start: with every capability dropped, the root-then-switch startup of the
+    # image cannot fix the data volume's ownership (found on the first real-server run: "appendonlydir: Permission denied").
+    user: redis
     command: ["sh", "-c", "exec redis-server --requirepass \"$$(cat /run/secrets/redis_password)\" --appendonly yes"]
     secrets: [redis_password]
     volumes:

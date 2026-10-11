@@ -37,8 +37,20 @@ async function main() {
   await app.listen({ host: config.host, port: config.port });
 }
 
+/** The message plus every underlying cause (database drivers wrap the real reason), without stack traces. */
+function describe(err: unknown): string {
+  const parts: string[] = [];
+  let e: unknown = err;
+  for (let depth = 0; e && depth < 5; depth++) {
+    const x = e as { message?: string; code?: string; cause?: unknown };
+    parts.push(x.code ? `${x.message ?? String(e)} [${x.code}]` : (x.message ?? String(e)));
+    e = x.cause;
+  }
+  return parts.join('\n  caused by: ');
+}
+
 main().catch((err) => {
   // eslint-disable-next-line no-console
-  console.error(err instanceof Error ? err.message : err);
+  console.error(describe(err));
   process.exit(1);
 });

@@ -27,11 +27,22 @@ function migrationsFolder(): string {
   return found;
 }
 
+/**
+ * The DATABASE_URL has no password (it comes from a Docker secret). Passing it to node-postgres as a separate
+ * option does NOT work together with a connection string: the parsed URL overwrites it with nothing, and the
+ * login fails with "client password must be a string". So the password is put into the URL itself.
+ */
+export function connectionString(databaseUrl: string, password?: string): string {
+  if (!password) return databaseUrl;
+  const url = new URL(databaseUrl);
+  if (!url.password) url.password = password; // the setter percent-encodes
+  return url.toString();
+}
+
 export async function openDb(cfg: Pick<Config, 'databaseUrl' | 'databasePassword' | 'dataDir' | 'env'>): Promise<DbHandle> {
   if (cfg.databaseUrl) {
     const pool = new pg.Pool({
-      connectionString: cfg.databaseUrl,
-      password: cfg.databasePassword,
+      connectionString: connectionString(cfg.databaseUrl, cfg.databasePassword),
       max: 10,
     });
     const db = drizzlePg(pool, { schema });

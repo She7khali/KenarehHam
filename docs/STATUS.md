@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-10-11 · Version: **0.6.0** (M5 done; uncommitted until the owner asks) · Milestone: **M5 (voice/video) DONE**; next is M6 (client polish), ask the owner before starting.
+Last updated: 2026-10-11 · Version: **0.6.0** (M5 done) · Milestone: **M5 (voice/video) DONE**; next is M6 (client polish), ask the owner before starting.
 
 ## M5 summary: voice and video (decisions are ADR-054 to ADR-058)
 
@@ -39,7 +39,7 @@ Replies, threads, mentions (+ rail badges), reactions, encrypted uploads (image 
 
 Manual browser run that passed (M2, embedded DB): setup -> create server through the UI -> send message -> second user (script: register with referral code, join by invite, WebSocket) -> live member list + presence -> live message, edit ("(edited)") and delete -> typing indicator -> create channel through the UI -> unread dot while viewing another channel, cleared on open -> role created and a channel made read-only for @everyone through the settings UI, then confirmed enforced by the API (403 for the member, read access kept) -> Persian RTL layout -> light theme -> phone layout with drawer. Bugs found this way and fixed: presence set caused an infinite render loop; mobile drawer left a strip over the chat.
 
-Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` (M2), `f7df7b6` (0.3.1). `77dc07a` (M3, 0.4.0), `da55cae` (docs audit), `5adddd8` (M4, 0.5.0), `ddfaf27` (friend step, 0.5.1). M5 (0.6.0) is uncommitted.
+Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` (M2), `f7df7b6` (0.3.1). `77dc07a` (M3, 0.4.0), `da55cae` (docs audit), `5adddd8` (M4, 0.5.0), `ddfaf27` (friend step, 0.5.1), `0a3de4b` (M5, 0.6.0). The first real-server fixes are in the commit after it.
 
 ## Owner decisions (answered 2026-10-11; details in DECISIONS ADR-024 to ADR-031)
 
@@ -65,6 +65,7 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 
 ## Known issues / unverified
 
+- First real-server run (Ubuntu VM in VMware, NAT, LAN mode) is in progress: the first run stopped on the dpkg lock held by the unattended updater (fixed in `setup-server.sh`), then Redis failed on a volume permission (fixed in `docker-compose.yml`), then the API could not log in to Postgres because node-postgres ignores a separate password next to a connection string (fixed in `db/client.ts`); all image builds, Caddy (LAN certificate), LiveKit and Postgres started fine. See CHANGELOG [Unreleased]; further results go here. Known gap seen in the LiveKit log: TURN relay ports default to UDP 30000-40000, which the firewall rules do not open (only matters when direct media fails).
 - Voice: **real audio/video between two people has not been tested** (see the M5 summary). Test on the real server with two devices: join a voice channel from both, check sound, camera and screen share, then a DM call. If a join hangs for 25 seconds the UDP ports (50000-50100, 3478, TCP 7881) are blocked, the app says so.
 - Voice: no push-to-talk, no ringtone for incoming calls (a dialog only), no call history or missed-call notice, no TURN over TLS (UDP 3478 and TCP 7881 only), no end-to-end encrypted media (LiveKit E2EE is a later option), one voice session per person, a call ends for you if the browser tab closes (heartbeat expires after 45 s). Presence lists refresh on events plus a 20 s poll.
 - LiveKit uses `network_mode: host`; port 7880 binds all interfaces. On hosts set up with `setup-server.sh` ufw only lets Docker's private ranges reach it; elsewhere block 7880 yourself. Not used by the app until M5.

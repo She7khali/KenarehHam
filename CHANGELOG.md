@@ -5,7 +5,11 @@ Newest first. Current version: **0.6.0**.
 
 ## [Unreleased]
 
-(nothing yet)
+- [Light] Fixed: `setup-server.sh` failed on a freshly installed Ubuntu when its automatic updater still held the package lock ("Could not get lock /var/lib/dpkg/lock-frontend", found on the first real-server run in a VMware VM); `apt-get` now waits up to 10 minutes for the lock (files: `setup-server.sh`).
+- [Medium] Fixed: **the API could not log in to the real Postgres** ("SASL: client password must be a string"): node-postgres drops a separate `password` option when a connection string is given, and the password comes from a Docker secret. The password is now inserted into the connection URL (percent-encoded); unit-tested, including a test that shows the old approach loses the password. Found on the first real-server run, because the tests use an embedded database (files: `apps/api/src/db/client.ts`, `client.test.ts`).
+- [Light] Fixed: startup errors now print the whole chain of underlying causes instead of only the top message (database drivers hide the real reason behind a generic "Failed query") (files: `apps/api/src/main.ts`).
+- [Light] Fixed: `setup-server.sh` refused to run a second time because ports 80 and 443 were held by Kenareham's own Caddy container; the check now accepts that case (files: `setup-server.sh`).
+- [Light] Fixed: Redis could not start on a real Docker host ("Can't open or create append-only dir appendonlydir: Permission denied"): with every capability dropped, the image's root-then-switch startup cannot fix the data volume's ownership, so the service now runs as the image's `redis` user (files: `docker-compose.yml`). Also `install.sh` now names the rejected value in its "Invalid hostname/IP" error.
 
 ## [0.6.0] - 2026-10-11
 

@@ -62,7 +62,7 @@ case "$MODE" in
       [[ -t 0 ]] || die "KENAREHAM_DOMAIN (hostname or IP) is required in lan mode."
       read -rp "Hostname or IP clients will use (e.g. kenareham.lan or 192.168.1.10): " DOMAIN
     fi
-    [[ "$DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "Invalid hostname/IP."
+    [[ "$DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "Invalid hostname/IP: '$DOMAIN' (use letters, digits, dots and dashes; for example 192.168.1.10 or kenareham.lan)."
     TLS="internal"
     ;;
   *) die "KENAREHAM_MODE must be 'public' or 'lan' (got '$MODE')." ;;

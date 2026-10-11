@@ -8,3 +8,4 @@ deploy/livekit/livekit.yaml
 .DS_Store
 coverage/
 apps/api/data/
+*.tar.gz

@@ -102,6 +102,7 @@ The script re-runs itself with `sudo` when it needs to read the secrets.
 | Browser shows a certificate error on a real domain | DNS does not point at this server yet, or the provider firewall blocks 80/443; Caddy retries automatically. See `./kenareham.sh logs caddy` |
 | `The API is unhealthy` | `./kenareham.sh logs api`. A wrong or unreadable file in `deploy/secrets/` is the usual cause; `./kenareham.sh doctor` checks them |
 | Video calls fail (when voice/video ships) | `3478/udp`, `7881/tcp` and `50000-50100/udp` must be open in the provider firewall too |
+| `Could not get lock /var/lib/dpkg/lock-frontend` | a new Ubuntu installs updates in the background for a few minutes. Wait until `pgrep -a unattended-upgr` prints nothing and run the same command again (finished steps are skipped). Newer versions of the script wait for the lock by themselves |
 | Locked out of SSH | the script keeps your current SSH port open; if you use a different port later, `sudo ufw allow <port>/tcp` |
 | Forgot the setup token | `./kenareham.sh token` |
 

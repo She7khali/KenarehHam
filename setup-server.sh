@@ -157,7 +157,7 @@ detect_os() {
 
 pkg_install() {
   case "$PKG" in
-    apt) run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@" ;;
+    apt) run env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends "$@" ;;
     dnf) run dnf install -y "$@" ;;
     yum) run yum install -y "$@" ;;
     *) die "No supported package manager found; install these yourself: $*" ;;
@@ -200,13 +200,16 @@ preflight() {
   elif (( free_gb < 20 )); then warn "${free_gb} GB free on /: plan for growth (uploads, database, backups)."
   else ok "${free_gb} GB free disk space"; fi
 
+  # On a re-run the ports are held by Kenareham's own Caddy container: that is fine, it is replaced when the stack is updated.
+  local own_stack=0
+  if command -v docker >/dev/null 2>&1 && [[ -n "$(docker compose ps -q caddy 2>/dev/null)" ]]; then own_stack=1; fi
   for p in 80 443; do
-    if port_in_use "$p"; then
+    if port_in_use "$p" && [[ "$own_stack" != 1 ]]; then
       local who; who=$(ss -ltnpH 2>/dev/null | awk -v p=":$p" '$4 ~ p"$" {print $6}' | head -1)
       die "Port $p is already in use (${who:-unknown process}). Stop that service (for example nginx or apache) and run again."
     fi
   done
-  ok "Ports 80 and 443 are free"
+  if [[ "$own_stack" == 1 ]]; then ok "Ports 80 and 443 are held by this Kenareham installation (it will be updated)"; else ok "Ports 80 and 443 are free"; fi
 
   if curl -fsS --max-time 8 -o /dev/null https://download.docker.com 2>/dev/null; then ok "Internet access"; else
     warn "Cannot reach download.docker.com. If this server has no internet, install Docker by hand and use --skip-docker."
@@ -235,7 +238,7 @@ install_docker() {
     write_file /etc/apt/sources.list.d/docker.list 644 <<EOF
 deb [arch=$arch signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$distro $OS_CODENAME stable
 EOF
-    run apt-get update
+    run apt-get -o DPkg::Lock::Timeout=600 update
     pkg_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   else
     warn "$OS_PRETTY is not Debian/Ubuntu: using Docker's convenience installer (https://get.docker.com)."
