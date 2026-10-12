@@ -137,6 +137,33 @@ export function serverRoutes(ctx: AppContext) {
     });
 
     // ---- invites ----
+    // ---- reports of this server, for its moderators (ManageMessages) ----
+    app.get('/servers/:id/reports', async (req) => {
+      const serverId = sid.parse(req.params).id;
+      await reports.requireModerator(ctx, uid(req), serverId);
+      const q = z.object({ status: z.enum(['open', 'resolved', 'all']).default('open'), before: id.optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).parse(req.query);
+      return reports.listReports(ctx, { ...q, serverId });
+    });
+    app.get('/servers/:id/reports/:reportId', async (req) => {
+      const p = z.object({ id, reportId: id }).parse(req.params);
+      await reports.requireModerator(ctx, uid(req), p.id);
+      return reports.getReport(ctx, req.auth!.user, p.reportId, { serverId: p.id });
+    });
+    app.post('/servers/:id/reports/:reportId/resolve', async (req, reply) => {
+      const p = z.object({ id, reportId: id }).parse(req.params);
+      await reports.requireModerator(ctx, uid(req), p.id);
+      const body = z.object({ action: z.enum(['dismiss', 'delete_message']), note: z.string().max(500).default('') }).parse(req.body);
+      await reports.resolveReport(ctx, req.auth!.user, p.reportId, body.action, body.note, { serverId: p.id });
+      return reply.code(204).send();
+    });
+
+    /** Hand the server to another member (the owner, or a platform administrator for an abandoned server). */
+    app.post('/servers/:id/transfer', async (req, reply) => {
+      const body = z.object({ userId: id, confirmName: z.string().max(100) }).parse(req.body);
+      await servers.transferServer(ctx, req.auth!.user, sid.parse(req.params).id, body.userId, body.confirmName);
+      return reply.code(204).send();
+    });
+
     app.post('/servers/:id/invites', async (req, reply) => {
       const body = z
         .object({ maxUses: z.number().int().min(1).max(1000).nullable().default(null), expiresInHours: z.number().int().min(1).max(720).nullable().default(168) })

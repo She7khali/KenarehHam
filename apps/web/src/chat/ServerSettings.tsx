@@ -7,8 +7,10 @@ import { api, type Channel, type Invite, type Member, type Role, type ServerDeta
 import { Alert, CopyButton, TextField, fmtDate, useErrorText } from '../components/ui';
 import { useDialog } from '../components/useDialog';
 import { InviteForm, inviteLink } from './Modals';
+import { ModReportsTab } from './ModReports';
+import { TransferServerDialog } from './TransferServer';
 
-type Tab = 'overview' | 'roles' | 'channels' | 'invites' | 'bans';
+type Tab = 'overview' | 'roles' | 'channels' | 'invites' | 'bans' | 'reports';
 
 export function ServerSettings({ serverId, detail, members, onClose }: { serverId: string; detail: ServerDetail; members: Member[]; onClose: () => void }) {
   const { t } = useTranslation();
@@ -20,6 +22,7 @@ export function ServerSettings({ serverId, detail, members, onClose }: { serverI
     ...(can(Permission.ManageChannels) ? (['channels'] as Tab[]) : []),
     ...(can(Permission.ManageServer) || can(Permission.CreateInvite) ? (['invites'] as Tab[]) : []),
     ...(can(Permission.BanMembers) ? (['bans'] as Tab[]) : []),
+    ...(can(Permission.ManageMessages) ? (['reports'] as Tab[]) : []),
   ];
   const [tab, setTab] = useState<Tab>(tabs[0] ?? 'overview');
 
@@ -42,11 +45,12 @@ export function ServerSettings({ serverId, detail, members, onClose }: { serverI
             </button>
           ))}
         </div>
-        {tab === 'overview' && <OverviewTab serverId={serverId} detail={detail} onClose={onClose} />}
+        {tab === 'overview' && <OverviewTab serverId={serverId} detail={detail} members={members} onClose={onClose} />}
         {tab === 'roles' && <RolesTab serverId={serverId} detail={detail} />}
         {tab === 'channels' && <ChannelsTab serverId={serverId} detail={detail} members={members} />}
         {tab === 'invites' && <InvitesTab serverId={serverId} canManage={can(Permission.ManageServer)} />}
         {tab === 'bans' && <BansTab serverId={serverId} />}
+        {tab === 'reports' && <ModReportsTab serverId={serverId} />}
       </div>
     </div>
   );
@@ -54,7 +58,7 @@ export function ServerSettings({ serverId, detail, members, onClose }: { serverI
 
 // ---------------------------------------------------------------------------
 
-function OverviewTab({ serverId, detail, onClose }: { serverId: string; detail: ServerDetail; onClose: () => void }) {
+function OverviewTab({ serverId, detail, members, onClose }: { serverId: string; detail: ServerDetail; members: Member[]; onClose: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const nav = useNavigate();
@@ -63,6 +67,7 @@ function OverviewTab({ serverId, detail, onClose }: { serverId: string; detail: 
   const [description, setDescription] = useState(detail.server.description);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState('');
+  const [transferring, setTransferring] = useState(false);
   const platformMax = detail.platformRetentionMaxDays;
   const [retention, setRetention] = useState<string>(detail.server.retentionDays ? String(detail.server.retentionDays) : '');
   const presets = [7, 30, 90, 180, 365, 730].filter((d) => platformMax === null || d <= platformMax);
@@ -118,6 +123,32 @@ function OverviewTab({ serverId, detail, onClose }: { serverId: string; detail: 
         </div>
         {detail.server.scanRequired && <p className="small muted">🛡 {t('settings.scanRequired')}</p>}
       </div>
+      {detail.me.isOwner && (
+        <div className="card stack">
+          <h3>{t('settings.transfer')}</h3>
+          <p className="muted small">{t('settings.transferHelp')}</p>
+          <div className="row">
+            <button className="danger" onClick={() => setTransferring(true)}>
+              {t('settings.transferButton')}
+            </button>
+          </div>
+          {transferring && (
+            <TransferServerDialog
+              serverId={serverId}
+              serverName={detail.server.name}
+              members={members.filter((m) => !m.isOwner).map((m) => ({ id: m.userId, username: m.username, displayName: m.displayName }))}
+              onClose={() => setTransferring(false)}
+              onDone={async () => {
+                setTransferring(false);
+                await qc.invalidateQueries({ queryKey: ['server', serverId] });
+                await qc.invalidateQueries({ queryKey: ['members', serverId] });
+                await qc.invalidateQueries({ queryKey: ['servers'] });
+                onClose();
+              }}
+            />
+          )}
+        </div>
+      )}
       {detail.me.isOwner && (
         <div className="card" style={{ borderColor: 'color-mix(in srgb, var(--danger) 40%, var(--border))' }}>
           <h3>{t('settings.deleteServer')}</h3>

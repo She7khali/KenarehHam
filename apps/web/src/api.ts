@@ -61,10 +61,18 @@ export interface User {
   lastLoginAt: string | null;
 }
 
+export interface Brand {
+  name: string;
+  welcome: string;
+  /** changes when the logo does; null when there is none */
+  logoVersion: number | null;
+}
+
 export interface PublicConfig {
   version: string;
   needsSetup: boolean;
   registrationEnabled: boolean;
+  brand: Brand;
 }
 
 export interface SessionInfo {

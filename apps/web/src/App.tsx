@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { isAdmin, useAuth } from './auth';
+import { useEffect } from 'react';
 import { lazyRoute } from './components/lazyRoute';
 import { LoginPage, RegisterPage, ResetPasswordPage, SetupPage } from './pages/AuthPages';
 import { AppShell, PageFrame } from './chat/AppShell';
@@ -18,12 +19,18 @@ const ReportsPage = lazyRoute(() => import('./pages/admin/Reports').then((m) => 
 const ServersPage = lazyRoute(() => import('./pages/admin/Servers').then((m) => ({ default: m.ServersPage })));
 const AuditPage = lazyRoute(() => import('./pages/admin/AuditAndSettings').then((m) => ({ default: m.AuditPage })));
 const SettingsPage = lazyRoute(() => import('./pages/admin/AuditAndSettings').then((m) => ({ default: m.SettingsPage })));
+const SecurityPage = lazyRoute(() => import('./pages/admin/SecurityPage').then((m) => ({ default: m.SecurityPage })));
+const SitePage = lazyRoute(() => import('./pages/admin/SitePage').then((m) => ({ default: m.SitePage })));
 const AccountPage = lazyRoute(() => import('./pages/Account').then((m) => ({ default: m.AccountPage })));
 
 export function App() {
   const { t } = useTranslation();
   const { user, loading, config } = useAuth();
   const loc = useLocation();
+  const brandName = config?.brand.name;
+  useEffect(() => {
+    if (brandName) document.title = brandName.slice(0, 40);
+  }, [brandName]);
 
   if (loading) return <div className="center-page muted">{t('common.loading')}</div>;
 
@@ -53,6 +60,8 @@ export function App() {
             <Route path="users" element={<UsersPage />} />
             <Route path="reports" element={<ReportsPage />} />
             <Route path="servers" element={<ServersPage />} />
+            <Route path="security" element={<SecurityPage />} />
+            <Route path="site" element={<SitePage />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>

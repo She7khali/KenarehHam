@@ -797,3 +797,34 @@ export async function adminSetSuspended(ctx: AppContext, actor: User, serverId: 
 }
 
 export { channelAccess };
+
+/**
+ * Hand a server to another member. The current owner can do it (typing the server name to confirm); so can a platform
+ * administrator, for a server whose owner is gone. The old owner stays a member with no special rights.
+ */
+export async function transferServer(ctx: AppContext, actor: User, serverId: string, newOwnerId: string, confirmName: string) {
+  const [srv] = await ctx.db.select().from(servers).where(eq(servers.id, serverId));
+  if (!srv) throw notFound('server_not_found');
+  const isPlatformAdmin = actor.role === 'owner' || actor.role === 'admin';
+  if (srv.ownerId !== actor.id && !isPlatformAdmin) {
+    if (!(await loadMember(ctx, serverId, actor.id))) throw notFound('server_not_found'); // a stranger learns nothing
+    throw forbidden('owner_only', 'Only the server owner can hand it over.');
+  }
+  if (confirmName.trim() !== srv.name) throw badRequest('name_mismatch', 'Type the server name to confirm.');
+  if (newOwnerId === srv.ownerId) throw badRequest('already_owner', 'That person already owns this server.');
+  const [target] = await ctx.db.select({ id: users.id, status: users.status }).from(users).where(eq(users.id, newOwnerId));
+  const [member] = await ctx.db.select({ id: serverMembers.userId }).from(serverMembers).where(and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, newOwnerId)));
+  if (!target || target.status !== 'active' || !member) throw badRequest('not_a_member', 'Choose an active member of this server.');
+  const [{ n }] = await ctx.db.select({ n: count() }).from(servers).where(eq(servers.ownerId, newOwnerId));
+  if (Number(n) >= LIMITS.ownedServers) throw forbidden('server_limit', `That person already owns ${LIMITS.ownedServers} servers.`);
+  const from = srv.ownerId;
+  await ctx.db.transaction(async (tx) => {
+    await tx.update(servers).set({ ownerId: newOwnerId }).where(eq(servers.id, serverId));
+    await writeAudit(tx, { actorId: actor.id, action: 'server.transfer', targetType: 'server', targetId: serverId, meta: { from, to: newOwnerId } }, new Date(ctx.now()));
+  });
+  for (const id of [from, newOwnerId]) ctx.rt.toUser(id, 'servers.changed', {});
+  notify(ctx, serverId, 'server');
+  notify(ctx, serverId, 'members');
+  // the old and new owner's open sockets keep their channel rooms, but their rights changed: re-check them
+  await ctx.rt.revalidateServer(serverId);
+}

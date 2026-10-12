@@ -5,6 +5,10 @@ export interface Realtime {
   toUser(userId: string, event: string, payload: unknown): void;
   /** Every connected platform admin (owner or admin). */
   toAdmins(event: string, payload: unknown): void;
+  /** Every connected person. */
+  toEveryone(event: string, payload: unknown): void;
+  /** How many different people are connected right now. */
+  onlineUserCount(): number;
   /** Re-check every socket's channel subscriptions in this server (after role/overwrite changes). */
   revalidateServer(serverId: string): Promise<void>;
   /** Re-check who may still listen to one channel (a person left a group conversation, it was deleted). */
@@ -25,6 +29,10 @@ export const noopRealtime: Realtime = {
   toServer() {},
   toUser() {},
   toAdmins() {},
+  toEveryone() {},
+  onlineUserCount() {
+    return 0;
+  },
   async revalidateServer() {},
   async revalidateChannel() {},
   async addUserToServer() {},

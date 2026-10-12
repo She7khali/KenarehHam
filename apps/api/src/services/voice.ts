@@ -62,6 +62,7 @@ export interface JoinResult {
 const roomOf = (type: string, channelId: string) => (isDmType(type) ? `dm:${channelId}` : `vc:${channelId}`);
 const presenceKey = (userId: string) => `voice:u:${userId}`;
 const roomKey = (room: string) => `voice:r:${room}`;
+const ROOM_INDEX = 'voice:rooms';
 const muteKey = (room: string, userId: string) => `voice:smute:${room}:${userId}`;
 
 export const voiceEnabled = (ctx: AppContext): boolean => !!ctx.config.livekit && !!ctx.voiceAdmin;
@@ -228,6 +229,7 @@ export async function joinVoice(ctx: AppContext, user: User, channelId: string):
   };
   await savePresence(ctx, user.id, presence);
   await ctx.kv.sadd(roomKey(acc.room), user.id);
+  await ctx.kv.sadd(ROOM_INDEX, acc.room); // lets the admin overview count live rooms without scanning
 
   if (!acc.serverId && !already && live.length === 0) await ring(ctx, user, acc.channelId);
   await announce(ctx, presence);
@@ -385,4 +387,22 @@ export async function closeChannels(ctx: AppContext, channelIds: string[], kind:
     const room = roomOf(kind, id);
     for (const m of await members(ctx, room)) await dropPresence(ctx, m.id, m.p, { disconnect: true });
   }
+}
+
+/** Rooms that have someone in them right now (for the admin overview). Rooms that emptied are dropped from the index. */
+export async function liveRoomStats(ctx: AppContext): Promise<{ rooms: number; people: number; calls: number }> {
+  let rooms = 0;
+  let people = 0;
+  let calls = 0;
+  for (const room of await ctx.kv.smembers(ROOM_INDEX)) {
+    const live = await members(ctx, room);
+    if (live.length === 0) {
+      await ctx.kv.srem(ROOM_INDEX, room);
+      continue;
+    }
+    rooms++;
+    people += live.length;
+    if (room.startsWith('dm:')) calls++;
+  }
+  return { rooms, people, calls };
 }

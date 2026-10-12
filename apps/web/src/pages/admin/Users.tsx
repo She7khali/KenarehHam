@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, type Page, type SessionInfo, type User } from '../../api';
@@ -28,15 +28,64 @@ export function UsersPage() {
     getNextPageParam: (p) => (p.nextCursor ? String(p.nextCursor) : undefined),
   });
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const qc = useQueryClient();
+  const errText = useErrorText();
+  const { user: me } = useAuth();
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulkMsg, setBulkMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // people you cannot manage (yourself, the owner, other administrators if you are not the owner) are not offered
+  const selectable = (u: User) => u.id !== me?.id && u.role !== 'owner' && u.status !== 'deleted' && (me?.role === 'owner' || u.role === 'user');
+  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const bulk = useMutation({
+    mutationFn: (action: 'disable' | 'enable' | 'logout') => api.post<{ done: number; skipped: number }>('/api/admin/users/bulk', { ids: [...picked], action }),
+    onSuccess: async (r) => {
+      setBulkMsg({ ok: true, text: t('admin.users.bulkDone', { done: r.done, skipped: r.skipped }) });
+      setPicked(new Set());
+      await qc.invalidateQueries({ queryKey: ['admin'] });
+    },
+    onError: (e) => setBulkMsg({ ok: false, text: errText(e) }),
+  });
+  const runBulk = (action: 'disable' | 'enable' | 'logout') => {
+    if (action === 'disable' && !window.confirm(t('admin.users.bulkConfirm', { count: picked.size }))) return;
+    setBulkMsg(null);
+    bulk.mutate(action);
+  };
+  const allSelectable = items.filter(selectable);
 
   return (
     <>
       <h1>{t('admin.nav.users')}</h1>
       <input type="search" placeholder={t('admin.users.search')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('admin.users.search')} />
+      {bulkMsg && <Alert kind={bulkMsg.ok ? 'ok' : 'error'}>{bulkMsg.text}</Alert>}
+      {picked.size > 0 && (
+        <div className="row bulk-bar" role="group" aria-label={t('admin.users.bulk')}>
+          <strong>{t('admin.users.selected', { count: picked.size })}</strong>
+          <button className="small danger" disabled={bulk.isPending} onClick={() => runBulk('disable')}>
+            {t('admin.users.disable')}
+          </button>
+          <button className="small" disabled={bulk.isPending} onClick={() => runBulk('enable')}>
+            {t('admin.users.enable')}
+          </button>
+          <button className="small" disabled={bulk.isPending} onClick={() => runBulk('logout')}>
+            {t('admin.users.forceLogout')}
+          </button>
+          <button className="small ghost" onClick={() => setPicked(new Set())}>
+            {t('admin.users.clearSelection')}
+          </button>
+        </div>
+      )}
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
+              <th>
+                <input
+                  type="checkbox"
+                  aria-label={t('admin.users.selectAll')}
+                  checked={allSelectable.length > 0 && allSelectable.every((u) => picked.has(u.id))}
+                  onChange={(e) => setPicked(e.target.checked ? new Set(allSelectable.map((u) => u.id)) : new Set())}
+                />
+              </th>
               <th>{t('admin.users.name')}</th>
               <th>{t('admin.users.role')}</th>
               <th>{t('admin.users.status')}</th>
@@ -46,7 +95,10 @@ export function UsersPage() {
           </thead>
           <tbody>
             {items.map((u) => (
-              <tr key={u.id} className="clickable" tabIndex={0} onClick={() => setSelected(u.id)} onKeyDown={(e) => e.key === 'Enter' && setSelected(u.id)}>
+              <tr key={u.id} className="clickable" tabIndex={0} onClick={() => setSelected(u.id)} onKeyDown={(e) => e.target === e.currentTarget && e.key === 'Enter' && setSelected(u.id)}>
+                <td onClick={(e) => e.stopPropagation()}>
+                  {selectable(u) && <input type="checkbox" aria-label={`${t('admin.users.select')}: ${u.displayName}`} checked={picked.has(u.id)} onChange={() => toggle(u.id)} />}
+                </td>
                 <td>
                   <div>{u.displayName}</div>
                   <div className="muted small ltr">@{u.username}</div>
@@ -63,7 +115,7 @@ export function UsersPage() {
             ))}
             {items.length === 0 && !list.isLoading && (
               <tr>
-                <td colSpan={5} className="muted">
+                <td colSpan={6} className="muted">
                   {t('admin.users.empty')}
                 </td>
               </tr>

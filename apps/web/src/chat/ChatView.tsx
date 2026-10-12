@@ -242,7 +242,7 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
       </div>
 
       {banner}
-      <div className="messages" ref={listRef} onScroll={onScroll} data-testid="messages" role="log" aria-live="polite" aria-relevant="additions" aria-label={t('chat.messages')}>
+      <div className="messages" ref={listRef} onScroll={onScroll} data-testid="messages" tabIndex={0} role="log" aria-live="polite" aria-relevant="additions" aria-label={t('chat.messages')}>
         <div className="spacer" />
         {loadingOlder && (
           <div className="muted small" style={{ textAlign: 'center' }}>

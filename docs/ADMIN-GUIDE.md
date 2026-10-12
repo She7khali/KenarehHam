@@ -6,11 +6,11 @@ For the people who run a Kenareham server. (Installing it is in [INSTALL.md](INS
 
 | Role | Can |
 |---|---|
-| **Owner** (the first account, made with the setup token) | everything; the only one who can manage administrators; cannot be deleted or disabled |
+| **Owner** (the first account, made with the setup token) | everything; the only one who can manage administrators, change the site name and logo and hand the platform over; cannot be deleted or disabled |
 | **Administrator** | open the admin area: referral codes, members, servers, reports, audit log, settings |
 | **Member** | use the chat; make servers only if an administrator allowed it |
 
-Administrators **cannot read messages or files**. The one exception is a message a member *reported*: its text is copied into the report queue so an administrator can judge it.
+Administrators **cannot read messages or files**. The one exception is a message a member *reported*: its text is copied into the report queue so an administrator (and, for a message in a server, that server's moderators) can judge it.
 
 ## First day
 
@@ -38,7 +38,30 @@ Admin, **Servers**: every server with its owner, size and retention; **suspend**
 
 ## Reports
 
-Members can report a message. It appears under **Reports** with a copy of the text and who wrote and reported it. Resolve it with a note, and optionally delete the message or suspend its author. Every action is audited.
+Members can report a message. Members who can manage messages in a server also see that server's reports (Server settings, Reports) and can dismiss them or delete the message; suspending an account stays with administrators, and nobody judges a report about their own message. It appears under **Reports** with a copy of the text and who wrote and reported it. Resolve it with a note, and optionally delete the message or suspend its author. Every action is audited.
+
+## Overview: capacity and activity
+
+The Overview shows **Activity** (people online, people in voice, messages today and this week, new accounts, a 14-day chart) and **Storage and capacity** (disk, database, files, the servers that take the most room). It turns yellow at 75% and red at 90% of the disk: free space or add disk before uploads and backups start failing. Only counts and sizes are shown, never names or text.
+
+## Security page
+
+A checklist of what to fix first (administrators without two-step sign-in, no recent backup, registration left open), how many accounts use two-step sign-in, and failed sign-ins per day (a daily total only). A sudden jump means somebody is guessing passwords; the sign-in limits already stop them.
+
+## Site: name, logo, welcome text, announcement
+
+The **owner** sets the server's name (shown on the sign-in pages and in the tab title), a welcome text under the sign-in form (for example the rules, or who to ask for a referral code) and a logo (any PNG, JPEG, WebP or GIF up to 2 MB; the server shrinks it and stores only a clean copy). The installed-app name stays "Kenareham".
+
+Any administrator can publish one **announcement** (information or warning, with an optional "hide after N hours"). Everybody who is signed in sees it at once until they close it; a new announcement replaces the old.
+
+## Handing things over
+
+- **The platform:** Security page, "Hand over the platform". The person you choose becomes the owner, you become an administrator. It asks for your password (and authenticator code) because you cannot undo it yourself.
+- **A server:** the server owner uses Server settings, Overview, "Hand over this server"; an administrator can do it for a server whose owner is gone (Servers page, "Hand over"). The new owner must be an active member. This is also what a server owner does before deleting their own account.
+
+## Several at once
+
+Users page: tick people, then disable, enable or sign them out together (people you may not manage cannot be ticked). Referral codes page: tick codes and revoke them together.
 
 ## Settings
 

@@ -50,6 +50,19 @@ export function ReferralsPage() {
   });
 
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulkMsg, setBulkMsg] = useState<string | null>(null);
+  const active = items.filter((c) => statusOf(c) === 'active');
+  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const revokeMany = useMutation({
+    mutationFn: () => api.post<{ done: number; skipped: number }>('/api/admin/referrals/bulk-revoke', { ids: [...picked] }),
+    onSuccess: async (r) => {
+      setBulkMsg(t('admin.referrals.bulkDone', { done: r.done, skipped: r.skipped }));
+      setPicked(new Set());
+      await qc.invalidateQueries({ queryKey: ['admin'] });
+    },
+    onError: (e) => setError(errText(e)),
+  });
 
   return (
     <>
@@ -100,10 +113,37 @@ export function ReferralsPage() {
         </div>
       )}
 
+      {bulkMsg && <Alert kind="ok">{bulkMsg}</Alert>}
+      {picked.size > 0 && (
+        <div className="row bulk-bar" role="group" aria-label={t('admin.referrals.bulk')}>
+          <strong>{t('admin.users.selected', { count: picked.size })}</strong>
+          <button
+            className="small danger"
+            disabled={revokeMany.isPending}
+            onClick={() => {
+              setBulkMsg(null);
+              if (window.confirm(t('admin.referrals.bulkConfirm', { count: picked.size }))) revokeMany.mutate();
+            }}
+          >
+            {t('admin.referrals.revokeSelected')}
+          </button>
+          <button className="small ghost" onClick={() => setPicked(new Set())}>
+            {t('admin.users.clearSelection')}
+          </button>
+        </div>
+      )}
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
+              <th>
+                <input
+                  type="checkbox"
+                  aria-label={t('admin.referrals.selectAll')}
+                  checked={active.length > 0 && active.every((c) => picked.has(c.id))}
+                  onChange={(e) => setPicked(e.target.checked ? new Set(active.map((c) => c.id)) : new Set())}
+                />
+              </th>
               <th>{t('admin.referrals.code')}</th>
               <th>{t('admin.referrals.note')}</th>
               <th>{t('admin.referrals.uses')}</th>
@@ -120,6 +160,7 @@ export function ReferralsPage() {
               return (
                 <Fragment key={c.id}>
                   <tr>
+                    <td>{s === 'active' && <input type="checkbox" aria-label={`${t('admin.referrals.select')}: ${c.code}`} checked={picked.has(c.id)} onChange={() => toggle(c.id)} />}</td>
                     <td>
                       <code>{c.code}</code>
                     </td>
@@ -157,7 +198,7 @@ export function ReferralsPage() {
                   </tr>
                   {openId === c.id && (
                     <tr>
-                      <td colSpan={6}>
+                      <td colSpan={7}>
                         <Usage id={c.id} />
                       </td>
                     </tr>
@@ -167,7 +208,7 @@ export function ReferralsPage() {
             })}
             {items.length === 0 && !list.isLoading && (
               <tr>
-                <td colSpan={6} className="muted">
+                <td colSpan={7} className="muted">
                   {t('admin.referrals.empty')}
                 </td>
               </tr>

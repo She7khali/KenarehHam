@@ -538,3 +538,23 @@ main.main:focus, [role="dialog"]:focus { outline: none; }
   --surface-2: #1c1c21; --border: #2d2a22; --border-strong: #4a3f1f; --text: #f4eddc;
   --gold-gradient: linear-gradient(135deg, #f8e397 0%, #d4af37 48%, #a67c00 100%);
 }
+
+/* ---- owner panel: capacity, activity, security, site, announcement ---- */
+.meter { height: 10px; border-radius: 6px; background: var(--surface-3); overflow: hidden; margin-top: .45rem; }
+.meter-fill { height: 100%; border-radius: 6px; background: var(--accent); }
+.meter-fill.warn { background: var(--warn); }
+.meter-fill.bad { background: var(--danger); }
+.bars { display: flex; align-items: flex-end; gap: 4px; height: 96px; padding: .25rem 0; }
+.bars.small-bars { height: 56px; }
+.bar-col { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.bar { width: 100%; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--gold-gradient); }
+.bar.bad { background: var(--danger); }
+.bars-figure { margin: 0; }
+ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.bulk-bar { padding: .5rem .75rem; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-2); flex-wrap: wrap; align-items: center; }
+.brand .logo-img { width: 44px; height: 44px; border-radius: 12px; object-fit: contain; }
+.brand-logo-preview { border-radius: 12px; object-fit: contain; background: var(--surface-2); border: 1px solid var(--border); }
+.welcome-text { max-width: 28rem; text-align: center; white-space: pre-wrap; color: var(--text); margin: 0; }
+.announcement { position: fixed; inset-block-start: .6rem; inset-inline: 0; margin-inline: auto; width: min(680px, calc(100vw - 1.5rem)); z-index: 70; display: flex; align-items: center; gap: .75rem; padding: .6rem .9rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--accent); box-shadow: 0 8px 30px rgba(0, 0, 0, .45); }
+.announcement.warning { border-color: var(--danger); }
+.announcement-text { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }

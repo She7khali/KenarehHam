@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api';
 import { Alert, fmtDate, useErrorText } from '../../components/ui';
+import { TransferServerDialog } from '../../chat/TransferServer';
 
 interface AdminServer {
   id: string;
@@ -20,6 +21,7 @@ export function ServersPage() {
   const qc = useQueryClient();
   const errText = useErrorText();
   const [error, setError] = useState<string | null>(null);
+  const [transfer, setTransfer] = useState<AdminServer | null>(null);
   const q = useQuery({ queryKey: ['admin', 'servers'], queryFn: () => api.get<{ servers: AdminServer[] }>('/api/admin/servers') });
   const toggle = async (s: AdminServer) => {
     if (!s.suspended && !window.confirm(t('common.confirm'))) return;
@@ -83,6 +85,9 @@ export function ServersPage() {
                 </td>
                 <td>
                   <div className="row end">
+                    <button className="small" onClick={() => setTransfer(s)}>
+                      {t('admin.servers.transfer')}
+                    </button>
                     <button className={`small${s.suspended ? '' : ' danger'}`} onClick={() => void toggle(s)}>
                       {s.suspended ? t('admin.servers.unsuspend') : t('admin.servers.suspend')}
                     </button>
@@ -100,6 +105,17 @@ export function ServersPage() {
           </tbody>
         </table>
       </div>
+      {transfer && (
+        <TransferServerDialog
+          serverId={transfer.id}
+          serverName={transfer.name}
+          onClose={() => setTransfer(null)}
+          onDone={async () => {
+            setTransfer(null);
+            await qc.invalidateQueries({ queryKey: ['admin', 'servers'] });
+          }}
+        />
+      )}
     </>
   );
 }

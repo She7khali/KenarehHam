@@ -19,6 +19,15 @@ const fileSchema = z.object({
   keep: z.number().default(14),
 });
 
+const historySchema = z.array(z.object({ name: z.string(), at: z.string(), bytes: z.number().default(0), app: z.string().default('') })).max(60);
+
+export interface BackupEntry {
+  name: string;
+  at: string;
+  bytes: number;
+  app: string;
+}
+
 export interface BackupStatus {
   /** is the status folder mounted at all (installations from before 1.0 do not have it until updated) */
   configured: boolean;
@@ -35,15 +44,23 @@ export interface BackupStatus {
   copyError: string;
   scheduled: boolean;
   keep: number;
+  /** the finished backups on the server, newest first (names and sizes only) */
+  history: BackupEntry[];
 }
 
-const EMPTY: BackupStatus = { configured: true, known: false, ok: false, at: null, ageHours: null, message: '', dir: '', bytes: 0, copyError: '', scheduled: false, keep: 14 };
+const EMPTY: BackupStatus = { configured: true, known: false, ok: false, at: null, ageHours: null, message: '', dir: '', bytes: 0, copyError: '', scheduled: false, keep: 14, history: [] };
 
 export async function readBackupStatus(ctx: AppContext): Promise<BackupStatus> {
   if (!ctx.config.statusDir) return { ...EMPTY, configured: false };
   try {
     const raw = JSON.parse(await readFile(join(ctx.config.statusDir, 'backup.json'), 'utf8'));
     const f = fileSchema.parse(raw);
+    let history: BackupEntry[] = [];
+    try {
+      history = historySchema.parse(JSON.parse(await readFile(join(ctx.config.statusDir, 'backups.json'), 'utf8')));
+    } catch {
+      /* no list yet */
+    }
     const t = Date.parse(f.at);
     return {
       configured: true,
@@ -57,6 +74,7 @@ export async function readBackupStatus(ctx: AppContext): Promise<BackupStatus> {
       copyError: f.copyError,
       scheduled: f.scheduled,
       keep: f.keep,
+      history,
     };
   } catch {
     return EMPTY; // missing or unreadable: "no backup recorded"

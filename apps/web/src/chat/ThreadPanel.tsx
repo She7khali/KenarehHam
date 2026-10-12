@@ -76,7 +76,7 @@ export function ThreadPanel({ threadId, channel, serverId, me, members, onClose 
           ✕
         </button>
       </div>
-      <div className="messages" ref={listRef} data-testid="thread-messages">
+      <div className="messages" ref={listRef} data-testid="thread-messages" tabIndex={0}>
         <div className="spacer" />
         {hasMore && (
           <button className="link small" style={{ alignSelf: 'center' }} onClick={() => void loadOlder()}>

@@ -134,6 +134,25 @@ write_status() { # write_status ok|failed "message" [dir] [bytes] [seconds] [cop
     "$([[ "$1" == ok ]] && echo true || echo false)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(json_escape "$2")" "$(json_escape "${3:-}")" "${4:-0}" "${5:-0}" "$(json_escape "${6:-}")" "$scheduled" "$(backup_keep)" > "$f.tmp"
   chmod 644 "$f.tmp"; chmod 755 "$STATUS_DIR"
   mv "$f.tmp" "$f"
+  write_history 2>/dev/null || true
+}
+
+# The list of finished backups (newest first) for the admin overview: names, times, sizes. Nothing secret.
+write_history() {
+  local out="$STATUS_DIR/backups.json" d at app bytes sep=""
+  {
+    printf '['
+    for d in $(complete_backups | head -30); do
+      at="$(grep -o '"createdAt":"[^"]*"' "$d/meta.json" | cut -d'"' -f4)"
+      app="$(grep -o '"app":"[^"]*"' "$d/meta.json" | cut -d'"' -f4)"
+      bytes="$(grep -o '"bytes":[0-9]*' "$d/meta.json" | cut -d: -f2 | awk '{s += $1} END {print s + 0}')"
+      printf '%s{"name":"%s","at":"%s","bytes":%s,"app":"%s"}' "$sep" "$(basename "$d")" "$at" "$bytes" "$app"
+      sep=","
+    done
+    printf ']\n'
+  } > "$out.tmp"
+  chmod 644 "$out.tmp"
+  mv "$out.tmp" "$out"
 }
 backup_keep() { local k; k="$(env_get BACKUP_KEEP)"; [[ "$k" =~ ^[0-9]+$ && "$k" -ge 1 ]] && echo "$k" || echo 14; }
 

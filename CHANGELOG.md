@@ -1,11 +1,25 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **1.0.0**.
+Newest first. Current version: **1.1.0**.
 
 ## [Unreleased]
 
 Nothing yet.
+
+## [1.1.0] - 2026-10-13
+
+The owner panel grows up. Summary weight: Medium (new capabilities, nothing for the server owner to do, no migration; `./kenareham.sh update` applies it). Tests: 412 (API 357, web 42, shared 13), type-check and builds clean; axe-core found no violations on 12 pages and the new dialogs in both themes and in Persian.
+
+- [Medium] Added: **storage and capacity** card on the Overview (disk free and used with a warning, database size, files, messages, the servers that take the most room, direct messages as one line) and an **activity** card (people online now, live voice rooms, messages today and this week, new accounts, a 14-day chart). Counts and sizes only; day figures are cached for 30 seconds (files: `services/insights.ts`, `pages/admin/Capacity.tsx`; `GET /admin/storage`, `GET /admin/activity`).
+- [Medium] Added: **Security** page for the owner: a checklist (administrators without two-step sign-in, no recent backup, registration left open), account and two-step counts, failed sign-ins per day (a daily total only: no names, no addresses) (files: `pages/admin/SecurityPage.tsx`; `GET /admin/security`, `security/rate-limit.ts`).
+- [Medium] Added: **ownership transfer**: the owner can hand the platform to another account (the old owner becomes an administrator; needs the password and the authenticator code; audited), and a server owner can hand a server to a member (typing the server name; a platform administrator can do it for an abandoned server). People who handed their servers over can leave and delete their account (files: `services/admin.ts`, `services/servers.ts`, `chat/TransferServer.tsx`; `POST /admin/owner/transfer`, `POST /servers/:id/transfer`).
+- [Medium] Added: **Site** page: the owner sets the server's name, a welcome text and a logo (re-encoded to a small WebP, so only a clean picture is ever stored or served) shown on the sign-in pages and in the tab title; administrators publish one **announcement** (information or warning, optional expiry) that every signed-in person sees until they close it, delivered live (files: `services/site.ts`, `pages/admin/SitePage.tsx`, `components/AnnouncementBanner.tsx`; `PUT /admin/brand`, `POST|DELETE /admin/brand/logo`, `GET /brand/logo`, `PUT|DELETE /admin/announcement`, `GET /announcement`, `/public-config` now carries `brand`).
+- [Medium] Added: **moderators handle their server's reports**: members who can manage messages see that server's reports (Server settings, Reports), open them (audited) and dismiss a report or delete the message; suspending accounts stays with platform administrators, and nobody judges a report about their own message or one they filed. The reporting dialog now says who receives a report (files: `services/reports.ts`, `chat/ModReports.tsx`; `GET /servers/:id/reports`, `GET /servers/:id/reports/:rid`, `POST /servers/:id/reports/:rid/resolve`). **Privacy note:** a reported message is now also visible to that server's moderators (ADR-074).
+- [Medium] Added: **bulk actions**: select several people (disable, enable, sign out; people you may not manage are skipped) or several referral codes (revoke) (files: `pages/admin/Users.tsx`, `Referrals.tsx`; `POST /admin/users/bulk`, `POST /admin/referrals/bulk-revoke`).
+- [Light] Added: the list of backups on the server (name, time, size, version) in the backup card, from `deploy/status/backups.json` that `./kenareham.sh` now writes (a "run backup now" button is deliberately not offered, ADR-066).
+- [Light] Fixed: members who can manage messages did not get the server settings menu entry; scrollable lists (messages, channel list, wide tables) could not be reached with the keyboard.
+- [Light] Changed: `Realtime` gained `toEveryone` and `onlineUserCount`; voice keeps an index of live rooms (`voice:rooms`).
 
 ## [1.0.0] - 2026-10-12
 

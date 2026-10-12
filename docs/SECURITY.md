@@ -8,7 +8,7 @@ Kenareham is built so that **people's data stays out of the hands of outsiders**
 |---|---|
 | Someone on the internet (scanning, guessing, injecting) | **Yes**: only HTTPS and the voice ports are reachable; strict authentication, rate limits, input validation. |
 | A member of the platform reading other people's messages or files | **Yes**: every read goes through one permission check; things you may not see answer "not found". |
-| A platform administrator browsing messages | **Yes, in the app**: the admin area has no way to read message content. The only exception is a message a member **reported**, which the admins review (and members are told so). |
+| A platform administrator browsing messages | **Yes, in the app**: the admin area has no way to read message content. The only exception is a message a member **reported**, which the admins review, and for a message in a server also that server's moderators (members are told so in the report dialog). |
 | Someone who steals the disk, a database dump or a backup | **Yes** for message text, files and backups (encrypted with the master key). **No** for metadata in the database: usernames, server and channel names, who is in which server, timestamps. |
 | Someone who steals the whole server (disk **and** `deploy/secrets`) | **No.** They have the master key. Use full-disk encryption (LUKS) and keep the server physically and administratively safe. |
 | The server operator (whoever has root on the machine) | **No.** The server decrypts messages to serve them, so root can read them. End-to-end encryption is not built for channels (and for direct messages it is a post-1.0 option). |
@@ -55,7 +55,7 @@ Tell the platform owner of the server you use. If you are the owner and find a f
 
 ## How this was checked, and what was not
 
-- Automated tests (385) cover authentication, permissions (including mutation checks of the critical rules), encryption, uploads, direct-message privacy, blocking, push, account deletion and backups.
+- Automated tests (412) cover authentication, permissions (including mutation checks of the critical rules), encryption, uploads, direct-message privacy, blocking, push, account deletion and backups.
 - `pnpm audit` reports no known vulnerabilities in the shipped dependencies at the time of release.
 - Accessibility and the browser app were checked with axe-core and real browser runs.
 - **Not done:** an independent penetration test; an OWASP ZAP scan of a running instance; running the Trivy image scan and the CI workflow on a real runner (they are written in `.github/` and need a first run); a security review by someone other than the author. Treat these as your homework before putting very sensitive data on the server.

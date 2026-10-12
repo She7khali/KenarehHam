@@ -97,6 +97,11 @@ describe('admin dashboard data', () => {
       writeFileSync(join(dir, 'backup.json'), JSON.stringify({ ok: false, at, message: 'The database dump failed.' }));
       expect(await backup()).toMatchObject({ ok: false, message: 'The database dump failed.', scheduled: false });
 
+      writeFileSync(join(dir, 'backups.json'), JSON.stringify([{ name: 'kenareham-20261012-031500', at, bytes: 99, app: '1.0.0' }]));
+      expect((await backup()).history).toEqual([{ name: 'kenareham-20261012-031500', at, bytes: 99, app: '1.0.0' }]);
+      writeFileSync(join(dir, 'backups.json'), 'not json');
+      expect((await backup()).history).toEqual([]);
+
       writeFileSync(join(dir, 'backup.json'), '{ this is not json');
       expect(await backup()).toMatchObject({ configured: true, known: false });
     } finally {

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useDialog } from './useDialog';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../api';
+import { useAuth } from '../auth';
 
 /** Translate an API error to the current language, falling back to the server message. */
 export function useErrorText() {
@@ -129,12 +130,18 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 
 export function Brand() {
   const { t } = useTranslation();
+  const { config } = useAuth();
+  const brand = config?.brand;
   return (
     <div className="brand">
-      <span className="logo" aria-hidden>
-        K
-      </span>
-      <span className="name">{t('common.appName')}</span>
+      {brand?.logoVersion ? (
+        <img className="logo-img" src={`/api/brand/logo?v=${brand.logoVersion}`} alt="" width={44} height={44} />
+      ) : (
+        <span className="logo" aria-hidden>
+          K
+        </span>
+      )}
+      <span className="name">{brand?.name || t('common.appName')}</span>
     </div>
   );
 }

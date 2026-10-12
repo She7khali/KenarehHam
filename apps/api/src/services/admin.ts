@@ -2,10 +2,12 @@ import { and, count, desc, eq, gt, ilike, isNull, lt, or, sql } from 'drizzle-or
 import { verifyAuditChain, writeAudit } from '../audit';
 import type { AppContext } from '../context';
 import { auditLog, passwordResets, referralCodes, referralUses, users, type User } from '../db/schema';
-import { badRequest, forbidden, notFound } from '../lib/errors';
+import { badRequest, forbidden, notFound, unauthorized } from '../lib/errors';
 import { newId, randomCode, sha256Hex } from '../lib/ids';
 import { codeKey, getSetting, putSetting, toUserDto } from './common';
 import { readBackupStatus } from './backup-status';
+import { hit } from '../security/rate-limit';
+import { verifyTotp } from '../security/totp';
 import { openReportCount } from './reports';
 
 type Actor = User;
@@ -296,4 +298,59 @@ export async function setUserForceScan(ctx: AppContext, actor: Actor, id: string
   if (!ctx.scanner && value) throw badRequest('scanner_unavailable', 'No antivirus scanner is configured on this server (ClamAV).');
   await ctx.db.update(users).set({ forceScan: value }).where(eq(users.id, target.id));
   await audit(ctx, actor, 'user.force_scan', 'user', id, { value });
+}
+
+/**
+ * The owner hands the platform to somebody else: the person becomes the owner and the previous owner becomes an
+ * administrator. Needs the owner's password (and authenticator code), because it cannot be undone by the old owner.
+ */
+export async function transferOwnership(ctx: AppContext, actor: Actor, targetId: string, input: { password: string; code?: string }) {
+  if (actor.role !== 'owner') throw forbidden('owner_only', 'Only the owner can hand over the platform.');
+  await hit(ctx.kv, `reauth:${actor.id}`, 10, 900);
+  if (!(await ctx.hasher.verify(actor.passwordHash, input.password))) throw unauthorized('invalid_credentials', 'Password is wrong.');
+  if (actor.totpEnabled && actor.totpSecretEnc) {
+    const secret = ctx.keyring.openText(actor.totpSecretEnc, 'key-wrap', `totp:${actor.id}`);
+    if (!input.code || verifyTotp(secret, input.code.trim(), ctx.now()) === null) throw badRequest('invalid_code', 'That code is not valid.');
+  }
+  if (targetId === actor.id) throw badRequest('already_owner', 'You are the owner already.');
+  const target = await loadUser(ctx, targetId);
+  if (target.status !== 'active') throw badRequest('user_not_active', 'Choose an active account.');
+  await ctx.db.transaction(async (tx) => {
+    await tx.update(users).set({ role: 'owner' }).where(eq(users.id, target.id));
+    await tx.update(users).set({ role: 'admin' }).where(eq(users.id, actor.id));
+    await writeAudit(tx, { actorId: actor.id, action: 'owner.transfer', targetType: 'user', targetId: target.id, meta: { from: actor.id, to: target.id } }, new Date(ctx.now()));
+  });
+}
+
+/** Several accounts at once. Accounts the actor may not manage are skipped (and counted), never half-changed. */
+export async function bulkUserAction(ctx: AppContext, actor: Actor, ids: string[], action: 'disable' | 'enable' | 'logout') {
+  const unique = [...new Set(ids)].slice(0, 100);
+  let done = 0;
+  let skipped = 0;
+  for (const id of unique) {
+    try {
+      if (action === 'disable') await setUserStatus(ctx, actor, id, 'disabled');
+      else if (action === 'enable') await setUserStatus(ctx, actor, id, 'active');
+      else await forceLogout(ctx, actor, id);
+      done++;
+    } catch {
+      skipped++;
+    }
+  }
+  return { done, skipped };
+}
+
+/** Revoke many referral codes in one go (already revoked or unknown ones are skipped). */
+export async function bulkRevokeReferrals(ctx: AppContext, actor: Actor, ids: string[]) {
+  const unique = [...new Set(ids)].slice(0, 200);
+  let done = 0;
+  for (const id of unique) {
+    try {
+      await revokeReferralCode(ctx, actor, id);
+      done++;
+    } catch {
+      /* skipped */
+    }
+  }
+  return { done, skipped: unique.length - done };
 }

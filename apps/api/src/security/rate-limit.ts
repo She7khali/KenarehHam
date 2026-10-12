@@ -39,6 +39,7 @@ export async function assertLoginAllowed(kv: KV, userLower: string, ip: string):
 }
 
 export async function recordLoginFailure(kv: KV, userLower: string, ip: string): Promise<void> {
+  await kv.incr(`stat:signin_fail:${new Date().toISOString().slice(0, 10)}`, 9 * 86_400); // a daily total for the owner's overview
   await recordFailure(kv, `login:ui:${userLower}:${ip}`, LOGIN_LIMITS.perUserIp.windowSec);
   await recordFailure(kv, `login:u:${userLower}`, LOGIN_LIMITS.perUser.windowSec);
   await recordFailure(kv, `login:ip:${ip}`, LOGIN_LIMITS.perIp.windowSec);

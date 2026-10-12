@@ -51,6 +51,8 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     s.on('dm.changed', dmRefresh);
     // a friend request was made, answered or withdrawn, or a friendship ended
     s.on('friend.changed', () => void qc.invalidateQueries({ queryKey: ['friends'] }));
+    // the administrators published or removed an announcement
+    s.on('announcement.changed', () => void qc.invalidateQueries({ queryKey: ['announcement'] }));
     // admins: a new report arrived
     s.on('report.new', () => void qc.invalidateQueries({ queryKey: ['admin'] }));
     // something changed inside a server I am in: refresh its structure and member list

@@ -13,6 +13,8 @@ export function AdminLayout() {
     ['/admin/users', 'users'],
     ['/admin/reports', 'reports'],
     ['/admin/servers', 'servers'],
+    ['/admin/security', 'security'],
+    ['/admin/site', 'site'],
     ['/admin/audit', 'audit'],
     ['/admin/settings', 'settings'],
   ];

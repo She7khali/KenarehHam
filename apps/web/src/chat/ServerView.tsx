@@ -194,7 +194,7 @@ export function ServerView() {
     </button>
   );
 
-  const showSettings = can(Permission.ManageServer) || can(Permission.ManageRoles) || can(Permission.ManageChannels) || can(Permission.BanMembers);
+  const showSettings = can(Permission.ManageServer) || can(Permission.ManageRoles) || can(Permission.ManageChannels) || can(Permission.BanMembers) || can(Permission.ManageMessages);
 
   return (
     <>
@@ -242,7 +242,7 @@ export function ServerView() {
             </div>
           )}
         </div>
-        <div className="channel-list">
+        <div className="channel-list" tabIndex={0}>
           {loose.map(renderChannel)}
           {categories.map((cat) => (
             <div key={cat.id}>

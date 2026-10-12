@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api, type ServerSummary } from '../api';
 import { isAdmin, useAuth } from '../auth';
+import { AnnouncementBanner } from '../components/AnnouncementBanner';
 import { Prefs } from '../components/Prefs';
 import { useAppBadge } from '../pwa/badge';
 import { syncPush } from '../pwa/push';
@@ -105,6 +106,7 @@ function Shell() {
   return (
     <NavCtx.Provider value={{ navOpen, setNavOpen }}>
       <div className={`app${navOpen ? ' nav-open' : ''}${voice.current ? ' has-voice' : ''}`}>
+        <AnnouncementBanner />
         <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>
           {t('common.skipToContent')}
         </a>

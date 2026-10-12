@@ -327,3 +327,24 @@ Answers given by the owner after M1. Where the owner's wording was open to inter
 ## ADR-070: What "1.0.0" means here (2026-10-12)
 
 **Decision:** 1.0.0 is cut when every planned feature exists, the automated checks pass and the documentation is complete. It is **not** a claim that everything was verified on real infrastructure. Still open at release (listed in STATUS.md): the first real-server backup and restore drill, real-device voice, camera and push notifications, a first run of the CI workflow, an independent security test, and the Caddy changes (cache headers, isolation headers) which have never been run through Caddy. Stability promises (VERSIONING.md) apply from now on.
+
+## ADR-071: Owner insights are counts and sizes, never names or text (2026-10-13)
+
+**Decision:** capacity, activity and security figures come from aggregate queries (counts, sums, a daily failed-sign-in total in the key-value store). They never include message text, file or channel names (only server names, which the admin Servers page already shows), and failed sign-ins are not recorded per person or address. Heavy queries are cached for 30 seconds; live figures (online now, voice rooms) are not. Voice rooms are found through an index set (`voice:rooms`) rather than by scanning keys.
+**Rejected:** per-user activity or "last seen" lists (surveillance of members); logging every failed sign-in with name and address (useful to attackers if the database leaks, and the audit chain should not fill up with noise).
+
+## ADR-072: Ownership can be handed over, never taken (2026-10-13)
+
+**Decision:** the platform owner can make another active account the owner (the old owner becomes an administrator) after re-entering the password (and authenticator code); a server owner can give the server to an active member by typing its name; a platform administrator can do the same for a server whose owner is gone. Both are audited. The old server owner keeps nothing special. There is exactly one platform owner at any time.
+**Rejected:** a "claim ownership" recovery path for administrators (it would let any administrator take over the platform); automatic transfer when an owner deletes their account (an unwanted surprise for the receiver).
+
+## ADR-073: Branding is a name, a text and a small re-encoded logo (2026-10-13)
+
+**Decision:** name (40 characters), welcome text (300, plain text) and a logo stored in the settings table as a base64 WebP produced by the server (at most 256 px, whatever was uploaded), served from `/api/brand/logo` without a login so the sign-in page can show it. Announcements are plain text, at most 500 characters, one at a time, with an optional expiry, pushed live to every socket. Only the owner changes the brand; administrators publish announcements.
+**Rejected:** uploading SVG logos (scripts), user-chosen colours or CSS (breaks the accessibility baseline), a rich-text welcome page. The installed-app name and icon stay "Kenareham" (the manifest is a static file).
+
+## ADR-074: A server's moderators can see that server's reports (2026-10-13)
+
+**Context:** the owner left "should moderators see reports" open in ADR-047.
+**Decision:** members with ManageMessages see and handle reports about messages in their own server (list, open (audited), dismiss, delete the message); platform administrators still see every report; suspending an account stays with platform administrators; nobody can resolve a report about their own message or one they filed. Direct-message reports go to platform administrators only. The reporting dialog tells the reporter who receives it.
+**Trade-off:** a reported message is now visible to more people than before (moderators of that server, who can already read the channel), so people reporting in a server channel are told so.

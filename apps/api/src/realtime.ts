@@ -83,6 +83,8 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
     toServer: (serverId, event, payload) => void io.to(room.server(serverId)).emit(event, payload),
     toUser: (userId, event, payload) => void io.to(room.user(userId)).emit(event, payload),
     toAdmins: (event, payload) => void io.to(room.admins).emit(event, payload),
+    toEveryone: (event, payload) => void io.emit(event, payload),
+    onlineUserCount: () => new Set([...io.sockets.sockets.values()].map((s) => dataOf(s).userId)).size,
 
     async addUserToServer(userId, serverId) {
       io.in(room.user(userId)).socketsJoin(room.server(serverId));

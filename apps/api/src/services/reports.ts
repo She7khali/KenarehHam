@@ -1,10 +1,12 @@
 import { and, count, desc, eq, inArray, lt, ne } from 'drizzle-orm';
+import { Permission } from '@kenareham/shared';
 import { writeAudit } from '../audit';
 import type { AppContext } from '../context';
 import { channels, messages, reports, servers, users, type Report, type User } from '../db/schema';
-import { badRequest, conflict, notFound } from '../lib/errors';
+import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { newId } from '../lib/ids';
 import { hit } from '../security/rate-limit';
+import { requireMember, requirePerm, serverPerms } from './access';
 import { attachmentNames } from './attachments';
 import { setUserStatus } from './admin';
 import { decryptMessage, purgeMessages, requireTextChannel } from './messages';
@@ -100,8 +102,9 @@ async function metaFor(ctx: AppContext, rows: Report[]) {
 }
 
 /** Queue overview: metadata only, never the message text. */
-export async function listReports(ctx: AppContext, opts: { status: 'open' | 'resolved' | 'all'; before?: string; limit: number }) {
+export async function listReports(ctx: AppContext, opts: { status: 'open' | 'resolved' | 'all'; before?: string; limit: number; serverId?: string }) {
   const conds = [];
+  if (opts.serverId) conds.push(eq(reports.serverId, opts.serverId));
   if (opts.status === 'open') conds.push(eq(reports.status, 'open'));
   if (opts.status === 'resolved') conds.push(ne(reports.status, 'open'));
   if (opts.before) conds.push(lt(reports.id, opts.before));
@@ -115,15 +118,18 @@ export async function listReports(ctx: AppContext, opts: { status: 'open' | 'res
   return { items: await metaFor(ctx, page), nextCursor: rows.length > opts.limit ? page[page.length - 1].id : null };
 }
 
-export async function openReportCount(ctx: AppContext): Promise<number> {
-  const [{ n }] = await ctx.db.select({ n: count() }).from(reports).where(eq(reports.status, 'open'));
+export async function openReportCount(ctx: AppContext, serverId?: string): Promise<number> {
+  const [{ n }] = await ctx.db
+    .select({ n: count() })
+    .from(reports)
+    .where(serverId ? and(eq(reports.status, 'open'), eq(reports.serverId, serverId)) : eq(reports.status, 'open'));
   return Number(n);
 }
 
 /** Opening a report shows the reported message to the admin: that access is written to the audit log. */
-export async function getReport(ctx: AppContext, actor: User, reportId: string) {
+export async function getReport(ctx: AppContext, actor: User, reportId: string, scope?: { serverId: string }) {
   const [row] = await ctx.db.select().from(reports).where(eq(reports.id, reportId));
-  if (!row) throw notFound('report_not_found');
+  if (!row || (scope && row.serverId !== scope.serverId)) throw notFound('report_not_found');
   let snapshot: Snapshot;
   try {
     snapshot = JSON.parse(ctx.keyring.openText(row.snapshotEnc, 'messages', `report:${row.id}`)) as Snapshot;
@@ -136,9 +142,13 @@ export async function getReport(ctx: AppContext, actor: User, reportId: string) 
   return { ...meta, snapshot, otherReports: Number(others) };
 }
 
-export async function resolveReport(ctx: AppContext, actor: User, reportId: string, action: ReportAction, note: string) {
+export async function resolveReport(ctx: AppContext, actor: User, reportId: string, action: ReportAction, note: string, scope?: { serverId: string }) {
   const [row] = await ctx.db.select().from(reports).where(eq(reports.id, reportId));
-  if (!row) throw notFound('report_not_found');
+  if (!row || (scope && row.serverId !== scope.serverId)) throw notFound('report_not_found');
+  // a server's moderators may dismiss a report or delete the message, but suspending an account is for platform administrators
+  if (scope && action !== 'dismiss' && action !== 'delete_message') throw badRequest('moderator_action', 'Moderators can dismiss a report or delete the message.');
+  // nobody judges a report about their own message, or one they filed themselves: another moderator or an administrator does
+  if (scope && (row.authorId === actor.id || row.reporterId === actor.id)) throw forbidden('own_report', 'Another moderator or an administrator has to handle this report.');
   if (row.status !== 'open') throw conflict('already_resolved', 'This report was already handled.');
 
   const deleteIt = action === 'delete_message' || action === 'delete_and_suspend';
@@ -160,4 +170,14 @@ export async function resolveReport(ctx: AppContext, actor: User, reportId: stri
     .where(and(eq(reports.messageId, row.messageId), eq(reports.status, 'open')));
   await writeAudit(ctx.db, { actorId: actor.id, action: 'report.resolve', targetType: 'report', targetId: row.id, meta: { action } }, new Date(ctx.now()));
   ctx.rt.toAdmins('report.resolved', { id: row.id });
+}
+
+// ---------------------------------------------------------------------------
+// moderator side: the people who manage messages in a server see that server's reports
+// ---------------------------------------------------------------------------
+
+/** Who may handle a server's reports: members who can manage messages there (and platform administrators through the admin area). */
+export async function requireModerator(ctx: AppContext, userId: string, serverId: string): Promise<void> {
+  const m = await requireMember(ctx, serverId, userId);
+  requirePerm(serverPerms(m), Permission.ManageMessages);
 }

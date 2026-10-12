@@ -8,6 +8,7 @@ import { Alert, Brand, TextField, fieldIssues, useErrorText } from '../component
 
 function AuthShell({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   const { t } = useTranslation();
+  const { config } = useAuth();
   return (
     <div className="center-page">
       <Brand />
@@ -16,7 +17,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle?: st
         {subtitle && <p className="muted">{subtitle}</p>}
         {children}
       </div>
-      <p className="muted small">{t('common.tagline')}</p>
+      {config?.brand.welcome ? <p className="welcome-text">{config.brand.welcome}</p> : <p className="muted small">{t('common.tagline')}</p>}
       <Prefs />
     </div>
   );

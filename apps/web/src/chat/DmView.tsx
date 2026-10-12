@@ -382,7 +382,7 @@ export function DmView({ mode }: { mode?: 'friends' } = {}) {
             {incoming > 0 && <span className="badge-count">{incoming}</span>}
           </Link>
         </div>
-        <div className="channel-list">
+        <div className="channel-list" tabIndex={0}>
           {listed.length === 0 && <p className="muted small" style={{ padding: '.8rem' }}>{t('dm.empty')}</p>}
           {listed.map((d) => {
             const isActive = d.id === channelId;

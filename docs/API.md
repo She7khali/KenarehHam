@@ -1,4 +1,4 @@
-# HTTP API reference (v1.0.0)
+# HTTP API reference (v1.1.0)
 
 Base path `/api`. JSON in, JSON out. Errors: `{ "error": { "code": "snake_case", "message": "...", "issues"?: [{path,message}] } }`.
 Authentication: session cookie (`__Host-kn_session` over HTTPS, `kn_session` in dev), `HttpOnly; Secure; SameSite=Strict`.
@@ -116,6 +116,14 @@ A conversation is also a channel: message, reaction, attachment, read and report
 | POST | `/voice/:id/participants/:userId/mute` | `{muted}` MuteMembers and a higher role than the target; takes away / gives back the microphone; 204; audited |
 | POST | `/voice/:id/participants/:userId/disconnect` | same rules; 204; audited |
 
+### Brand, announcement and server hand-over (any signed-in user)
+
+`GET /public-config` (no login) includes `brand:{name, welcome, logoVersion|null}`; `GET /brand/logo` (no login) returns the WebP or 404; `GET /announcement` (login) returns `{announcement: {id,text,level,createdAt,expiresAt}|null}`. `POST /servers/:id/transfer` `{userId, confirmName}` -> 204 (server owner or platform administrator; 403 for other members, 404 for strangers, 400 `name_mismatch` / `already_owner` / `not_a_member`, 403 `server_limit`); audited `server.transfer`.
+
+### Reports of one server (members with ManageMessages; 403 otherwise, 404 for strangers)
+
+`GET /servers/:id/reports?status&before&limit` (metadata only), `GET /servers/:id/reports/:rid` (decrypts that one message; audited `report.view`), `POST /servers/:id/reports/:rid/resolve` `{action: dismiss|delete_message, note?}` (400 `moderator_action` for anything else, 403 `own_report` for a report about your own message or one you filed, 404 for a report of another server).
+
 ### Account deletion (any signed-in user)
 
 `POST /auth/delete-account` `{password, code?, deleteMessages}` -> 204 and the session cookie is cleared. 400 `invalid_code` when two-step is on and the code is missing or wrong; 401 `invalid_credentials`; 403 `owner_cannot_delete` (the platform owner); 409 `owns_servers`; 429 after 10 attempts in 15 minutes (shared with change password and two-step setup/disable). The user row becomes an empty "Deleted user" (`status: "deleted"`); with `deleteMessages` every message and file the person wrote is hard-deleted. Admin views show such users read-only (`/admin/users/:id` works, every action returns 400 `user_deleted`).
@@ -145,6 +153,15 @@ More than 40 client events per 10 s disconnects the socket.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/admin/overview` | counts, `health:{database,cache}`, `reports:{open}`, registration state, `backup:{configured,known,ok,at,ageHours,message,dir,bytes,copyError,scheduled,keep}` (read from `deploy/status/backup.json`), server info |
+| GET | `/admin/storage` | `{database:{bytes|null}, uploads:{files,bytes}, messages, disk:{totalBytes,freeBytes}|null, topServers:[{id,name,files,bytes,messages}], directMessages:{files,bytes,messages}}`; cached 30 s; counts and sizes only |
+| GET | `/admin/activity` | `{onlineNow, voice:{rooms,people,calls}, days:[{day,messages,newAccounts}] (14 days), totals}` |
+| GET | `/admin/security` | `{accounts:{active,withTwoFactor,disabled}, adminsWithoutTwoFactor:[{id,username,role}], failedSignIns:[{day,count}] (7 days, totals only), newAccountsWeek, registrationOpen, backup}` |
+| POST | `/admin/owner/transfer` | `{userId, password, code?}`: the owner hands the platform over (owner only; 401/400 on a wrong password or code; 400 `already_owner`, `user_not_active`); audited `owner.transfer` |
+| POST | `/admin/users/bulk` | `{ids (1-100), action: disable|enable|logout}` -> `{done, skipped}`; accounts the actor may not manage are skipped |
+| POST | `/admin/referrals/bulk-revoke` | `{ids (1-200)}` -> `{done, skipped}` |
+| PUT | `/admin/brand` | owner only; `{name? (1-40), welcome? (0-300)}` -> the brand |
+| POST / DELETE | `/admin/brand/logo` | owner only; multipart `file` (PNG/JPEG/WebP/GIF, 2 MB) is re-encoded to a 256 px WebP (400 `logo_type`, 413 `logo_too_large`) / removes it |
+| PUT / DELETE | `/admin/announcement` | `{text (1-500), level: info|warning, expiresInHours?: 1-720|null}` / removes it; live event `announcement.changed` to every socket |
 | GET | `/admin/referrals?limit&before` | newest first, `nextCursor` |
 | POST | `/admin/referrals` | `{note?, maxUses 1-1000, expiresInDays 1-365|null, count 1-50}` -> 201 `{items}` |
 | POST | `/admin/referrals/:id/revoke` | 204 |

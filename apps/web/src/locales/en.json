@@ -131,7 +131,14 @@
     "invalid_push_keys": "The notification keys from this browser are invalid.",
     "owns_servers": "You own servers. Delete them first, then delete your account.",
     "owner_cannot_delete": "The owner account of this server cannot be deleted.",
-    "user_deleted": "This account was deleted by its owner."
+    "user_deleted": "This account was deleted by its owner.",
+    "logo_type": "The logo must be a PNG, JPEG, WebP or GIF picture.",
+    "logo_too_large": "The logo must be an image of at most 2 MB.",
+    "already_owner": "That person is already the owner.",
+    "not_a_member": "Choose an active member of this server.",
+    "user_not_active": "Choose an active account.",
+    "moderator_action": "Moderators can dismiss a report or delete the message.",
+    "own_report": "Another moderator or an administrator has to handle this report."
   },
   "login": {
     "title": "Welcome back",
@@ -254,7 +261,9 @@
       "audit": "Audit log",
       "settings": "Settings",
       "servers": "Servers",
-      "reports": "Reports"
+      "reports": "Reports",
+      "security": "Security",
+      "site": "Site"
     },
     "overview": {
       "users": "Users",
@@ -282,7 +291,11 @@
       "backupScheduled": "Daily backups are on.",
       "backupNotScheduled": "Daily backups are off: turn them on with ./kenareham.sh backup-schedule on.",
       "backupCopyFailed": "Copying the backup to the other machine failed: {{message}}",
-      "backupHint": "Backups are encrypted with the master key. Keep that key (deploy/secrets/master_key) safe and off this server, and keep copies of the backups on another machine."
+      "backupHint": "Backups are encrypted with the master key. Keep that key (deploy/secrets/master_key) safe and off this server, and keep copies of the backups on another machine.",
+      "backupHistory": "Backups on this server ({{count}})",
+      "backupVersion": "Version",
+      "backupFolder": "Folder",
+      "backupRestoreHint": "To restore one, run ./kenareham.sh restore <folder> on the server (see docs/BACKUPS.md). Making a backup also happens on the server (./kenareham.sh backup): the web app cannot start one, on purpose."
     },
     "referrals": {
       "createTitle": "Create referral codes",
@@ -306,7 +319,13 @@
       "revoke": "Revoke",
       "usage": "Who used it",
       "noUsage": "Nobody yet.",
-      "empty": "No referral codes yet."
+      "empty": "No referral codes yet.",
+      "bulk": "Actions for the selected codes",
+      "bulkDone": "{{done}} revoked, {{skipped}} skipped.",
+      "bulkConfirm": "Revoke {{count}} codes? They stop working at once.",
+      "revokeSelected": "Revoke selected",
+      "selectAll": "Select all active codes",
+      "select": "Select"
     },
     "users": {
       "search": "Search by name or username",
@@ -335,7 +354,14 @@
       "done": "Done.",
       "canCreate": "Can create servers",
       "forceScan": "Scan every upload of this user for viruses",
-      "deleted": "Deleted"
+      "deleted": "Deleted",
+      "bulk": "Actions for the selected people",
+      "selected": "{{count}} selected",
+      "bulkDone": "{{done}} done, {{skipped}} skipped (people you cannot manage).",
+      "bulkConfirm": "Disable {{count}} accounts? They are signed out at once.",
+      "selectAll": "Select all people on this page",
+      "select": "Select",
+      "clearSelection": "Clear selection"
     },
     "audit": {
       "action": "Action",
@@ -383,7 +409,8 @@
       "retention": "Retention",
       "scan": "Virus scan",
       "days": "{{n}} days",
-      "forever": "Forever"
+      "forever": "Forever",
+      "transfer": "Hand over"
     },
     "reports": {
       "privacy": "Only messages that members report appear here. You never see anything else, and every time you open a report it is written to the audit log.",
@@ -412,6 +439,80 @@
       "confirm": "Do this now?",
       "dm": "Direct message",
       "groupDm": "Group conversation"
+    },
+    "capacity": {
+      "title": "Storage and capacity",
+      "disk": "{{free}} free of {{total}}",
+      "diskUsed": "{{percent}}% of the disk is used",
+      "diskLow": "The disk is almost full. Free some space or add disk before uploads and backups start failing.",
+      "database": "Database",
+      "files": "Files ({{count}})",
+      "messages": "Messages",
+      "topServers": "Servers by the space their files take",
+      "filesShort": "Files",
+      "size": "Size",
+      "dms": "Direct messages (all)",
+      "hint": "Only counts and sizes. Message content and file names are never shown here."
+    },
+    "activity": {
+      "title": "Activity",
+      "online": "Online now",
+      "voice": "In voice rooms ({{people}} people)",
+      "today": "Messages today",
+      "week": "Messages, last 7 days",
+      "newAccounts": "New accounts, last 7 days",
+      "chart": "Messages per day over the last {{days}} days",
+      "chartCaption": "Messages per day, {{from}} to {{to}} (busiest day: {{max}})"
+    },
+    "security": {
+      "checklist": "What to look at first",
+      "allGood": "Nothing needs attention.",
+      "todoAdmins": "{{count}} administrator account(s) have no two-step sign-in. Ask them to turn it on (Account, Security).",
+      "todoBackup": "There is no recent working backup. See the backup card on the Overview page.",
+      "todoRegistration": "Registration is open (a referral code is still needed). Close it in Settings if you are not inviting people right now.",
+      "auditLink": "Open the audit log",
+      "accounts": "Accounts",
+      "active": "Active accounts",
+      "twoFactor": "with two-step sign-in ({{count}})",
+      "adminsNoTwoFactor": "Administrators without two-step sign-in",
+      "adminsHint": "Administrator accounts are the most valuable targets: two-step sign-in protects them even if a password leaks.",
+      "failed": "Failed sign-ins, last 7 days",
+      "failedHint": "Only a daily total is kept (no names, no addresses). A sudden jump can mean somebody is guessing passwords; the sign-in limits stop them.",
+      "failedChart": "{{count}} failed sign-ins in the last 7 days",
+      "failedTotal": "Total in the last 7 days: {{count}}",
+      "handover": "Hand over the platform",
+      "handoverHelp": "Make another account the owner. You become an administrator. Use it when someone else should run this server.",
+      "handoverButton": "Hand over…",
+      "handoverTitle": "Hand over the platform?",
+      "handoverWarning": "The person you choose becomes the owner with full control, including over administrators. You will be an administrator and cannot undo this yourself.",
+      "handoverTo": "New owner",
+      "handoverChange": "Change",
+      "handoverSearch": "Search by name or username",
+      "handoverSubmit": "Hand over"
+    },
+    "site": {
+      "ownerOnly": "Only the owner can change the name and logo.",
+      "brand": "Name, welcome text and logo",
+      "brandHelp": "Shown on the sign-in and registration pages and in the browser tab. The installed-app name stays \"Kenareham\".",
+      "name": "Name of this server",
+      "welcome": "Welcome text",
+      "welcomeHint": "A few lines shown under the sign-in form, for example the rules or who to ask for a referral code.",
+      "saved": "Saved.",
+      "logoAlt": "Current logo",
+      "noLogo": "No logo (the default letter is used)",
+      "logoChoose": "Choose a logo picture",
+      "logoRemove": "Remove the logo",
+      "logoHelp": "PNG, JPEG, WebP or GIF, up to 2 MB. It is shrunk and converted to a small clean picture.",
+      "announcement": "Announcement",
+      "announcementHelp": "One message shown to everybody who is signed in, until they close it or it expires. A new one replaces the old.",
+      "showing": "Showing now",
+      "remove": "Remove it",
+      "announcementText": "Message",
+      "levelInfo": "Information",
+      "levelWarning": "Warning",
+      "hours": "Hide after (hours)",
+      "publish": "Publish",
+      "published": "Published. Everybody sees it now."
     }
   },
   "join": {
@@ -522,7 +623,8 @@
       "roles": "Roles",
       "channels": "Channels",
       "invites": "Invites",
-      "bans": "Bans"
+      "bans": "Bans",
+      "reports": "Reports"
     },
     "deleteServer": "Delete server",
     "deleteHelp": "This permanently deletes “{{name}}” with all its channels and messages. Type the server name to confirm.",
@@ -554,7 +656,18 @@
     "retentionPlatform": "The administrator limits retention on this platform to {{n}} days.",
     "keepForever": "Keep messages forever",
     "deleteAfter": "Delete after {{n}} days",
-    "scanRequired": "Uploads in this server are scanned for viruses (set by an administrator)."
+    "scanRequired": "Uploads in this server are scanned for viruses (set by an administrator).",
+    "transfer": "Hand over this server",
+    "transferHelp": "Make another member the owner. You stay a member without special rights.",
+    "transferButton": "Hand over…",
+    "transferTitle": "Hand over this server?",
+    "transferWarning": "The person you choose becomes the owner with full control, including over you. You cannot undo this yourself.",
+    "transferTo": "New owner",
+    "transferSearch": "Search the members",
+    "transferType": "Type the server name ({{name}}) to confirm",
+    "transferSubmit": "Hand over",
+    "reportsHelp": "Messages in this server that members reported. You see only the reported message, and opening a report is written to the audit log.",
+    "reportsAdminsOnly": "You can dismiss a report or delete the message. Suspending an account is for the platform administrators, who also see this report."
   },
   "perm": {
     "group": {
@@ -585,7 +698,7 @@
   },
   "report": {
     "title": "Report message",
-    "privacy": "Only this message and your reason are sent to the platform administrators. They cannot read the rest of the conversation.",
+    "privacy": "Only this message and your reason are sent: to the platform administrators and, for a message in a server, to that server's moderators. They cannot read the rest of the conversation.",
     "reason": "What is wrong? (optional)",
     "reasonHint": "For example: harassment, spam, threats…",
     "submit": "Send report"

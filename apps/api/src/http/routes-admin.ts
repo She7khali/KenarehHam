@@ -2,6 +2,11 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context';
 import * as admin from '../services/admin';
+import * as insights from '../services/insights';
+import * as site from '../services/site';
+import { readBackupStatus } from '../services/backup-status';
+import { getSetting } from '../services/common';
+import { forbidden, HttpError } from '../lib/errors';
 import * as reports from '../services/reports';
 import * as servers from '../services/servers';
 import { makeGuards } from './guards';
@@ -17,6 +22,62 @@ export function adminRoutes(ctx: AppContext) {
     const actor = (req: { auth?: { user: import('../db/schema').User } }) => req.auth!.user;
 
     app.get('/admin/overview', async () => admin.overview(ctx));
+
+    // capacity, activity and account security (counts and sizes only)
+    app.get('/admin/storage', async () => insights.storage(ctx));
+    app.get('/admin/activity', async () => insights.activity(ctx));
+    app.get('/admin/security', async () => {
+      const b = await readBackupStatus(ctx);
+      return insights.security(ctx, { known: b.known, ok: b.ok, ageHours: b.ageHours }, await getSetting(ctx.db, 'registration_enabled', true));
+    });
+
+    // hand the platform to somebody else (owner only; needs the owner's password)
+    app.post('/admin/owner/transfer', async (req, reply) => {
+      const body = z.object({ userId: z.string().min(1).max(40), password: z.string().min(1).max(256), code: z.string().max(10).optional() }).parse(req.body);
+      await admin.transferOwnership(ctx, actor(req), body.userId, body);
+      return reply.code(204).send();
+    });
+
+    // bulk actions
+    app.post('/admin/users/bulk', async (req) => {
+      const body = z.object({ ids: z.array(z.string().min(1).max(40)).min(1).max(100), action: z.enum(['disable', 'enable', 'logout']) }).parse(req.body);
+      return admin.bulkUserAction(ctx, actor(req), body.ids, body.action);
+    });
+    app.post('/admin/referrals/bulk-revoke', async (req) => {
+      const body = z.object({ ids: z.array(z.string().min(1).max(40)).min(1).max(200) }).parse(req.body);
+      return admin.bulkRevokeReferrals(ctx, actor(req), body.ids);
+    });
+
+    // how the site looks (owner) and what everybody is told (administrators)
+    const ownerOnly = (req: { auth?: { user: import('../db/schema').User } }) => {
+      if (actor(req).role !== 'owner') throw forbidden('owner_only', 'Only the owner can change this.');
+    };
+    app.put('/admin/brand', async (req) => {
+      ownerOnly(req);
+      const body = z.object({ name: z.string().max(100).optional(), welcome: z.string().max(1000).optional() }).parse(req.body);
+      return site.setBrand(ctx, actor(req), body);
+    });
+    app.post('/admin/brand/logo', async (req) => {
+      ownerOnly(req);
+      const part = await req.file({ limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
+      if (!part) throw new HttpError(400, 'no_file', 'Choose a picture.');
+      const chunks: Buffer[] = [];
+      for await (const chunk of part.file) chunks.push(chunk as Buffer);
+      if (part.file.truncated) throw new HttpError(413, 'logo_too_large', 'The logo must be an image of at most 2 MB.');
+      return site.setLogo(ctx, actor(req), Buffer.concat(chunks));
+    });
+    app.delete('/admin/brand/logo', async (req) => {
+      ownerOnly(req);
+      return site.clearLogo(ctx, actor(req));
+    });
+    app.put('/admin/announcement', async (req) => {
+      const body = z.object({ text: z.string().max(2000), level: z.enum(['info', 'warning']).default('info'), expiresInHours: z.number().int().min(1).max(720).nullable().default(null) }).parse(req.body);
+      return site.setAnnouncement(ctx, actor(req), body);
+    });
+    app.delete('/admin/announcement', async (req, reply) => {
+      await site.clearAnnouncement(ctx, actor(req));
+      return reply.code(204).send();
+    });
 
     // referral codes
     app.get('/admin/referrals', async (req) => {

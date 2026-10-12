@@ -1,6 +1,13 @@
 # Status
 
-Last updated: 2026-10-12 · Version: **1.0.0** (M7 done, all milestones built) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+Last updated: 2026-10-13 · Version: **1.1.0** (owner panel) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+
+## 1.1.0 summary: the owner panel (decisions are ADR-071 to ADR-074)
+
+Storage and capacity, live activity, a Security page, handing over the platform and servers, the Site page (name, welcome text, logo, announcement), moderators handling their server's reports, bulk actions and the backup list. Full list in CHANGELOG [1.1.0].
+
+**Verified:** 27 new API tests (access control, counts, caching, online and voice figures, failed sign-in totals, both hand-overs with their rules, brand and logo re-encoding and refusals, announcement expiry and live delivery, moderator scoping, conflict of interest, bulk actions); the authorization rules (server hand-over, owner hand-over password, moderator permission and server scoping) were mutation-tested; real-browser runs of every new page and dialog (logo upload, announcement banner, branded sign-in page, bulk selection, admin and owner transfers, moderator report queue); axe-core clean on 12 pages and the dialogs in both themes and Persian.
+**Not verified:** the same pages on a real server with real volumes (disk and database figures on Docker volumes), and with many people (the 30 s cache is the only protection of the capacity queries).
 
 ## M7 summary: backups, hardening, release (decisions are ADR-065 to ADR-070)
 
@@ -42,7 +49,7 @@ Replies, threads, mentions (+ rail badges), reactions, encrypted uploads (image 
 | Server scripts: `setup-server.sh`, `install.sh`, `kenareham.sh` (guide: `docs/INSTALL.md`) | Written and tested: `bash -n`, shellcheck, dry-runs on simulated Ubuntu/Debian/Mint/Rocky, simulation with a fake `docker` (healthy, unhealthy, failed build, slow HTTPS, idempotent re-run, doctor/status/token), `install.sh` run for real. **Not yet run on a real server with real Docker.** |
 | Real Postgres (node-postgres) and real Redis (`RedisKV`) | **Unverified:** only PGlite and MemoryKV were exercised. |
 | CI (lint, test, audit, Trivy) | Written (`.github/workflows/ci.yml`, Dependabot). **Not yet run on a real runner.** |
-| Test totals (1.0.0) | API 330, web 42, shared 13 = **385**; `-r lint`, `-r test`, `-r build` clean. |
+| Test totals (1.1.0) | API 357, web 42, shared 13 = **412**; `-r lint`, `-r test`, `-r build` clean. |
 | M4 direct messages (API + web) | Done. **Verified:** 35 new API tests (privacy, blocking, groups, reports, retention, live events; the stranger-access and block checks were mutation-tested), 6 web tests, and a browser run with scripted users: start from a member profile, live messages and rail badge, group creation, owner controls, block/unblock with retry, report -> admin queue (labelled "Direct message"), Persian RTL, phone layout. |
 | M3 rich chat (API): replies, threads, reactions, mentions, uploads, ClamAV client, search, reports, retention jobs | Done. **Verified:** 208 API tests (PGlite, fake clamd, real WebSocket clients). `apps/worker` is not needed yet: jobs run inside the API (ADR-046). |
 | M3 rich chat (web) | Done. **Verified:** 27 web tests, type-check, production build (174 kB gzip), manual browser run with a second scripted user (rich text, reply quote, reactions, mention badges, threads, encrypted image upload + lightbox, search + jump, report + admin queue, Persian RTL). |
@@ -80,14 +87,15 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 
 ## Next steps after 1.0 (backlog, in rough order)
 
-- Ownership transfer for servers (account deletion currently needs the server deleted first).
 - End-to-end encrypted direct messages (ADR-030; the `encryption_mode` column exists).
 - More than one API process (Socket.IO Redis adapter, ADR-035).
-- Moderators can see reports of their own server; per-conversation retention; a per-user server limit decision.
+- Per-conversation retention; a per-user server limit decision; moderators suspending accounts (today only platform administrators can).
 - Arrow-key navigation in tab lists and the emoji grid; a real screen-reader pass.
 - Digest-pinned images (Dependabot can maintain them).
 
 ## Known issues / unverified
+
+- Owner panel: capacity figures are cached for 30 seconds and computed with aggregate SQL (fine for hundreds of people, check the query time on a very large database). The installed-app name and icon stay "Kenareham" whatever the owner chooses (static manifest). Moderators can see reported messages of their own server (ADR-074): tell your moderators. The announcement is an overlay at the top of the window; people can close it.
 
 - Backups: the encryption and the scripts are tested, a real Postgres dump/restore cycle is not (see the release checklist). The backup status file is written by the script as root and read by the API container; on a host where `deploy/status` is not readable by the container user the admin card says "no backup recorded". In LAN mode a restored server has a new certificate authority (devices must trust it again). Caddy certificates, `.env` and `deploy/secrets` are not part of a backup.
 - The Caddyfile now sets cache headers and `Cross-Origin-Opener-Policy` / `Cross-Origin-Resource-Policy` (never run through Caddy); `docker-compose.yml` gives every container `pids_limit: 512`.
@@ -116,7 +124,7 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 - Search is whole-word only (blind index, ADR-006); attachment names are not searchable.
 - Messages: 4000 chars, 10 per 10 s per user; reactions max 20 distinct emoji per message.
 - Optional ClamAV: scan-required uploads are refused (503) while the scanner is down.
-- Account deletion exists (ADR-067) but cannot be used by the owner or by a server owner (no ownership transfer); `must_change_password` is not enforced; failed-login attempts are not audited by design.
+- Account deletion exists (ADR-067); the platform owner must hand the platform over first (ADR-072) and a server owner must hand each server over or delete it; `must_change_password` is not enforced; failed-login attempts are not audited by design.
 - Web bundle: main chunk 439 kB (133 kB gzip), admin/account/settings/Persian/LiveKit load on demand.
 - The seeded category is named "Text channels" in English in the database (not translated).
 - The in-app browser's screenshots often lag behind the DOM; `read_page`/`find`/JS queries are reliable.
