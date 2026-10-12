@@ -59,7 +59,7 @@ describe('loadConfig', () => {
       PUBLIC_ORIGIN: 'https://chat.example.com',
     });
     expect(cfg.cookieSecure).toBe(true);
-    expect(cfg.trustProxy).toBe(true);
+    expect(cfg.trustProxy).toBe(1); // exactly one hop: Caddy
     expect(cfg.masterKeys[0]).toHaveLength(32);
   });
 

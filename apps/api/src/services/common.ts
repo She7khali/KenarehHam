@@ -17,7 +17,7 @@ export function toUserDto(u: User) {
     username: u.username,
     displayName: u.displayName,
     role: u.role as 'owner' | 'admin' | 'user',
-    status: u.status as 'active' | 'disabled',
+    status: u.status as 'active' | 'disabled' | 'deleted',
     locale: u.locale,
     totpEnabled: u.totpEnabled,
     mustChangePassword: u.mustChangePassword,

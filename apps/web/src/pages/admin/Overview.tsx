@@ -1,6 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api';
+import { Alert, fmtDate } from '../../components/ui';
+
+interface BackupInfo {
+  configured: boolean;
+  known: boolean;
+  ok: boolean;
+  at: string | null;
+  ageHours: number | null;
+  message: string;
+  bytes: number;
+  copyError: string;
+  scheduled: boolean;
+}
 
 interface Overview {
   users: { total: number; disabled: number; admins: number };
@@ -8,6 +21,7 @@ interface Overview {
   reports: { open: number };
   health: { database: boolean; cache: boolean };
   registrationEnabled: boolean;
+  backup: BackupInfo;
   server: { version: string; uptimeSec: number; node: string };
 }
 
@@ -18,8 +32,10 @@ function uptime(sec: number): string {
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
 }
 
+const fmtSize = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} kB`);
+
 export function OverviewPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const q = useQuery({ queryKey: ['admin', 'overview'], queryFn: () => api.get<Overview>('/api/admin/overview'), refetchInterval: 15_000 });
   const o = q.data;
   if (!o) return <p className="muted">{t('common.loading')}</p>;
@@ -59,6 +75,7 @@ export function OverviewPage() {
           <span className={`badge ${o.registrationEnabled ? 'ok' : 'warn'}`}>{o.registrationEnabled ? t('admin.overview.open') : t('admin.overview.closed')}</span>
         </div>
       </div>
+      <BackupCard backup={o.backup} lang={i18n.language} />
       <div className="card">
         <h2>{t('admin.overview.server')}</h2>
         <p className="muted small ltr">
@@ -66,5 +83,38 @@ export function OverviewPage() {
         </p>
       </div>
     </>
+  );
+}
+
+/** Is there a recent, working backup? The most important thing on this page after the user count. */
+function BackupCard({ backup: b, lang }: { backup: BackupInfo; lang: string }) {
+  const { t } = useTranslation();
+  const stale = b.ageHours !== null && b.ageHours > 36;
+  let tone: 'ok' | 'warn' | 'bad' = 'ok';
+  let line: string;
+  if (!b.configured) {
+    tone = 'warn';
+    line = t('admin.overview.backupNotConfigured');
+  } else if (!b.known) {
+    tone = 'bad';
+    line = t('admin.overview.backupNone');
+  } else if (!b.ok) {
+    tone = 'bad';
+    line = t('admin.overview.backupFailed', { message: b.message });
+  } else {
+    tone = stale ? 'warn' : 'ok';
+    line = t('admin.overview.backupLast', { when: fmtDate(b.at, lang), size: fmtSize(b.bytes) }) + (stale ? ` · ${t('admin.overview.backupOld')}` : '');
+  }
+  return (
+    <div className="card stack">
+      <h2>{t('admin.overview.backups')}</h2>
+      <div className="row">
+        <span className={`badge ${tone}`}>{tone === 'ok' ? t('admin.overview.ok') : tone === 'warn' ? t('admin.overview.attention') : t('admin.overview.down')}</span>
+        <span>{line}</span>
+      </div>
+      {b.configured && b.known && <p className="muted small">{b.scheduled ? t('admin.overview.backupScheduled') : t('admin.overview.backupNotScheduled')}</p>}
+      {b.copyError && <Alert>{t('admin.overview.backupCopyFailed', { message: b.copyError })}</Alert>}
+      <p className="muted small">{t('admin.overview.backupHint')}</p>
+    </div>
   );
 }

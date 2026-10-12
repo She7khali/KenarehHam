@@ -1,4 +1,4 @@
-# HTTP API reference (v0.7.0)
+# HTTP API reference (v1.0.0)
 
 Base path `/api`. JSON in, JSON out. Errors: `{ "error": { "code": "snake_case", "message": "...", "issues"?: [{path,message}] } }`.
 Authentication: session cookie (`__Host-kn_session` over HTTPS, `kn_session` in dev), `HttpOnly; Secure; SameSite=Strict`.
@@ -116,6 +116,10 @@ A conversation is also a channel: message, reaction, attachment, read and report
 | POST | `/voice/:id/participants/:userId/mute` | `{muted}` MuteMembers and a higher role than the target; takes away / gives back the microphone; 204; audited |
 | POST | `/voice/:id/participants/:userId/disconnect` | same rules; 204; audited |
 
+### Account deletion (any signed-in user)
+
+`POST /auth/delete-account` `{password, code?, deleteMessages}` -> 204 and the session cookie is cleared. 400 `invalid_code` when two-step is on and the code is missing or wrong; 401 `invalid_credentials`; 403 `owner_cannot_delete` (the platform owner); 409 `owns_servers`; 429 after 10 attempts in 15 minutes (shared with change password and two-step setup/disable). The user row becomes an empty "Deleted user" (`status: "deleted"`); with `deleteMessages` every message and file the person wrote is hard-deleted. Admin views show such users read-only (`/admin/users/:id` works, every action returns 400 `user_deleted`).
+
 ### Push notifications and notification settings (any signed-in user)
 
 | Route | What it does |
@@ -140,7 +144,7 @@ More than 40 client events per 10 s disconnects the socket.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/admin/overview` | counts, `health:{database,cache}`, `reports:{open}`, registration state, server info |
+| GET | `/admin/overview` | counts, `health:{database,cache}`, `reports:{open}`, registration state, `backup:{configured,known,ok,at,ageHours,message,dir,bytes,copyError,scheduled,keep}` (read from `deploy/status/backup.json`), server info |
 | GET | `/admin/referrals?limit&before` | newest first, `nextCursor` |
 | POST | `/admin/referrals` | `{note?, maxUses 1-1000, expiresInDays 1-365|null, count 1-50}` -> 201 `{items}` |
 | POST | `/admin/referrals/:id/revoke` | 204 |

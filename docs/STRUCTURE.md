@@ -4,9 +4,10 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 
 ```
 .
+├── README.md                  What Kenareham is, one-command install, links to the guides
 ├── CLAUDE.md                  Rules + maintenance protocol for Claude (auto-read)
 ├── CHANGELOG.md               Per-version change log with weight tags
-├── package.json               Root: workspace scripts, version source of truth (0.7.0)
+├── package.json               Root: workspace scripts, version source of truth (1.0.0)
 ├── pnpm-workspace.yaml        Workspaces: apps/*, packages/*
 ├── pnpm-lock.yaml             Lockfile
 ├── tsconfig.base.json         Shared strict TS config
@@ -16,13 +17,19 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 ├── docker-compose.yml         Prod stack: caddy(+web), api (+uploads volume), postgres, redis, livekit, optional clamav (profile `clamav`) (UNVERIFIED, no Docker on dev PC)
 ├── setup-server.sh            ONE-COMMAND server setup: input validation, preflight (ports, clock, swap, leftover data), Docker, firewall, fail2ban, auto-updates, config, build, start, health wait, token, final doctor (dry-run + simulation tested; first real-server run done, hardened version not yet re-run on a real server)
 ├── install.sh                 Configuration only: mode/domain, secrets (dir 700, files 644), .env, livekit.yaml; non-interactive via env (tested for real)
-├── kenareham.sh               Day-to-day tool: status, logs, update, token, doctor, diagnose (known-problem log scan), backup-db, ca, clamav on/off/status, up/down/restart
+├── kenareham.sh               Day-to-day tool: status, logs, update, token, doctor, diagnose (known-problem log scan), backup / backup-list / backup-verify [--deep] / restore / backup-schedule (encrypted backups, ADR-065/066), update (backup first), ca, clamav on/off/status, up/down/restart
 ├── scripts/
-│   └── bump-version.mjs       Syncs the version across all package.json files (--dry to preview)
+│   ├── bump-version.mjs       Syncs the version across all package.json files (--dry to preview)
+│   ├── make-icons.mjs         Draws the app icons into apps/web/public (uses sharp from apps/api)
+│   └── loadtest.mjs           Load test: test accounts, WebSocket chat at a chosen rate, delivery-time report, cleanup
+├── .github/
+│   ├── workflows/ci.yml       CI: lint, test, build, audit, ShellCheck, compose check, image build + Trivy (not yet run on a runner)
+│   └── dependabot.yml         Weekly dependency, Dockerfile and action updates
 ├── deploy/
 │   ├── caddy/Caddyfile        Reverse proxy, security headers, CSP, TLS modes, /api + /socket.io + /rtc proxy, SPA fallback, internal :8081 listener for LiveKit RoomService
 │   ├── caddy/Dockerfile       Caddy image that also contains the built web app (/srv)
 │   ├── livekit/               livekit.yaml is generated here by install.sh (git-ignored)
+│   ├── status/                backup.json written by ./kenareham.sh backup, mounted read-only into the API (git-ignored; .gitkeep tracked)
 │   └── secrets/               Generated secrets (git-ignored; only .gitkeep tracked)
 ├── packages/
 │   └── shared/                Code shared by api and web (pure TypeScript, no runtime deps)
@@ -88,6 +95,10 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── http/routes-dms.ts     /dms/*, /friends/*, /people, /me/blocks/*
 │   │       ├── http/routes-voice.ts   /voice/*, /servers/:id/voice
 │   │       ├── http/routes-push.ts    /push/*, /me/notifications
+│   │       ├── backup.ts            encrypted backup stream format (KNB1): sealStream / openStream
+│   │       ├── cli.ts               `node dist/cli.js seal|open`: stdin to stdout, runs in the API container for ./kenareham.sh backups
+│   │       ├── services/account.ts  self-service account deletion
+│   │       ├── services/backup-status.ts  reads deploy/status/backup.json for the admin Overview
 │   │       ├── push.ts              PushSender interface, WebPushSender (web-push), isAllowedPushEndpoint (allow-list), VAPID key generation
 │   │       ├── services/push.ts     VAPID identity (sealed), subscribe/unsubscribe, preferences, notify()/deliver() with throttle and active-user skip
 │   │       └── test/                helpers.ts (+makeWorld), fakes.ts (multipart helper, fake clamd) + register, auth, admin, servers, messages, realtime, rich, uploads, search, reports, jobs, activity, dms, friends, voice tests (fakes.ts has FakeVoiceAdmin; the test KV has a movable clock) (PGlite + real sockets). Unit tests sit beside source: crypto, lib, totp, access
@@ -115,6 +126,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │           ├── Home.tsx         HomePage + JoinPage (/join/<code>)
 │   │           ├── Account.tsx      Profile, password, 2FA (QR), sessions, appearance, notifications tab
 │   │           ├── account/Notifications.tsx  push on/off for this device, per-kind switches, test, install app
+│   │           ├── account/DeleteAccount.tsx  "delete my account" danger zone and dialog
 │   │           └── admin/           AdminLayout, Overview, Referrals, Users, Servers, AuditAndSettings, Reports (M3)
 │   └── worker/                (planned, not needed yet: retention and cleanup jobs run inside the API, ADR-046) push, backups
 └── docs/

@@ -9,3 +9,7 @@ deploy/livekit/livekit.yaml
 coverage/
 apps/api/data/
 *.tar.gz
+backups/
+deploy/status/*
+!deploy/status/.gitkeep
+kenareham-root-ca.crt

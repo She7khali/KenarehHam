@@ -1,0 +1,79 @@
+# Continuous integration: every push and pull request must pass lint, tests, the production builds, a dependency audit,
+# the shell scripts' checks and a scan of the Docker images. Written without a GitHub runner to try it on: the first run
+# may need small fixes (see docs/STATUS.md).
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint, test, build, audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: corepack pnpm@9.15.4 install --frozen-lockfile
+      - run: corepack pnpm@9.15.4 -r lint
+      - run: corepack pnpm@9.15.4 -r test
+      - run: corepack pnpm@9.15.4 -r build
+      # Only what ships to the server: a known high or critical vulnerability in it fails the build.
+      - run: corepack pnpm@9.15.4 audit --prod --audit-level high
+
+  scripts:
+    name: Shell scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax and ShellCheck
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          for f in setup-server.sh install.sh kenareham.sh; do bash -n "$f"; done
+          shellcheck -x setup-server.sh install.sh kenareham.sh
+      - name: Line endings are LF
+        run: "! grep -l $'\r' setup-server.sh install.sh kenareham.sh deploy/caddy/Caddyfile docker-compose.yml"
+      - name: Compose file is valid
+        run: |
+          mkdir -p deploy/secrets deploy/livekit
+          for s in db_password redis_password master_key livekit_api_key livekit_api_secret; do echo x > deploy/secrets/$s; done
+          touch deploy/livekit/livekit.yaml
+          KENAREHAM_DOMAIN=chat.example.com docker compose config -q
+
+  images:
+    name: Build and scan the Docker images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          docker build -f apps/api/Dockerfile -t kenareham/api:ci .
+          docker build -f deploy/caddy/Dockerfile -t kenareham/caddy:ci .
+      - name: Scan the API image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: kenareham/api:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Scan the web server image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: kenareham/caddy:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

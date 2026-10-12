@@ -100,7 +100,7 @@ function UserModal({ id, onClose }: { id: string; onClose: () => void }) {
   const confirmed = () => window.confirm(t('common.confirm'));
 
   // Mirrors the server rules (the server enforces them regardless).
-  const canManage = !!u && !!me && u.id !== me.id && u.role !== 'owner' && (me.role === 'owner' || (me.role === 'admin' && u.role === 'user'));
+  const canManage = !!u && !!me && u.id !== me.id && u.role !== 'owner' && u.status !== 'deleted' && (me.role === 'owner' || (me.role === 'admin' && u.role === 'user'));
 
   return (
     <Modal title={u ? u.displayName : t('common.loading')} onClose={onClose}>

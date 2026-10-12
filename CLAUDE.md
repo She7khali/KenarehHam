@@ -6,7 +6,7 @@ Kenareham is a self-hosted, privacy-first, Discord-style chat app (servers, chan
 
 1. [docs/STATUS.md](docs/STATUS.md): what exists right now, what is next, open questions. **Start here.**
 2. [docs/README.md](docs/README.md): index of all memory docs and which question each one answers.
-3. Then only the doc you need: [STRUCTURE](docs/STRUCTURE.md), [API](docs/API.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [DECISIONS](docs/DECISIONS.md), [PLAN](docs/PLAN.md), [VERSIONING](docs/VERSIONING.md), [CHANGELOG](CHANGELOG.md).
+3. Then only the doc you need: [SECURITY](docs/SECURITY.md), [BACKUPS](docs/BACKUPS.md), [ADMIN-GUIDE](docs/ADMIN-GUIDE.md), [STRUCTURE](docs/STRUCTURE.md), [API](docs/API.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [DECISIONS](docs/DECISIONS.md), [PLAN](docs/PLAN.md), [VERSIONING](docs/VERSIONING.md), [CHANGELOG](CHANGELOG.md).
 
 ## Maintenance protocol (mandatory)
 

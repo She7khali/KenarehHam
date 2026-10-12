@@ -168,11 +168,20 @@ New secrets would not match that database, and a new master key would make its e
 fi
 
 umask 077
-mkdir -p deploy/secrets deploy/livekit
+mkdir -p deploy/secrets deploy/livekit deploy/status
+chmod 755 deploy/status
 gen() { [[ -f "deploy/secrets/$1" ]] || openssl rand -hex "$2" > "deploy/secrets/$1"; }
 gen db_password 24
 gen redis_password 24
-gen master_key 32          # 32 bytes -> 64 hex chars. BACK THIS UP: without it, encrypted data cannot be read.
+if [[ -n "${KENAREHAM_MASTER_KEY_FILE:-}" ]]; then
+  # Moving to a new server: keep the old master key so the old data and backups stay readable.
+  [[ -r "$KENAREHAM_MASTER_KEY_FILE" ]] || die "Cannot read the master key file: $KENAREHAM_MASTER_KEY_FILE"
+  provided="$(tr -d '[:space:]' < "$KENAREHAM_MASTER_KEY_FILE")"
+  [[ "$provided" =~ ^[0-9a-fA-F]{64}$ ]] || die "The master key file must hold exactly 64 hex characters."
+  if [[ -f deploy/secrets/master_key && "$(cat deploy/secrets/master_key)" != "$provided" ]]; then die "deploy/secrets/master_key already exists and is different: refusing to replace it."; fi
+  printf '%s' "$provided" > deploy/secrets/master_key
+fi
+gen master_key 32          # 32 bytes -> 64 hex chars. BACK THIS UP: without it, encrypted data and backups cannot be read.
 gen livekit_api_key 8
 gen livekit_api_secret 32
 # The API container runs as a non-root user and must be able to read its secrets (mounted from these files).
@@ -184,6 +193,7 @@ cat > .env <<EOF
 KENAREHAM_MODE=$MODE
 KENAREHAM_DOMAIN=$DOMAIN
 KENAREHAM_TLS=$TLS
+BACKUP_KEEP=14
 EOF
 [[ -n "$NODE_IP" ]] && echo "KENAREHAM_NODE_IP=$NODE_IP" >> .env
 

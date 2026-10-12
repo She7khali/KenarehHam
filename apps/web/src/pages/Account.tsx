@@ -6,6 +6,7 @@ import { api, type Person, type SessionInfo } from '../api';
 import { useAuth } from '../auth';
 import { Prefs } from '../components/Prefs';
 import { Alert, CopyButton, TextField, fmtDate, useErrorText } from '../components/ui';
+import { DeleteAccountCard } from './account/DeleteAccount';
 import { NotificationsTab } from './account/Notifications';
 
 export function AccountPage() {
@@ -28,6 +29,7 @@ export function AccountPage() {
           <TwoFactorCard />
           <SessionsCard />
           <BlockedCard />
+          <DeleteAccountCard />
         </div>
       )}
       {tab === 'notifications' && <NotificationsTab />}

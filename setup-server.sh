@@ -32,6 +32,8 @@
 #   --skip-dns-check     do not compare the domain's DNS with this server's public IP
 #   --no-start           configure only; do not build or start the containers
 #   --fresh              ERASE an earlier installation's data (database, files) and start clean
+#   --master-key-file F  moving to a new server: use the master key saved from the old one (so old backups can be restored)
+#   --skip-backups       do not turn on the daily encrypted backup
 #   --dry-run            print every command instead of running it
 #   -h, --help           show this help
 # =============================================================================
@@ -56,6 +58,8 @@ DO_AUTO_UPDATES=1
 DO_DNS_CHECK=1
 DO_START=1
 DO_FRESH=0
+DO_BACKUPS=1
+MASTER_KEY_FILE=""
 
 usage() { sed -n '2,/^# ====.*$/p' "$0" | sed '1d;$d' | sed 's/^# \{0,1\}//'; }
 
@@ -73,6 +77,8 @@ while [[ $# -gt 0 ]]; do
     --skip-dns-check) DO_DNS_CHECK=0; shift ;;
     --no-start) DO_START=0; shift ;;
     --fresh) DO_FRESH=1; shift ;;
+    --master-key-file) MASTER_KEY_FILE="${2:?--master-key-file needs a value}"; shift 2 ;;
+    --skip-backups) DO_BACKUPS=0; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
@@ -209,7 +215,7 @@ clean_host() {
 
 # A value copied from instructions ("VM_IP", "<your-domain>") is not an address. Checked before anything is installed.
 validate_host_input() {
-  [[ -n "$DOMAIN" ]] || return 0
+  if [[ -z "$DOMAIN" ]]; then check_key_file; return 0; fi
   DOMAIN="$(clean_host "$DOMAIN")"
   if [[ "$DOMAIN" == *"<"* || "$DOMAIN" == *">"* || "$DOMAIN" == *"_"* || "$DOMAIN" == *" "* || "$DOMAIN" =~ ^(your|my|vm|server)[-.]?(domain|ip|server|address|host)([-.]|$) || "$DOMAIN" =~ ^(ip|domain|address|host)$ ]]; then
     die "'$DOMAIN' looks like a placeholder from the instructions, not a real address. Use the server's actual IP (for example 192.168.1.10) or domain name (for example chat.example.com)."
@@ -217,7 +223,14 @@ validate_host_input() {
   [[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die "'$DOMAIN' is not a valid host name or IP address."
   if [[ -n "$NODE_IP" ]] && ! valid_ipv4 "$NODE_IP"; then die "--node-ip '$NODE_IP' is not an IPv4 address."; fi
   if [[ -n "$SSH_PORT" && ! "$SSH_PORT" =~ ^[0-9]+$ ]]; then die "--ssh-port '$SSH_PORT' is not a number."; fi
+  check_key_file
   return 0
+}
+
+check_key_file() {
+  [[ -n "$MASTER_KEY_FILE" ]] || return 0
+  [[ -r "$MASTER_KEY_FILE" ]] || die "Cannot read --master-key-file '$MASTER_KEY_FILE'."
+  [[ "$(tr -d '[:space:]' < "$MASTER_KEY_FILE")" =~ ^[0-9a-fA-F]{64}$ ]] || die "--master-key-file must hold exactly 64 hex characters (the saved deploy/secrets/master_key)."
 }
 
 # Is Kenareham's own stack running here? (Then its ports are not a conflict.)
@@ -566,7 +579,7 @@ run_installer() {
     info "          would create .env, deploy/secrets/* (random passwords + master key) and deploy/livekit/livekit.yaml"
     return
   fi
-  KN_FROM_SETUP=1 KENAREHAM_MODE="$MODE" KENAREHAM_DOMAIN="$DOMAIN" KENAREHAM_NODE_IP="${NODE_IP:-}" bash ./install.sh --if-missing
+  KN_FROM_SETUP=1 KENAREHAM_MODE="$MODE" KENAREHAM_DOMAIN="$DOMAIN" KENAREHAM_NODE_IP="${NODE_IP:-}" KENAREHAM_MASTER_KEY_FILE="$MASTER_KEY_FILE" bash ./install.sh --if-missing
 }
 
 # ---------- 5. start ------------------------------------------------------------
@@ -631,7 +644,19 @@ wait_until_ready() {
   fi
 }
 
-# ---------- 6. summary ------------------------------------------------------------
+# ---------- 6. backups ------------------------------------------------------------
+setup_backups() {
+  step "Daily encrypted backup"
+  [[ "$DO_BACKUPS" == 1 ]] || { info "Skipped (--skip-backups). Turn it on later with: ./kenareham.sh backup-schedule on"; return; }
+  if [[ "$DRY_RUN" == 1 ]]; then info "[dry-run] ./kenareham.sh backup-schedule on   (daily at 03:15, keeps the newest 14)"; info "[dry-run] ./kenareham.sh backup   (a first backup right away, to prove it works)"; return; fi
+  if [[ "$DO_START" != 1 ]]; then info "Skipped (the stack was not started). Later: ./kenareham.sh backup-schedule on"; return; fi
+  bash ./kenareham.sh backup-schedule on || warn "Could not schedule the daily backup. Turn it on later with: ./kenareham.sh backup-schedule on"
+  # A first backup now proves the whole chain works on this server (database dump, files, encryption, reading it back).
+  bash ./kenareham.sh backup --quiet && ok "First backup made and checked (./kenareham.sh backup-list)" \
+    || warn "The first backup failed: run  ./kenareham.sh backup  to see why."
+}
+
+# ---------- 7. summary ------------------------------------------------------------
 print_summary() {
   step "All done"
   local token=""
@@ -648,7 +673,8 @@ print_summary() {
   fi
   echo
   echo "   ${BOLD}Back this up now, somewhere safe and offline:${RESET}  $SCRIPT_DIR/deploy/secrets/master_key"
-  echo "   Without it the stored messages cannot be decrypted, and it cannot be recovered."
+  echo "   Without it the stored messages and every backup cannot be decrypted, and it cannot be recovered."
+  [[ "$DO_BACKUPS" == 1 ]] && echo "   Backups run daily into $SCRIPT_DIR/backups (encrypted). Copy them to ANOTHER machine too: see docs/BACKUPS.md."
   echo
   echo "   Manage the server:  ./kenareham.sh status | logs | update | doctor | diagnose"
   if [[ "$MODE" == public ]]; then
@@ -691,6 +717,7 @@ main() {
   run_installer
   start_stack
   wait_until_ready
+  setup_backups
   print_summary
 }
 

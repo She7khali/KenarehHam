@@ -4,7 +4,9 @@ import { z } from 'zod';
 import type { AppContext } from '../context';
 import { users } from '../db/schema';
 import { notFound } from '../lib/errors';
+import { deleteAccount } from '../services/account';
 import * as auth from '../services/auth';
+import { hit } from '../security/rate-limit';
 import { displayNameSchema, passwordSchema, toUserDto, usernameSchema } from '../services/common';
 import { clearSessionCookie, makeGuards, metaOf, setSessionCookie } from './guards';
 
@@ -81,7 +83,18 @@ export function authRoutes(ctx: AppContext) {
         return reply.code(204).send();
       });
 
+      /** Re-entering a password or code is where a stolen session would try to guess: limit it. */
+      const reauth = (req: { auth?: { user: { id: string } } }) => hit(ctx.kv, `reauth:${req.auth!.user.id}`, 10, 900);
+
+      priv.post('/auth/delete-account', async (req, reply) => {
+        const body = z.object({ password: passwordSchema.min(1), code: z.string().max(10).optional(), deleteMessages: z.boolean().default(false) }).parse(req.body);
+        await deleteAccount(ctx, req.auth!.user, body);
+        clearSessionCookie(ctx, reply);
+        return reply.code(204).send();
+      });
+
       priv.post('/auth/password', async (req, reply) => {
+        await reauth(req);
         const body = z.object({ currentPassword: passwordSchema.min(1), newPassword: passwordSchema }).parse(req.body);
         await auth.changePassword(ctx, req.auth!.user, req.auth!.session.sid, body);
         return reply.code(204).send();
@@ -98,6 +111,7 @@ export function authRoutes(ctx: AppContext) {
       });
 
       priv.post('/auth/2fa/setup', async (req) => {
+        await reauth(req);
         const body = z.object({ password: passwordSchema.min(1) }).parse(req.body);
         return auth.begin2faSetup(ctx, req.auth!.user, body.password);
       });
@@ -108,6 +122,7 @@ export function authRoutes(ctx: AppContext) {
       });
 
       priv.post('/auth/2fa/disable', async (req, reply) => {
+        await reauth(req);
         const body = z.object({ password: passwordSchema.min(1), code: z.string().min(6).max(10) }).parse(req.body);
         await auth.disable2fa(ctx, req.auth!.user, body);
         return reply.code(204).send();

@@ -7,6 +7,8 @@ x-hardened: &hardened
   restart: unless-stopped
   security_opt: ["no-new-privileges:true"]
   cap_drop: ["ALL"]
+  # A runaway or compromised process cannot fork without limit.
+  pids_limit: 512
 
 services:
   caddy:
@@ -52,6 +54,10 @@ services:
       LIVEKIT_API_URL: http://caddy:8081
       # Encrypted attachment blobs live on their own volume (read_only root filesystem).
       UPLOAD_DIR: /data/uploads
+      # Where ./kenareham.sh leaves the result of the last backup (shown in the admin overview)
+      STATUS_DIR: /status
+      # Requests per minute per IP address (all routes). Raise it only for a load test from one machine (docs/SECURITY.md).
+      GLOBAL_RATE_PER_MIN: ${GLOBAL_RATE_PER_MIN:-600}
       # Optional antivirus: ./kenareham.sh clamav on  (sets CLAMAV_HOST and the compose profile)
       CLAMAV_HOST: ${CLAMAV_HOST:-}
       CLAMAV_PORT: ${CLAMAV_PORT:-3310}
@@ -60,6 +66,7 @@ services:
     tmpfs: ["/tmp"]
     volumes:
       - uploads:/data/uploads
+      - ./deploy/status:/status:ro
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

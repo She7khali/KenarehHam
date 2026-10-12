@@ -128,7 +128,10 @@
     "not_a_voice_channel": "This is not a voice channel.",
     "push_disabled": "Notifications are switched off on this server.",
     "invalid_push_endpoint": "This browser uses a push service that is not supported.",
-    "invalid_push_keys": "The notification keys from this browser are invalid."
+    "invalid_push_keys": "The notification keys from this browser are invalid.",
+    "owns_servers": "You own servers. Delete them first, then delete your account.",
+    "owner_cannot_delete": "The owner account of this server cannot be deleted.",
+    "user_deleted": "This account was deleted by its owner."
   },
   "login": {
     "title": "Welcome back",
@@ -228,7 +231,19 @@
       "empty": "You have not blocked anyone.",
       "unblock": "Unblock"
     },
-    "notifications": "Notifications"
+    "notifications": "Notifications",
+    "delete": {
+      "title": "Delete my account",
+      "help": "Removes you from every server and group, ends all your sessions and erases your name and sign-in details. This cannot be undone.",
+      "button": "Delete my account…",
+      "confirmTitle": "Delete your account?",
+      "warning": "This is permanent. You will be signed out everywhere and nobody can sign in to this account again. If you own a server, delete it first.",
+      "deleteMessages": "Also permanently delete all my messages and files",
+      "deleteMessagesOn": "Every message you wrote, in channels and in direct messages, is erased for everybody, together with the files you shared.",
+      "deleteMessagesOff": "Your messages stay, shown as \"Deleted user\", so other people's conversations still make sense.",
+      "typeName": "Type your username ({{name}}) to confirm",
+      "submit": "Delete my account"
+    }
   },
   "admin": {
     "title": "Administration",
@@ -256,7 +271,18 @@
       "registration": "Registration",
       "open": "Open",
       "closed": "Closed",
-      "openReports": "Open reports"
+      "openReports": "Open reports",
+      "backups": "Backups",
+      "attention": "Check",
+      "backupNotConfigured": "Backup status is not available on this server yet. Update it (./kenareham.sh update) to see it here.",
+      "backupNone": "No backup has been recorded yet. Make one with ./kenareham.sh backup and turn on daily backups with ./kenareham.sh backup-schedule on.",
+      "backupFailed": "The last backup failed: {{message}}",
+      "backupLast": "Last backup: {{when}} ({{size}}, encrypted)",
+      "backupOld": "older than 36 hours",
+      "backupScheduled": "Daily backups are on.",
+      "backupNotScheduled": "Daily backups are off: turn them on with ./kenareham.sh backup-schedule on.",
+      "backupCopyFailed": "Copying the backup to the other machine failed: {{message}}",
+      "backupHint": "Backups are encrypted with the master key. Keep that key (deploy/secrets/master_key) safe and off this server, and keep copies of the backups on another machine."
     },
     "referrals": {
       "createTitle": "Create referral codes",
@@ -308,7 +334,8 @@
       "empty": "No users found.",
       "done": "Done.",
       "canCreate": "Can create servers",
-      "forceScan": "Scan every upload of this user for viruses"
+      "forceScan": "Scan every upload of this user for viruses",
+      "deleted": "Deleted"
     },
     "audit": {
       "action": "Action",

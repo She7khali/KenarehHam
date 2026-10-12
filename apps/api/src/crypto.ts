@@ -13,7 +13,7 @@ import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } f
 
 const VERSION = 1;
 
-export type Purpose = 'messages' | 'search-index' | 'key-wrap';
+export type Purpose = 'messages' | 'search-index' | 'key-wrap' | 'backup';
 
 export class Keyring {
   private readonly keys = new Map<number, Buffer>();
@@ -35,6 +35,18 @@ export class Keyring {
     const master = this.keys.get(keyId);
     if (!master) throw new Error(`Unknown key id ${keyId}`);
     return Buffer.from(hkdfSync('sha256', master, Buffer.alloc(0), `kenareham:${purpose}`, 32));
+  }
+
+  /** Id of the master key that new data is sealed with. */
+  get currentKeyId(): number {
+    return this.currentId;
+  }
+
+  /** A one-off key for one file or stream: the purpose key mixed with a random per-file salt (used by backups). */
+  fileKey(purpose: Purpose, salt: Buffer, keyId: number): Buffer {
+    const master = this.keys.get(keyId);
+    if (!master) throw new Error(`Unknown key id ${keyId}`);
+    return Buffer.from(hkdfSync('sha256', master, salt, `kenareham:${purpose}:file`, 32));
   }
 
   /** `aad` binds the ciphertext to its context (e.g. message id) so rows cannot be swapped. */

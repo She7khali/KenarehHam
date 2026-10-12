@@ -17,7 +17,10 @@ export interface Config {
   /** Exact browser origin of the web app, e.g. https://chat.example.com */
   publicOrigin: string;
   cookieSecure: boolean;
-  trustProxy: boolean;
+  /** how many reverse proxies sit in front (Caddy = 1): only that many X-Forwarded-For hops are believed; 0 = none */
+  trustProxy: number;
+  /** requests per minute from one IP address, all routes together */
+  globalRatePerMin: number;
   /** undefined -> embedded PGlite (development only) */
   databaseUrl?: string;
   databasePassword?: string;
@@ -39,6 +42,8 @@ export interface Config {
     apiKey: string;
     apiSecret: string;
   };
+  /** folder where the backup tool leaves its status file (mounted read-only); undefined -> not shown */
+  statusDir?: string;
   /** background maintenance (retention, upload cleanup); disabled in tests */
   jobsEnabled: boolean;
   masterKeys: Record<number, Buffer>;
@@ -48,6 +53,15 @@ export interface Config {
   argon: { memoryCost: number; timeCost: number };
   logLevel: string;
   version: string;
+}
+
+/** TRUST_PROXY: a number of hops, true (= 1), false (= 0). Default: 1 in production (Caddy), 0 otherwise. */
+function trustHops(raw: string | undefined, prod: boolean): number {
+  if (raw === undefined || raw === '') return prod ? 1 : 0;
+  if (raw === 'true') return 1;
+  if (raw === 'false') return 0;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n <= 5 ? n : prod ? 1 : 0;
 }
 
 export function loadConfig(env: Env = process.env, version = '0.0.0'): Config {
@@ -90,7 +104,8 @@ export function loadConfig(env: Env = process.env, version = '0.0.0'): Config {
     port: Number(env.PORT ?? 3000),
     publicOrigin,
     cookieSecure,
-    trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY === 'true' : prod,
+    trustProxy: trustHops(env.TRUST_PROXY, prod),
+    globalRatePerMin: Math.max(60, Number(env.GLOBAL_RATE_PER_MIN ?? 600)),
     databaseUrl,
     databasePassword: readSecret(env, 'DB_PASSWORD'),
     dataDir: env.DATA_DIR || undefined,
@@ -99,6 +114,7 @@ export function loadConfig(env: Env = process.env, version = '0.0.0'): Config {
     uploadDir: env.UPLOAD_DIR ?? (prod ? '/data/uploads' : './data/uploads'),
     livekit: lkKey && lkSecret ? { url: env.LIVEKIT_URL || publicOrigin.replace(/^http/, 'ws'), apiUrl: env.LIVEKIT_API_URL || (prod ? 'http://caddy:8081' : 'http://127.0.0.1:7880'), apiKey: lkKey, apiSecret: lkSecret } : undefined,
     clamav: env.CLAMAV_HOST ? { host: env.CLAMAV_HOST, port: Number(env.CLAMAV_PORT ?? 3310) } : undefined,
+    statusDir: env.STATUS_DIR || undefined,
     jobsEnabled: nodeEnv !== 'test' && env.JOBS !== 'off',
     masterKeys: { 0: masterKey },
     ephemeralMasterKey: ephemeral,

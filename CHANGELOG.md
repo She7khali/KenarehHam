@@ -1,11 +1,23 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **0.7.0**.
+Newest first. Current version: **1.0.0**.
 
 ## [Unreleased]
 
 Nothing yet.
+
+## [1.0.0] - 2026-10-12
+
+Milestone 7: backups, hardening and release. Summary weight: **Heavy** for existing installations (a command was renamed, `docker-compose.yml` and the Caddyfile changed, and nothing turns the daily backup on by itself): run `./kenareham.sh update`, then `./kenareham.sh backup-schedule on`. Automatic additive changes only (no migration). Tests: 385 (API 330, web 42, shared 13), type-check and builds clean, `pnpm audit --prod` clean, bash simulations (43 backup/restore/update checks, 23 setup checks).
+
+- [Heavy] Added: **encrypted backups and restore**: `./kenareham.sh backup` writes a folder in `./backups/` with the database dump and every uploaded file, each encrypted with AES-256-GCM using a key derived from the master key (a streaming, chunk-authenticated format that rejects any change, reordering or truncation; nothing unencrypted touches the disk), reads it back to prove it, keeps the newest 14 (`BACKUP_KEEP`), optionally copies it with rsync (`BACKUP_COPY_TO`). `backup-list`, `backup-verify [--deep]` (`--deep` rehearses a restore into a scratch database), `restore` (verifies first, refuses newer backups, saves a `before-restore` backup, recreates the database, restores the files, signs everybody out), `backup-schedule on|off|status` (systemd timer). `setup-server.sh` turns the schedule on and makes a first backup; `--master-key-file` / `--skip-backups` options. **BREAKING:** `backup-db` is now `backup` (the old name still works with a notice) (files: `apps/api/src/backup.ts`, `cli.ts`, `crypto.ts`, `kenareham.sh`, `setup-server.sh`, `install.sh`, `docs/BACKUPS.md`).
+- [Medium] Added: admin Overview shows the last backup (when, size, ok or failed, schedule on or off, failed copy) and warns after 36 hours; `doctor` checks the same; `update` now takes a backup first (`--no-backup` to skip), refreshes derived config, waits until the API is healthy and says how to go back (files: `services/backup-status.ts`, `pages/admin/Overview.tsx`, `docker-compose.yml` mounts `deploy/status`).
+- [Medium] Added: **delete my account** (Account, Security): leaves every server and group, ends all sessions and notification devices, erases name, password and two-step data (the row stays as an empty "Deleted user"), frees the username; the person chooses whether their messages stay (as "Deleted user") or are permanently erased with their files; refused for the platform owner and for people who still own a server; needs the password (and the authenticator code); administrators see deleted accounts read-only (files: `services/account.ts`, `routes-auth.ts`, `pages/account/DeleteAccount.tsx`).
+- [Medium] Security: re-entering a password (change password, two-step setup and disable, account deletion) is rate limited (10 per 15 minutes per account); behind Caddy the API now believes exactly one proxy hop for the client address instead of every X-Forwarded-For entry (`TRUST_PROXY` is a hop count; mutation-tested); the per-address request limit is configurable (`GLOBAL_RATE_PER_MIN`, for load tests); `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` headers; a process limit on every container (files: `routes-auth.ts`, `config.ts`, `app.ts`, `deploy/caddy/Caddyfile`, `docker-compose.yml`).
+- [Medium] Added: `scripts/loadtest.mjs`: creates test accounts, connects them over WebSocket, chats at a chosen rate and reports delivery time percentiles, failures and lost messages, then deletes everything (accounts through the new account deletion).
+- [Medium] Added: CI workflow (lint, tests, builds, `pnpm audit`, ShellCheck, compose validation, Docker image build and Trivy scan) and Dependabot (files: `.github/`; **not yet run on a real runner**).
+- [Light] Added: `README.md`, `docs/SECURITY.md` (what is protected, against whom, limits), `docs/BACKUPS.md`, `docs/ADMIN-GUIDE.md`; `.gitignore` covers `backups/`, `deploy/status/`.
 
 ## [0.7.0] - 2026-10-11
 

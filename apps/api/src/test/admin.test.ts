@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { Client, json, makeTestApp, promote, registerUser, setupOwner, type TestApp } from './helpers';
 
@@ -75,6 +78,31 @@ describe('admin dashboard data', () => {
     expect(o.users.total).toBe(2);
     expect(o.health).toEqual({ database: true, cache: true });
     expect(o.registrationEnabled).toBe(true);
+  });
+
+  it('shows what the backup tool last reported, and how old it is', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kn-status-'));
+    const owner = await setupOwner(t);
+    const backup = async () => json(await owner.get('/api/admin/overview')).backup;
+    try {
+      expect(await backup()).toMatchObject({ configured: false, known: false });
+
+      t.rt.ctx.config.statusDir = dir;
+      expect(await backup()).toMatchObject({ configured: true, known: false, ageHours: null });
+
+      const at = new Date(Date.now() - 5 * 3_600_000).toISOString();
+      writeFileSync(join(dir, 'backup.json'), JSON.stringify({ ok: true, at, message: 'Backup complete.', dir: 'kenareham-20261012-031500', bytes: 123456, seconds: 9, copyError: '', scheduled: true, keep: 14 }));
+      expect(await backup()).toMatchObject({ configured: true, known: true, ok: true, at, ageHours: 5, bytes: 123456, scheduled: true, dir: 'kenareham-20261012-031500' });
+
+      writeFileSync(join(dir, 'backup.json'), JSON.stringify({ ok: false, at, message: 'The database dump failed.' }));
+      expect(await backup()).toMatchObject({ ok: false, message: 'The database dump failed.', scheduled: false });
+
+      writeFileSync(join(dir, 'backup.json'), '{ this is not json');
+      expect(await backup()).toMatchObject({ configured: true, known: false });
+    } finally {
+      t.rt.ctx.config.statusDir = undefined;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('searches and paginates users', async () => {

@@ -18,7 +18,7 @@ Scheme: **SemVer `MAJOR.MINOR.PATCH`**, chosen by the *weight* of the update. On
 
 If a release mixes weights, the **heaviest** one wins.
 
-## Pre-1.0 rules (current phase)
+## Pre-1.0 rules (history: 0.x ended with 1.0.0 on 2026-10-12; from now on the weight classes above apply as written)
 
 - While `0.y.z`, a Heavy change bumps MINOR (`0.2.0 -> 0.3.0`) and is marked **BREAKING** in the changelog. Stability promises begin at `1.0.0`.
 - `1.0.0` is cut at the end of Milestone 7 (hardening and release), after the security checklist passes.

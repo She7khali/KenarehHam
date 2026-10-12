@@ -295,3 +295,35 @@ Answers given by the owner after M1. Where the owner's wording was open to inter
 
 **Decision:** keep WCAG 2.1 AA as the bar. axe-core (run in a real browser against every screen, dark and light, English and Persian, plus the dialogs) found: missing landmarks and headings, unnamed controls, low gold contrast in the light theme and on the rail; all fixed (zero violations). Dialog keyboard behaviour lives in one hook (`useDialog`). Motion is disabled under `prefers-reduced-motion`.
 **Not done:** keyboard arrow navigation inside tab lists and the emoji grid, a screen-reader pass with a real screen reader (axe cannot judge reading order or wording), user-adjustable text size beyond the browser's zoom.
+
+## ADR-065: Backups are encrypted with a key derived from the master key (2026-10-12)
+
+**Context:** a backup holds usernames, password hashes, the audit log and every encrypted file. It must be unreadable and tamper-evident wherever it is stored, and restoring must not depend on yet another secret that people forget to save.
+**Decision:** a streaming AES-256-GCM format (`KNB1`): a header with the key id and a random salt, then chunks of up to 1 MiB whose authentication covers the header and the chunk's length field (which carries a "last chunk" flag), with a counter nonce. The per-file key comes from HKDF over the master key and the salt (`Keyring.fileKey`). Any flipped bit, reordered, repeated, dropped or truncated chunk, extra byte, wrong master key or foreign file is refused, and a cut that re-flags an earlier chunk as the last one fails too (mutation-tested). The tool (`dist/cli.js seal|open`) runs in the API container, where the key is mounted, so no plaintext is written to disk and the host needs no crypto tools. **Restoring needs only the master key.**
+**Rejected:** `age`/GPG with a separate backup key (a second secret to lose and a package to install); `openssl enc` CBC (no authentication); encrypting only the dump (the uploads folder is already encrypted per file, but the archive hides names and sizes).
+**Trade-off:** whoever holds the master key can open every backup, which is the same trust boundary as the live data; losing the master key loses the backups too (documented loudly).
+
+## ADR-066: Backups run on the host; the API only reports them (2026-10-12)
+
+**Decision:** `./kenareham.sh backup` runs on the host (where Docker, the disk and systemd are): `pg_dump` inside the database container and a tar of the uploads volume are piped through the encryption tool into a folder that only counts as a backup once its `meta.json` exists; it is then read back completely, old ones are pruned, and the result is written to `deploy/status/backup.json`, which the API container sees read-only and shows in the admin Overview. Restore recreates the database (never a patch-up of the old one), restores the files, clears Redis (everybody signs in again) and refuses backups from a newer version. A daily systemd timer (`Persistent=true`) does the scheduling.
+**Rejected:** a "run backup now" button in the admin area (the API container has neither the database tools nor the host's disk, and giving it the Docker socket would defeat the container hardening); backing up through the API.
+**Trade-off:** the dashboard can show backup health but not start one.
+
+## ADR-067: Account deletion keeps an empty shell and lets people choose what happens to their messages (2026-10-12)
+
+**Decision:** people may delete their own account (password and, with two-step on, a code). The `users` row stays (messages, reports and the audit trail point at it) as "Deleted user" with a username nobody can type, no password and no sessions; everything personal is removed (memberships, group conversations, friends, blocks, read markers, reactions, mentions, notification devices, reset codes, two-step data). The person chooses: messages stay as "Deleted user" (so other people's conversations still make sense) or are hard-deleted with their files (the existing purge path). The platform owner and people who still own a server cannot delete (there is no ownership transfer yet).
+**Rejected:** always deleting messages (breaks other people's conversations); always keeping them (no real erasure); letting administrators delete accounts (disable already exists and is reversible).
+
+## ADR-068: Proxy trust is a hop count (2026-10-12)
+
+**Decision:** `TRUST_PROXY` is the number of reverse proxies in front (default 1 in production: Caddy), implemented as a hop-limited trust function, so a client-supplied `X-Forwarded-For` can never choose the address used by the rate limits. `GLOBAL_RATE_PER_MIN` (default 600 per address) is configurable for load tests.
+**Why:** `true` trusts the whole chain; one more container on the Docker network could then spoof its address.
+
+## ADR-069: Supply chain: scan and update, do not pin digests (2026-10-12)
+
+**Decision:** base images stay on tags (`postgres:16-alpine`, `redis:7-alpine`, `caddy:2.8-alpine`, `node:22-alpine`, LiveKit `v1.13.9`); CI builds the images and fails on fixable HIGH or CRITICAL findings (Trivy); Dependabot proposes weekly updates for npm packages, Dockerfiles and GitHub actions; `pnpm audit --prod` is a build step. The lockfile pins every npm package.
+**Rejected:** digest pinning by hand (secure but stale without tooling; Dependabot can do it later if the owner wants it).
+
+## ADR-070: What "1.0.0" means here (2026-10-12)
+
+**Decision:** 1.0.0 is cut when every planned feature exists, the automated checks pass and the documentation is complete. It is **not** a claim that everything was verified on real infrastructure. Still open at release (listed in STATUS.md): the first real-server backup and restore drill, real-device voice, camera and push notifications, a first run of the CI workflow, an independent security test, and the Caddy changes (cache headers, isolation headers) which have never been run through Caddy. Stability promises (VERSIONING.md) apply from now on.

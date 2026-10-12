@@ -49,7 +49,7 @@ export interface User {
   username: string;
   displayName: string;
   role: 'owner' | 'admin' | 'user';
-  status: 'active' | 'disabled';
+  status: 'active' | 'disabled' | 'deleted';
   locale: string;
   totpEnabled: boolean;
   mustChangePassword: boolean;

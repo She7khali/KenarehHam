@@ -25,7 +25,8 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       // Never log cookies, auth headers or bodies.
       redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
     },
-    trustProxy: ctx.config.trustProxy,
+    // believe only the last N proxy hops (Caddy = 1), so a client-supplied X-Forwarded-For cannot choose its own address
+    trustProxy: ctx.config.trustProxy > 0 ? (_addr: string, hop: number) => hop < ctx.config.trustProxy : false,
     bodyLimit: 256 * 1024,
   });
 
@@ -46,7 +47,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
 
   // Global per-IP flood limit.
   app.addHook('onRequest', async (req) => {
-    await hit(ctx.kv, `g:${req.ip}`, 600, 60);
+    await hit(ctx.kv, `g:${req.ip}`, ctx.config.globalRatePerMin, 60);
   });
 
   // CSRF defense in depth (SameSite=Strict is the primary protection): browsers always send Origin

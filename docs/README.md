@@ -8,6 +8,10 @@ These files are the project's long-term memory. Each one answers one kind of que
 | [STATUS.md](STATUS.md) | Where are we now? What is next? What is unverified? | After every work session |
 | [STRUCTURE.md](STRUCTURE.md) | Which file/folder does what? | Any file added/moved/removed/repurposed |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How do the parts fit together? Security design? Data model? | Services, flows, data model or security design change |
+| [../README.md](../README.md) | What is this, and how do I start? | The product or install story changes |
+| [SECURITY.md](SECURITY.md) | What is protected, against whom, what are the limits, what must the owner do? | Security design or limits change |
+| [BACKUPS.md](BACKUPS.md) | How do backups, restore and moving servers work? | Backup or restore behavior changes |
+| [ADMIN-GUIDE.md](ADMIN-GUIDE.md) | How do I run a server day to day? | Admin features change |
 | [INSTALL.md](INSTALL.md) | How do I put this on a server? What do the scripts do? | Scripts or install steps change |
 | [API.md](API.md) | Which HTTP endpoints exist, who may call them, what are the limits? | Any route added/changed |
 | [DECISIONS.md](DECISIONS.md) | Why was it built this way? What was rejected? | Any non-obvious decision |
@@ -23,6 +27,9 @@ These files are the project's long-term memory. Each one answers one kind of que
 - "Why Drizzle / plain Fastify / no Tailwind?" -> DECISIONS.md (ADR-014 to ADR-016)
 - "Which endpoint does X?" -> API.md
 - "How do I install / update / troubleshoot the server?" -> INSTALL.md
+- "Is my data safe? What can the admin see?" -> SECURITY.md
+- "How do I back up / restore / move to a new server?" -> BACKUPS.md
+- "How do I run the server?" -> ADMIN-GUIDE.md
 - "What version are we, and why?" -> CHANGELOG.md + VERSIONING.md
 - "What did the owner decide?" -> PLAN.md section 1, and DECISIONS.md
 

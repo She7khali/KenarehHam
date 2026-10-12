@@ -45,6 +45,7 @@ When it finishes it prints the address to open and a **one-time owner setup toke
 6. **Automatic security updates** (Debian/Ubuntu): installed automatically, never reboots by itself, and leaves Docker packages alone so a Docker upgrade never restarts your containers unexpectedly.
 7. **Configuration:** runs `./install.sh`, which creates `.env`, random passwords and the **master encryption key** in `deploy/secrets/`, and the LiveKit (video) config.
 8. **Builds and starts** the containers, waits until the API is healthy, checks the HTTPS entrance and the voice server, prints the setup token, and finishes with a `doctor` check. If the API does not start it reads the logs and says what is wrong (`./kenareham.sh diagnose`).
+9. **Daily encrypted backup:** turns on the systemd timer (about 03:15, newest 14 kept) and makes a first backup straight away, which proves the whole chain works on this server. Skip with `--skip-backups`.
 
 It is safe to run again: finished steps are skipped and existing secrets are never replaced. A log is written to `/var/log/kenareham-setup.log`.
 
@@ -57,6 +58,8 @@ It is safe to run again: finished steps are skipped and existing secrets are nev
 | `--node-ip IP` | address clients use for voice/video in LAN mode (detected if omitted) |
 | `--ssh-port PORT` | SSH port to keep open (detected if omitted) |
 | `-y`, `--yes` | no questions |
+| `--master-key-file FILE` | moving to a new server: use the saved master key so old backups can be restored (see [BACKUPS.md](BACKUPS.md)) |
+| `--skip-backups` | do not turn on the daily encrypted backup |
 | `--fresh` | erase an earlier installation's database and files (you must type ERASE) and start clean. Only needed when the old `deploy/secrets` is gone |
 | `--skip-docker`, `--skip-firewall`, `--skip-fail2ban`, `--skip-auto-updates`, `--skip-dns-check` | skip a step |
 | `--no-start` | configure only; start later with `./kenareham.sh up` |
@@ -86,10 +89,13 @@ Everything stored in the database (messages) and every uploaded file is encrypte
 | `./kenareham.sh status` | containers and their health |
 | `./kenareham.sh logs [service]` | follow the logs (`api`, `caddy`, `postgres`, `redis`, `livekit`) |
 | `./kenareham.sh token` | show the owner setup token (only valid before the owner exists) |
-| `./kenareham.sh update` | back up the database, pull the latest code, rebuild, restart |
+| `./kenareham.sh update` | take a backup, pull the latest code, rebuild, restart, wait until healthy (`--no-backup` to skip the backup) |
 | `./kenareham.sh doctor` | check secrets, config, container health, HTTPS answer, voice server, firewall rules, clock, disk, exposed ports, and known problems in the logs |
 | `./kenareham.sh diagnose` | only the log check: recognizes the problems seen on real servers and prints how to fix each |
-| `./kenareham.sh backup-db` | write a compressed SQL dump to `./backups/` |
+| `./kenareham.sh backup` | encrypted backup of the database and uploaded files into `./backups/` (see [BACKUPS.md](BACKUPS.md)) |
+| `./kenareham.sh backup-list` / `backup-verify [--deep]` | list backups / prove one is complete and readable (`--deep` rehearses a restore) |
+| `./kenareham.sh restore <folder>` | replace everything with a backup (asks first, saves the current state first) |
+| `./kenareham.sh backup-schedule on\|off\|status` | the daily automatic backup (systemd timer) |
 | `./kenareham.sh up` / `down` / `restart` | start / stop / restart |
 | `./kenareham.sh ca` | export the LAN-mode root certificate |
 | `./kenareham.sh clamav on` / `off` / `status` | optional antivirus scanner for uploads (about 1-2 GB RAM, downloads virus signatures on first start). Then require scans in the admin dashboard (Settings, per server or per user) |
@@ -125,7 +131,7 @@ Voice channels and calls run on a self-hosted LiveKit server that `docker compos
 
 ## Uploaded files
 
-Attachments are stored encrypted in the Docker volume `uploads` (not in the database), so `./kenareham.sh backup-db` does not include them. Back the volume up together with the dump and `deploy/secrets/master_key`; without the master key neither the files nor the messages can be read. (Verified only in simulation so far; not yet run on a real Docker host.)
+Attachments are stored encrypted in the Docker volume `uploads` (not in the database), and `./kenareham.sh backup` includes them (as one encrypted archive next to the database dump). Keep `deploy/secrets/master_key` safe and off the server: without it neither the files, the messages nor the backups can be read.
 
 ## Status of this guide
 

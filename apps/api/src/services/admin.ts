@@ -5,6 +5,7 @@ import { auditLog, passwordResets, referralCodes, referralUses, users, type User
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { newId, randomCode, sha256Hex } from '../lib/ids';
 import { codeKey, getSetting, putSetting, toUserDto } from './common';
+import { readBackupStatus } from './backup-status';
 import { openReportCount } from './reports';
 
 type Actor = User;
@@ -18,9 +19,10 @@ export function assertCanManage(actor: Actor, target: User): void {
   throw forbidden('insufficient_role', 'Only the owner can manage administrators.');
 }
 
-async function loadUser(ctx: AppContext, id: string): Promise<User> {
+async function loadUser(ctx: AppContext, id: string, opts: { allowDeleted?: boolean } = {}): Promise<User> {
   const [u] = await ctx.db.select().from(users).where(eq(users.id, id));
   if (!u) throw notFound('user_not_found');
+  if (u.status === 'deleted' && !opts.allowDeleted) throw badRequest('user_deleted', 'This account was deleted by its owner.');
   return u;
 }
 
@@ -46,6 +48,7 @@ export async function overview(ctx: AppContext) {
     reports: { open: await openReportCount(ctx) },
     health: { database: dbOk, cache: kvOk },
     registrationEnabled: await getSetting(ctx.db, 'registration_enabled', true),
+    backup: await readBackupStatus(ctx),
     server: { version: ctx.config.version, uptimeSec: Math.round(process.uptime()), node: process.version },
   };
 }
@@ -140,7 +143,7 @@ export async function listUsers(ctx: AppContext, opts: { q?: string; before?: st
 }
 
 export async function getUserDetail(ctx: AppContext, id: string) {
-  const u = await loadUser(ctx, id);
+  const u = await loadUser(ctx, id, { allowDeleted: true }); // read-only view of an erased account
   return { user: toUserDto(u), sessions: await ctx.sessions.list(id) };
 }
 
