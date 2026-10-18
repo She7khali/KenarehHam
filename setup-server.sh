@@ -22,7 +22,8 @@
 #   --domain NAME        public domain (public mode) or hostname/IP clients use (lan mode)
 #   --mode public|lan    public = Let's Encrypt HTTPS (default when --domain is a name);
 #                        lan    = no public domain, internal certificate authority
-#   --node-ip IP         address clients use to reach voice/video (lan mode; detected if omitted)
+#   --node-ip IP         address clients use to reach voice/video (lan mode: detected if omitted; public mode: only needed when
+#                        this server cannot reach a STUN server to learn its own public address, see docs/INSTALL.md)
 #   --ssh-port PORT      SSH port to keep open in the firewall (detected if omitted)
 #   -y, --yes            do not ask questions; accept the defaults
 #   --skip-docker        do not install Docker (it must already be installed)
@@ -30,6 +31,7 @@
 #   --skip-fail2ban      do not install fail2ban
 #   --skip-auto-updates  do not enable automatic security updates
 #   --skip-dns-check     do not compare the domain's DNS with this server's public IP
+#   --skip-network-check do not test that Docker Hub, the npm registry and the certificate authority can be reached
 #   --no-start           configure only; do not build or start the containers
 #   --fresh              ERASE an earlier installation's data (database, files) and start clean
 #   --master-key-file F  moving to a new server: use the master key saved from the old one (so old backups can be restored)
@@ -41,6 +43,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SELF="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
 cd "$SCRIPT_DIR"
 
 # ---------- options ----------------------------------------------------------
@@ -56,12 +59,13 @@ DO_FIREWALL=1
 DO_FAIL2BAN=1
 DO_AUTO_UPDATES=1
 DO_DNS_CHECK=1
+DO_NETWORK_CHECK=1
 DO_START=1
 DO_FRESH=0
 DO_BACKUPS=1
 MASTER_KEY_FILE=""
 
-usage() { sed -n '2,/^# ====.*$/p' "$0" | sed '1d;$d' | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^# ====.*$/p' "$SELF" | sed '1d;$d' | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -75,6 +79,7 @@ while [[ $# -gt 0 ]]; do
     --skip-fail2ban) DO_FAIL2BAN=0; shift ;;
     --skip-auto-updates) DO_AUTO_UPDATES=0; shift ;;
     --skip-dns-check) DO_DNS_CHECK=0; shift ;;
+    --skip-network-check) DO_NETWORK_CHECK=0; shift ;;
     --no-start) DO_START=0; shift ;;
     --fresh) DO_FRESH=1; shift ;;
     --master-key-file) MASTER_KEY_FILE="${2:?--master-key-file needs a value}"; shift 2 ;;
@@ -138,7 +143,7 @@ require_root() {
   if [[ "$DRY_RUN" == 1 || "${KN_SKIP_ROOT:-}" == 1 || "${EUID:-$(id -u)}" -eq 0 ]]; then return; fi
   command -v sudo >/dev/null || die "Run this script as root (sudo is not installed)."
   info "Root access is needed; re-running with sudo..."
-  exec sudo -E bash "$0" "${ORIGINAL_ARGS[@]}"
+  exec sudo -E bash "$SELF" "${ORIGINAL_ARGS[@]}"
 }
 
 # ---------- environment detection ---------------------------------------------
@@ -167,6 +172,14 @@ detect_os() {
 # A fresh Ubuntu/Debian installs updates in the background for the first minutes and holds the package lock; wait for it
 # (and say so) instead of failing. apt itself also waits up to 10 minutes (DPkg::Lock::Timeout).
 APT_WAITED=0
+APT_UPDATED=0
+# A fresh cloud image can ship without package lists: "Unable to locate package". Refresh them once, before the first install.
+apt_update_once() {
+  [[ "$PKG" == apt && "$APT_UPDATED" == 0 ]] || return 0
+  APT_UPDATED=1
+  run apt-get -o DPkg::Lock::Timeout=600 update || warn "apt-get update failed: continuing with the package lists that are here."
+}
+
 wait_for_package_lock() {
   [[ "$PKG" == apt && "$DRY_RUN" != 1 && "$APT_WAITED" == 0 ]] || return 0
   APT_WAITED=1
@@ -184,6 +197,7 @@ wait_for_package_lock() {
 
 pkg_install() {
   wait_for_package_lock
+  apt_update_once
   case "$PKG" in
     apt) run env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends "$@" ;;
     dnf) run dnf install -y "$@" ;;
@@ -308,12 +322,51 @@ preflight() {
     port_in_use 3478 udp && die "UDP port 3478 (voice/video relay) is already in use by another program (a TURN/STUN server?). Stop it and run again."
   fi
 
-  if curl -fsS --max-time 8 -o /dev/null https://download.docker.com 2>/dev/null; then ok "Internet access"; else
-    warn "Cannot reach download.docker.com. If this server has no internet, install Docker by hand and use --skip-docker."
+  command -v curl >/dev/null 2>&1 || { info "Installing curl (needed by the checks and the Docker download)..."; pkg_install curl ca-certificates; }
+
+  check_network
+  # A wrong or missing DNS record is found now, before anything is installed (public mode, domain given on the command line).
+  if [[ ! -f .env && -n "$DOMAIN" && "$MODE" != lan ]] && ! valid_ipv4 "$DOMAIN" && [[ "$DOMAIN" == *.* && "$DOMAIN" != *.local && "$DOMAIN" != *.lan ]]; then
+    check_dns
   fi
 
   check_clock
   ensure_swap
+}
+
+# What the installation downloads, and from where. A server that cannot reach one of these fails in the middle of the build
+# with a message from Docker or npm that is hard to read, so test them first and say what it means.
+http_status() { # http_status URL -> HTTP status, or 000 when nothing answered (one retry)
+  local code
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$1" 2>/dev/null || true)"
+  [[ "$code" != 000 && -n "$code" ]] || code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$1" 2>/dev/null || true)"
+  printf '%s' "${code:-000}"
+}
+
+check_network() {
+  [[ "$DO_NETWORK_CHECK" == 1 ]] || { info "Network check skipped (--skip-network-check)"; return 0; }
+  if [[ "$DRY_RUN" == 1 ]]; then info "[dry-run] would test: download.docker.com, registry-1.docker.io (Docker Hub), registry.npmjs.org${DOMAIN:+, acme-v02.api.letsencrypt.org}"; return 0; fi
+  local failed=0 code
+  check_one() { # check_one "what it is for" URL "what to do"
+    code="$(http_status "$2")"
+    if [[ "$code" == 000 || "$code" == 403 || "$code" == 451 ]]; then
+      warn "Cannot use $1 ($2 answered ${code/000/nothing}). $3"
+      failed=$((failed + 1))
+    else
+      ok "$1 is reachable"
+    fi
+  }
+  if ! command -v docker >/dev/null 2>&1; then
+    check_one "Docker's package repository" https://download.docker.com/linux/ubuntu/gpg "Docker cannot be installed from here: use a server outside the blocked region, or install Docker yourself and run again with --skip-docker."
+  fi
+  check_one "Docker Hub (the database, Redis, Node, Caddy and LiveKit images)" https://registry-1.docker.io/v2/ "Some countries are refused by Docker Hub. Use a server outside that region, or set a registry mirror (\"registry-mirrors\" in /etc/docker/daemon.json) and run this script again."
+  check_one "the npm registry (the build downloads the app's packages)" https://registry.npmjs.org/ "The build cannot download the app's packages. Fix the server's outbound internet access or DNS (try: curl -I https://registry.npmjs.org)."
+  if [[ -n "$DOMAIN" && "$MODE" != lan ]] && ! valid_ipv4 "$DOMAIN" && [[ "$DOMAIN" == *.* && "$DOMAIN" != *.local && "$DOMAIN" != *.lan ]]; then
+    check_one "Let's Encrypt (HTTPS certificates)" https://acme-v02.api.letsencrypt.org/directory "Without it the site has no valid HTTPS certificate. Check outbound access on port 443 and the clock."
+  fi
+  if (( failed > 0 )); then
+    die "$failed required download site(s) cannot be reached from this server (listed above). Nothing was installed. Fix that and run this script again, or use --skip-network-check to try anyway."
+  fi
 }
 
 # Wrong clocks break HTTPS certificates (Let's Encrypt and the internal CA) and login sessions.
@@ -461,6 +514,9 @@ setup_fail2ban() {
   [[ "$PKG" == apt || "$PKG" == dnf || "$PKG" == yum ]] || { warn "Skipped: unsupported package manager"; return; }
   detect_ssh_port
   command -v fail2ban-client >/dev/null 2>&1 || pkg_install fail2ban
+  # the "systemd" backend below reads sshd's log from the journal (Debian 12 and new Ubuntu have no auth.log) and needs this module;
+  # it is only a "recommended" package, which we do not install
+  if [[ "$PKG" == apt ]]; then dpkg -s python3-systemd >/dev/null 2>&1 || pkg_install python3-systemd || true; fi
   write_file /etc/fail2ban/jail.d/kenareham.local 644 <<EOF
 # Managed by Kenareham setup-server.sh
 [DEFAULT]
@@ -473,9 +529,11 @@ enabled = true
 port    = $SSH_PORT
 backend = systemd
 EOF
-  run systemctl enable --now fail2ban
-  run systemctl restart fail2ban
-  ok "SSH: 5 failed logins in 10 minutes bans the address for 1 hour"
+  if run systemctl enable --now fail2ban && run systemctl restart fail2ban; then
+    ok "SSH: 5 failed logins in 10 minutes bans the address for 1 hour"
+  else
+    warn "fail2ban did not start (see: systemctl status fail2ban). The server works without it; fix it later or rerun with --skip-fail2ban."
+  fi
 }
 
 setup_auto_updates() {
@@ -552,8 +610,10 @@ choose_mode_and_domain() {
   fi
 }
 
+DNS_CHECKED=0
 check_dns() {
-  [[ "$DO_DNS_CHECK" == 1 ]] || return 0
+  [[ "$DO_DNS_CHECK" == 1 && "$DNS_CHECKED" == 0 ]] || return 0
+  DNS_CHECKED=1
   local want have
   want="$(public_ip)"
   have="$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{print $1; exit}')"
@@ -585,18 +645,45 @@ run_installer() {
 # ---------- 5. start ------------------------------------------------------------
 dc() { run docker compose "$@"; }
 
+# The API (user id 1000) writes its log files here (docs/LOGGING.md). If the folder does not exist, Docker creates it owned by root.
+ensure_logs_dir() {
+  run mkdir -p deploy/logs
+  if [[ "$DRY_RUN" != 1 ]]; then
+    if chown 1000:1000 deploy/logs 2>/dev/null; then chmod 750 deploy/logs; else chmod 777 deploy/logs; fi
+  fi
+}
+
+# Says what a failed build means, for the failures a fresh server really has.
+explain_build_failure() { # explain_build_failure LOGFILE
+  local f="$1" found=0
+  hint() { if grep -Eqi "$1" "$f"; then warn "$2"; found=1; fi; }
+  hint 'toomanyrequests|pull rate limit' "Docker Hub's download limit was reached. Wait a while (an hour or so) and run this script again, or log in with a free account: docker login."
+  hint '403 Forbidden|denied:.*(forbidden|sanction)|unexpected status[^\n]*403' "Docker Hub (or another registry) refused this server's address. Some countries are blocked: use a server in another region, or set a registry mirror in /etc/docker/daemon.json (\"registry-mirrors\") and run this script again."
+  hint 'i/o timeout|TLS handshake timeout|no such host|Temporary failure in name resolution|connection reset by peer|dial tcp[^\n]*(timeout|refused|unreachable)|ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN' "A download failed because of the network (a timeout or a name that did not resolve). Check the server's DNS and outbound internet (curl -I https://registry.npmjs.org), then run this script again: finished steps are skipped."
+  hint 'no space left on device' "The disk is full. Free space (docker system prune -f removes unused images) and run this script again."
+  hint 'exit code: 137|Killed|out of memory|Cannot allocate memory' "The build ran out of memory. Add swap (sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile) and run this script again."
+  hint 'port is already allocated|address already in use' "Port 80 or 443 is used by another program. Stop it (sudo ss -ltnp | grep -E ':(80|443) ') and run this script again."
+  hint 'ERR_PNPM_FETCH|ERR_PNPM_NO_OFFLINE|ERR_PNPM_META_FETCH' "pnpm could not download a package: the npm registry is not reachable from here (see the network line above)."
+  [[ "$found" == 1 ]] || info "No known cause recognized. Send the output of:  ./kenareham.sh report"
+}
+
 start_stack() {
   step "Building and starting Kenareham"
   [[ "$DO_START" == 1 ]] || { info "Skipped (--no-start). Start later with: docker compose up -d --build"; return; }
+  ensure_logs_dir
   info "First build downloads and compiles everything: this takes a few minutes."
-  if ! dc up -d --build; then
-    if [[ "$DRY_RUN" != 1 ]]; then
-      docker compose ps || true
-      docker compose logs --tail 40 || true
-      bash ./kenareham.sh diagnose || true
-    fi
+  if [[ "$DRY_RUN" == 1 ]]; then dc up -d --build; return; fi
+  local out; out="$(mktemp /tmp/kenareham-build.XXXXXX)"
+  if ! docker compose up -d --build 2>&1 | tee "$out"; then
+    echo
+    explain_build_failure "$out"
+    docker compose ps || true
+    docker compose logs --tail 40 || true
+    bash ./kenareham.sh diagnose || true
+    rm -f "$out"
     die "Starting the containers failed. The log above shows why; fix it and run this script again."
   fi
+  rm -f "$out"
 }
 
 service_health() { # echoes healthy|starting|unhealthy|none|missing
@@ -677,6 +764,7 @@ print_summary() {
   [[ "$DO_BACKUPS" == 1 ]] && echo "   Backups run daily into $SCRIPT_DIR/backups (encrypted). Copy them to ANOTHER machine too: see docs/BACKUPS.md."
   echo
   echo "   Manage the server:  ./kenareham.sh status | logs | update | doctor | diagnose"
+  echo "   Something wrong?    ./kenareham.sh report   (one block of text to send to whoever helps you; no secrets in it)"
   if [[ "$MODE" == public ]]; then
     echo
     echo "   ${BOLD}Provider firewall:${RESET} many VPS providers (Hetzner, AWS, Azure, Oracle, ...) have their own firewall in front of the server."

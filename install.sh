@@ -44,7 +44,9 @@ write_livekit_config() { # write_livekit_config MODE NODE_IP
     echo "  tcp_port: $RTC_TCP_PORT"
     echo "  port_range_start: $RTC_UDP_START"
     echo "  port_range_end: $RTC_UDP_END"
-    if [[ "$mode" == public ]]; then
+    if [[ "$mode" == public && -z "$node_ip" ]]; then
+      # LiveKit asks a STUN server (Google's by default) for this server's public address. If that is not reachable from
+      # the server (some countries), pass --node-ip <public address> to setup-server.sh and it is used instead.
       echo "  use_external_ip: true"
     else
       echo "  use_external_ip: false"
@@ -70,6 +72,9 @@ detect_ip() {
 if [[ -f .env ]]; then
   if [[ "$IF_MISSING" == 1 ]]; then
     echo "Kenareham is already configured (.env exists): keeping it."
+    # the API (user id 1000) writes its logs here; without this Docker would create the folder owned by root
+    mkdir -p deploy/logs
+    if chown 1000:1000 deploy/logs 2>/dev/null; then chmod 750 deploy/logs; else chmod 777 deploy/logs; fi
     if [[ -f deploy/secrets/livekit_api_key && -f deploy/secrets/livekit_api_secret ]]; then
       cur_mode="$(env_value KENAREHAM_MODE)"
       cur_ip="$(env_value KENAREHAM_NODE_IP)"

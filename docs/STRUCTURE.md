@@ -7,7 +7,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 ├── README.md                  What Kenareham is, one-command install, links to the guides
 ├── CLAUDE.md                  Rules + maintenance protocol for Claude (auto-read)
 ├── CHANGELOG.md               Per-version change log with weight tags
-├── package.json               Root: workspace scripts, version source of truth (1.2.0)
+├── package.json               Root: workspace scripts, version source of truth (1.2.1)
 ├── pnpm-workspace.yaml        Workspaces: apps/*, packages/*
 ├── pnpm-lock.yaml             Lockfile
 ├── tsconfig.base.json         Shared strict TS config

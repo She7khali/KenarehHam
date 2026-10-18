@@ -1,11 +1,27 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **1.2.0**.
+Newest first. Current version: **1.2.1**.
 
 ## [Unreleased]
 
 Nothing yet.
+
+## [1.2.1] - 2026-10-18
+
+A safer first installation. Summary weight: Light (fixes and checks; nothing for the server owner to do, no migration). Tests unchanged (464); the setup simulation grew from 23 to 51 checks (backup 44, logs 55 still pass); every link and file path named in the documentation was checked.
+
+- [Light] Added: the setup **tests the network first**: before installing anything it checks that Docker's package repository, Docker Hub, the npm registry and (public mode) Let's Encrypt can be reached, and stops with an explanation if not (Docker Hub refuses some countries: the message names a registry mirror or another region). `--skip-network-check` goes on anyway (files: `setup-server.sh`).
+- [Light] Added: a **failed build is explained**: the build output is scanned for the failures a fresh server really has (Docker Hub limit or refusal, network timeout or unresolved name, disk full, out of memory, port in use, pnpm download) and each gets a plain next step; an unknown failure points to `./kenareham.sh report` (files: `setup-server.sh`).
+- [Light] Fixed: **fail2ban could fail to start** and abort the installation: the `systemd` backend it is configured with needs `python3-systemd`, which is only a recommended package and was not installed. It is installed now, and a fail2ban problem is a warning instead of stopping the setup (files: `setup-server.sh`).
+- [Light] Fixed: **fresh cloud images without package lists** could not install anything (`Unable to locate package`): the lists are refreshed once before the first install, and `curl` is installed first if it is missing (files: `setup-server.sh`).
+- [Light] Fixed: the **DNS check ran after Docker and the firewall were already installed**; it now runs before anything is changed (files: `setup-server.sh`).
+- [Light] Fixed: the scripts **find themselves when started from another folder** (`./kenareham.sh` and `setup-server.sh` used a relative `$0` after changing directory) (files: `setup-server.sh`, `kenareham.sh`).
+- [Light] Fixed: the **log folder** `deploy/logs` is created for the API user on every path (also on a re-run and `update`); otherwise Docker would create it owned by root (files: `setup-server.sh`, `install.sh`).
+- [Light] Fixed: the **Docker build context** carried `backups/`, `deploy/logs`, `deploy/status`, `reports/` and packages: with a few backups the update would send gigabytes to the Docker daemon. They are now in `.dockerignore`.
+- [Light] Fixed: **HTTP/3** was advertised by Caddy but UDP 443 was not published, so browsers tried it and fell back; compose publishes `443:443/udp` now (the firewall rule already existed) (files: `docker-compose.yml`).
+- [Light] Added: **voice address override for public mode**: LiveKit learns the server's public address from a STUN server (Google's by default); where that is unreachable pass `--node-ip <public IPv4>` (or `KENAREHAM_NODE_IP` in `.env`) and it is used instead; the default is unchanged (files: `install.sh`, `docs/INSTALL.md`).
+- [Light] Docs: INSTALL (getting the files onto the server from a package, the download sites, new troubleshooting rows), README.
 
 ## [1.2.0] - 2026-10-18
 

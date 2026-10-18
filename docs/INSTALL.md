@@ -10,13 +10,27 @@ One command sets up a fresh Linux server: it installs Docker, secures the machin
 | A domain name (public mode) | Create an **A record** (for example `chat.example.com`) that points at the server's public IP address **before** running the script, so HTTPS certificates can be issued. |
 | Open ports | The script opens them on the host firewall. If your provider has its own firewall (cloud security group), allow the same ports there: `22` (SSH) `80/tcp` `443/tcp` `443/udp` `3478/udp` `7881/tcp` `50000-50100/udp` `50200-50300/udp`. |
 | No other web server | Ports 80 and 443 must be free (stop nginx/apache if they are installed). |
+| Outbound internet | The installation downloads from `download.docker.com` (Docker), Docker Hub `registry-1.docker.io` (the database, Redis, Node, Caddy and LiveKit images), `registry.npmjs.org` (the app's packages while building) and, in public mode, `acme-v02.api.letsencrypt.org` (HTTPS certificates). The script tests all of them first and stops with an explanation if one cannot be reached. **Docker Hub refuses connections from some countries**: use a server outside such a region, or set a registry mirror (see Troubleshooting). |
 
 No domain, or a home/office network? Use **LAN mode** (see below).
 
 ## Install
 
+Get the files onto the server first, in one of two ways:
+
 ```bash
+# A) from a package (kenareham-<version>.tar.gz): on your own computer, then on the server
+scp kenareham-1.2.0.tar.gz root@SERVER_IP:/root/        # replace SERVER_IP with the server's real address
+ssh root@SERVER_IP
+tar xzf kenareham-1.2.0.tar.gz
+
+# B) from git
 git clone <your repository url> kenareham
+```
+
+Then:
+
+```bash
 cd kenareham
 sudo ./setup-server.sh --domain chat.example.com
 ```
@@ -37,7 +51,7 @@ When it finishes it prints the address to open and a **one-time owner setup toke
 
 ## What the script does
 
-1. **Checks the machine:** the address you gave is a real one (not a placeholder such as `VM_IP`), RAM, disk space, ports 80/443 and the voice ports free, internet access, clock synchronized, a leftover database from an earlier installation (see `--fresh`), and a swap file on small servers (under 3.5 GB RAM) so the build is not killed. On a fresh Ubuntu it waits for the first-boot updater to release the package lock.
+1. **Checks the machine:** the address you gave is a real one (not a placeholder such as `VM_IP`), RAM, disk space, ports 80/443 and the voice ports free, that every download site above can be reached, that the domain's DNS record points at this server (before anything is installed), clock synchronized, a leftover database from an earlier installation (see `--fresh`), and a swap file on small servers (under 3.5 GB RAM) so the build is not killed. On a fresh Ubuntu it waits for the first-boot updater to release the package lock.
 2. **Installs Docker Engine + Compose** from Docker's official repository (skipped if already installed; other Linux families use Docker's convenience installer).
 3. **Docker log rotation:** container logs are capped (5 files x 10 MB) so the disk cannot fill. Your own `/etc/docker/daemon.json` is never overwritten.
 4. **Firewall (ufw, or firewalld):** deny everything incoming except SSH (rate-limited; your current SSH port is detected and kept open so you are not locked out), 80, 443, and the voice/video ports. Docker publishes only 80 and 443; the database, Redis and the API are never reachable from outside.
@@ -61,7 +75,7 @@ It is safe to run again: finished steps are skipped and existing secrets are nev
 | `--master-key-file FILE` | moving to a new server: use the saved master key so old backups can be restored (see [BACKUPS.md](BACKUPS.md)) |
 | `--skip-backups` | do not turn on the daily encrypted backup |
 | `--fresh` | erase an earlier installation's database and files (you must type ERASE) and start clean. Only needed when the old `deploy/secrets` is gone |
-| `--skip-docker`, `--skip-firewall`, `--skip-fail2ban`, `--skip-auto-updates`, `--skip-dns-check` | skip a step |
+| `--skip-docker`, `--skip-firewall`, `--skip-fail2ban`, `--skip-auto-updates`, `--skip-dns-check`, `--skip-network-check` | skip a step |
 | `--no-start` | configure only; start later with `./kenareham.sh up` |
 | `--dry-run` | print every command instead of running it |
 
@@ -117,6 +131,12 @@ The script re-runs itself with `sudo` when it needs to read the secrets.
 | `Could not get lock /var/lib/dpkg/lock-frontend` | a new Ubuntu installs updates in the background for a few minutes. Wait until `pgrep -a unattended-upgr` prints nothing and run the same command again (finished steps are skipped). Newer versions of the script wait for the lock by themselves |
 | `password authentication failed for user "kenareham"` in the API log | the secrets in `deploy/secrets` no longer match the database volume (usually after the Kenareham folder was deleted and unpacked again). Restore the old `deploy/secrets` and `.env`, or, if the data does not matter, `sudo ./setup-server.sh --fresh` (deletes the database, files and certificates). The setup refuses to create new secrets next to an existing database volume |
 | Locked out of SSH | the script keeps your current SSH port open; if you use a different port later, `sudo ufw allow <port>/tcp` |
+| `Cannot use Docker Hub ... answered 403`, or the build fails with `403 Forbidden` from `auth.docker.io` | Docker Hub refuses this server's address (some countries are blocked). Use a server in another region, or put a registry mirror in `/etc/docker/daemon.json` (`{"registry-mirrors": ["https://<your mirror>"]}`; if the file already exists, merge the key into it), `sudo systemctl restart docker`, and run the script again |
+| `toomanyrequests` while pulling images | Docker Hub's anonymous download limit. Wait an hour, or `docker login` with a free account, and run the script again |
+| The build stops with `i/o timeout`, `no such host` or `ECONNRESET` | the server's DNS or outbound internet is unreliable. Test with `curl -I https://registry.npmjs.org` and `curl -I https://registry-1.docker.io/v2/`; fix it and run the script again (finished steps are skipped). The script explains these failures itself |
+| The build is `Killed` / `exit code: 137` | out of memory: add swap (`sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile`) and run the script again. Servers under 3.5 GB RAM get a swap file from the script |
+| `The domain does not resolve yet` / `points to X but this server is Y` | the A record is missing or wrong. Fix it at your domain provider, check with `nslookup <domain>`, then run the script again |
+| People join a call but nobody hears anything, and the provider firewall is open | in public mode LiveKit learns the server's public address from a STUN server (Google's by default). If the server cannot reach it, set the address yourself: add `KENAREHAM_NODE_IP=<the server's public IPv4>` to `.env`, then `./kenareham.sh update` (or on a new install: `--node-ip <address>`), and `./kenareham.sh restart livekit` |
 | Forgot the setup token | `./kenareham.sh token` |
 | `log_files_unavailable` in `./kenareham.sh logs api`, or `doctor` says the API cannot write its log files | the folder `deploy/logs` is owned by root (it was created by `docker compose`). `sudo chown -R 1000:1000 deploy/logs`, then `./kenareham.sh restart api`. Nothing is lost meanwhile: everything still reaches `./kenareham.sh logs api` |
 | Something broke and you do not know why | `./kenareham.sh report`, copy everything, send it with what you did ([LOGGING.md](LOGGING.md)) |

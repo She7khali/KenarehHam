@@ -6,3 +6,9 @@ deploy/secrets
 deploy/livekit/livekit.yaml
 docs
 *.md
+backups
+reports
+deploy/logs
+deploy/status
+*.tar.gz
+kenareham-root-ca.crt

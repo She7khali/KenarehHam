@@ -1,6 +1,10 @@
 # Status
 
-Last updated: 2026-10-18 · Version: **1.2.0** (logs and bug reports) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+Last updated: 2026-10-18 · Version: **1.2.1** (safer first installation) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+
+## 1.2.1 summary: a safer first installation
+
+A review of the setup scripts for the first real VPS install (CHANGELOG [1.2.1]): network pre-check, explained build failures, fail2ban and package-list fixes, DNS check first, log folder owner, smaller Docker build context, HTTP/3 port, voice address override. **Verified:** the setup simulation (51 checks, including a blocked Docker Hub, an unreachable npm registry, five kinds of build failure, the voice address override), shellcheck, `bash -n`, every relative link, anchor and file path in the docs (no broken ones). **Not verified (needs a real server):** the new network checks and fail2ban changes on a real Ubuntu/Debian host; that a registry mirror really helps on a blocked network (the message describes the documented Docker setting, it was not tried); the STUN override against a real LiveKit.
 
 ## 1.2.0 summary: logs and bug reports (decisions are ADR-075 to ADR-078; guide: [LOGGING.md](LOGGING.md))
 
@@ -65,6 +69,7 @@ Replies, threads, mentions (+ rail badges), reactions, encrypted uploads (image 
 | M6 client polish: PWA, push, code splitting, accessibility | Done, see the M6 summary above for what was and was not verified. |
 | M7 backups, account deletion, hardening, CI, load test, docs | Done, see the M7 summary above for what was and was not verified. |
 | 1.2.0 logs, request references, `report`, Help tab | Done, see the 1.2.0 summary above. |
+| 1.2.1 setup review | Done, see the 1.2.1 summary above. |
 
 Manual browser run that passed (M2, embedded DB): setup -> create server through the UI -> send message -> second user (script: register with referral code, join by invite, WebSocket) -> live member list + presence -> live message, edit ("(edited)") and delete -> typing indicator -> create channel through the UI -> unread dot while viewing another channel, cleared on open -> role created and a channel made read-only for @everyone through the settings UI, then confirmed enforced by the API (403 for the member, read access kept) -> Persian RTL layout -> light theme -> phone layout with drawer. Bugs found this way and fixed: presence set caused an infinite render loop; mobile drawer left a strip over the chat.
 
@@ -102,6 +107,8 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 - Digest-pinned images (Dependabot can maintain them).
 
 ## Known issues / unverified
+
+- Installation: Docker Hub refuses connections from some countries (sanctions); a server there needs a registry mirror or another region (the setup says so before installing). Public-mode voice depends on a STUN server unless `--node-ip` is given (INSTALL.md). A domain under `.ir` works with Let's Encrypt, but that is untested here.
 
 - Logs: Caddy, Postgres, Redis and LiveKit keep their own container logs (`./kenareham.sh logs <service>`), not files in `deploy/logs`; `report` includes the tail of each. The `http` log holds visitors' addresses (documented in SECURITY.md); a very busy server rotates it quickly (10 MB x 5), raise `LOG_MAX_MB` if you want a longer history. Browser reports are limited to 10 per page load, so a page stuck in an error loop is only partly visible (the first ones are).
 
