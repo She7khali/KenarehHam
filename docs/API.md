@@ -1,4 +1,4 @@
-# HTTP API reference (v1.1.0)
+# HTTP API reference (v1.2.0)
 
 Base path `/api`. JSON in, JSON out. Errors: `{ "error": { "code": "snake_case", "message": "...", "issues"?: [{path,message}] } }`.
 Authentication: session cookie (`__Host-kn_session` over HTTPS, `kn_session` in dev), `HttpOnly; Secure; SameSite=Strict`.
@@ -7,12 +7,15 @@ Every response carries `Cache-Control: no-store`. Global limit: 600 requests/min
 
 Source of truth: `apps/api/src/http/routes-*.ts`. Update this file when routes change.
 
+**Every response carries `X-Request-Id`**, a short reference that is also written on every log line of the request (docs/LOGGING.md). An unexpected failure answers `500 {error:{code:"internal",message:"Something went wrong.",requestId}}`: the details (message, stack) are only in the server's `error` log, never in the answer.
+
 ## Public
 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/health` | `{status:"ok"}` or 503 `degraded` (checks DB + KV) |
 | GET | `/public-config` | `{version, needsSetup, registrationEnabled}` |
+| POST | `/client-log` | `{events:[{kind,message,name?,stack?,area?,data?}] (1 to 5), page?, version?}`; **no sign-in needed** (the sign-in page can break too); a browser reports a crashed screen, a refused microphone, a failed call. 204. Written to the `client` log (docs/LOGGING.md). 30 requests/min/IP (429), `kind` is one of `error rejection render voice api network info`, message at most 300 characters, stack 1500, `data` values are short strings, numbers or booleans |
 | POST | `/setup` | `{token, username, displayName, password}`; only while no user exists; creates `owner`, sets cookie. 403 `invalid_setup_token`, 10 failures/h/IP |
 | POST | `/auth/register` | `{referralCode, username, displayName, password}`; 201 + cookie. Errors: `invalid_referral`, `username_taken` (409), `registration_closed` (403), `password_*`. 10 failed attempts/h/IP |
 | POST | `/auth/login` | `{username, password}` -> `{needs2fa:false,user}` + cookie, or `{needs2fa:true,challenge}` (no cookie yet). Limits: 5 fails/15 min per user+IP, 30/h per user, 40/15 min per IP |

@@ -47,6 +47,9 @@ export function isAllowedPushEndpoint(raw: string): boolean {
 
 /** Real delivery through the `web-push` library (RFC 8030 + VAPID + aes128gcm payload encryption). */
 export class WebPushSender implements PushSender {
+  /** `onError` hears what the push service answered when delivery fails (for the push log) */
+  constructor(private onError?: (info: Record<string, unknown>) => void) {}
+
   async send(target: PushTarget, payload: string, vapid: Vapid, opts: { ttlSec: number; urgency: 'normal' | 'high' }): Promise<PushResult> {
     try {
       await webpush.sendNotification({ endpoint: target.endpoint, keys: { p256dh: target.p256dh, auth: target.auth } }, payload, {
@@ -57,7 +60,15 @@ export class WebPushSender implements PushSender {
       });
       return 'ok';
     } catch (err) {
-      const status = (err as { statusCode?: number }).statusCode;
+      const e = err as { statusCode?: number; body?: string; message?: string; code?: string };
+      const status = e.statusCode;
+      let host = '?';
+      try {
+        host = new URL(target.endpoint).hostname;
+      } catch {
+        /* keep ? */
+      }
+      this.onError?.({ host, status, code: e.code, reason: status === 404 || status === 410 ? 'subscription_gone' : (e.body ?? e.message ?? '').slice(0, 160) });
       return status === 404 || status === 410 ? 'gone' : 'failed';
     }
   }

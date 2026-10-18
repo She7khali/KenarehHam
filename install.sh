@@ -168,8 +168,10 @@ New secrets would not match that database, and a new master key would make its e
 fi
 
 umask 077
-mkdir -p deploy/secrets deploy/livekit deploy/status
+mkdir -p deploy/secrets deploy/livekit deploy/status deploy/logs
 chmod 755 deploy/status
+# The API container (user id 1000) writes its log files here, one file per kind of event (docs/LOGGING.md).
+if chown 1000:1000 deploy/logs 2>/dev/null; then chmod 750 deploy/logs; else chmod 777 deploy/logs; fi
 gen() { [[ -f "deploy/secrets/$1" ]] || openssl rand -hex "$2" > "deploy/secrets/$1"; }
 gen db_password 24
 gen redis_password 24

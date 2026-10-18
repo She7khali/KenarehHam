@@ -4,6 +4,7 @@ import { pushSubscriptions, users } from '../db/schema';
 import { badRequest } from '../lib/errors';
 import { newId } from '../lib/ids';
 import { generateVapidKeys, isAllowedPushEndpoint, type PushTarget, type Vapid } from '../push';
+import { errFields } from '../logging';
 import { getSetting, putSetting } from './common';
 
 /**
@@ -137,20 +138,32 @@ export async function setPrefs(ctx: AppContext, userId: string, patch: Partial<N
  * Never throws and never waits for the push services: a slow vendor must not slow down chat.
  */
 export function notify(ctx: AppContext, userIds: string[], kind: PushKind, url: string): void {
-  void deliver(ctx, userIds, kind, url).catch(() => {});
+  void deliver(ctx, userIds, kind, url).catch((err) => ctx.logs.push.error('deliver_failed', { kind, ...errFields(err) }));
 }
 
 export async function deliver(ctx: AppContext, userIds: string[], kind: PushKind, url: string, opts: { force?: boolean } = {}): Promise<number> {
   if (userIds.length === 0 || !(await pushEnabled(ctx))) return 0;
   let sent = 0;
+  let failed = 0;
+  let gone = 0;
+  let skipped = 0;
   let keys: Vapid | null = null;
   for (const userId of [...new Set(userIds)]) {
     const subs = await ctx.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
     if (subs.length === 0) continue;
     if (!opts.force) {
-      if (kind !== 'test' && (await getPrefs(ctx, userId))[kind] === false) continue;
-      if (await ctx.rt.isUserActive(userId)) continue; // they see it in the app already
-      if ((await ctx.kv.incr(`push:t:${userId}:${kind}`, THROTTLE_SEC[kind])) > 1) continue;
+      if (kind !== 'test' && (await getPrefs(ctx, userId))[kind] === false) {
+        skipped++;
+        continue;
+      }
+      if (await ctx.rt.isUserActive(userId)) {
+        skipped++; // they see it in the app already
+        continue;
+      }
+      if ((await ctx.kv.incr(`push:t:${userId}:${kind}`, THROTTLE_SEC[kind])) > 1) {
+        skipped++;
+        continue;
+      }
     }
     keys ??= await vapid(ctx);
     for (const sub of subs) {
@@ -172,11 +185,15 @@ export async function deliver(ctx: AppContext, userIds: string[], kind: PushKind
         sent++;
         await ctx.db.update(pushSubscriptions).set({ failures: 0, lastSentAt: new Date(ctx.now()) }).where(eq(pushSubscriptions.id, sub.id));
       } else if (result === 'gone' || sub.failures + 1 >= GIVE_UP_AFTER_FAILURES) {
+        gone++;
+        ctx.logs.push.info('subscription_removed', { user: userId, why: result === 'gone' ? 'unsubscribed_by_browser' : 'too_many_failures', failures: sub.failures + 1 });
         await ctx.db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, sub.id));
       } else {
+        failed++;
         await ctx.db.update(pushSubscriptions).set({ failures: sub.failures + 1 }).where(eq(pushSubscriptions.id, sub.id));
       }
     }
   }
+  if (sent + failed + gone > 0 || skipped > 0) ctx.logs.push.info('delivery', { kind, people: new Set(userIds).size, sent, failed, gone, skipped });
   return sent;
 }

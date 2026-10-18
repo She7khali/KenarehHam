@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { errFields } from '../logging';
 import type { AppContext } from '../context';
 import type { Db } from '../db/client';
 import { attachments, type Attachment } from '../db/schema';
@@ -63,7 +64,7 @@ export async function attachmentIdsOf(ctx: AppContext, messageIds: string[]): Pr
 
 /** Delete encrypted files from disk. Failures are ignored here: the orphan sweeper removes leftovers later. */
 export async function removeBlobs(ctx: AppContext, ids: string[]): Promise<void> {
-  await Promise.all(ids.map((id) => ctx.blobs.remove(id).catch(() => {})));
+  await Promise.all(ids.map((id) => ctx.blobs.remove(id).catch((err) => ctx.logs.files.warn('remove_failed', { attachment: id, ...errFields(err) }))));
 }
 
 /** Plain file names of a message's attachments (for report snapshots). */

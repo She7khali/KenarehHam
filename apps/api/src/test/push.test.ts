@@ -315,3 +315,31 @@ describe('cleaning up', () => {
     expect(await quiet()).toBe(0);
   });
 });
+
+describe('push log', () => {
+  const pushLines = () => t.lines.filter((l) => l.category === 'push').map((l) => l.line);
+
+  it('writes what happened to each delivery, without names, text or the endpoint', async () => {
+    await subscribe(w.bob);
+    const ch = await dmWith(w.alice, w.ids.bob);
+    await send(w.alice, ch, 'a-private-sentence-for-bob');
+    await pushes(1);
+    await sleep(50);
+    const line = pushLines().find((l) => l.includes('push.delivery'))!;
+    expect(line).toContain('kind=dm');
+    expect(line).toContain('sent=1');
+    expect(pushLines().join('')).not.toContain('a-private-sentence');
+    expect(pushLines().join('')).not.toContain('device-');
+  });
+
+  it('writes why a subscription was removed', async () => {
+    await subscribe(w.bob);
+    t.pushSender.result = 'gone';
+    const ch = await dmWith(w.alice, w.ids.bob);
+    await send(w.alice, ch, 'hello');
+    await pushes(1);
+    await sleep(80);
+    expect(pushLines().some((l) => l.includes('push.subscription_removed') && l.includes('why=unsubscribed_by_browser'))).toBe(true);
+    expect(pushLines().some((l) => l.includes('push.delivery') && l.includes('gone=1'))).toBe(true);
+  });
+});

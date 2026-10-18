@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { LocalTrackPublication, Participant, RemoteTrackPublication, Room, Track } from 'livekit-client';
 import { api, ApiError } from '../api';
 import { useErrorText } from '../components/ui';
+import { reportProblem } from '../diagnostics';
 
 type LiveKit = typeof import('livekit-client');
 
@@ -282,10 +283,14 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
             bump();
           })
           .on(E.AudioPlaybackStatusChanged, () => setNeedsAudioStart(!room.canPlaybackAudio))
-          .on(E.MediaDevicesError, () => setNotice(t('voice.deviceError')))
-          .on(E.Disconnected, () => {
+          .on(E.MediaDevicesError, (err: Error) => {
+            void reportProblem('voice', err, 'media-devices');
+            setNotice(t('voice.deviceError'));
+          })
+          .on(E.Disconnected, (reason?: unknown) => {
             if (roomRef.current === room) {
               // not initiated by us: removed by a moderator, token revoked, or the connection was lost for good
+              void reportProblem('voice', new Error('disconnected by the server or the network'), 'disconnected', { reason: String(reason ?? ''), room: info.room });
               teardown();
               setNotice(t('voice.disconnected'));
               void api.post('/api/voice/leave').catch(() => {});
@@ -310,6 +315,7 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
             await room.localParticipant.setMicrophoneEnabled(true, sel.audioinput ? { deviceId: sel.audioinput } : undefined);
             setMuted(false);
           } catch (e) {
+            void reportProblem('voice', e, 'mic-on-join');
             setMuted(true);
             setNotice(deviceNotice(e, 'mic', t));
           }
@@ -321,6 +327,7 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
         bump();
         void refreshDevices();
       } catch (e) {
+        void reportProblem('voice', e, e instanceof Error && e.message === 'connect-timeout' ? 'connect-timeout' : 'connect', { status: e instanceof ApiError ? e.status : undefined, ref: e instanceof ApiError ? e.requestId : undefined });
         const message = e instanceof ApiError ? errText(e) : e instanceof Error && e.message === 'connect-timeout' ? t('voice.connectTimeout') : t('voice.connectFailed');
         teardown();
         setStatus('error');
@@ -348,7 +355,10 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
       room.localParticipant
         .setMicrophoneEnabled(true, live.current.selected.audioinput ? { deviceId: live.current.selected.audioinput } : undefined)
         .then(() => setMuted(false))
-        .catch((e) => setNotice(deviceNotice(e, 'mic', t)));
+        .catch((e) => {
+          void reportProblem('voice', e, 'mic-unmute');
+          setNotice(deviceNotice(e, 'mic', t));
+        });
     } else {
       room.localParticipant
         .setMicrophoneEnabled(false)
@@ -370,7 +380,10 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
       void room.localParticipant
         .setMicrophoneEnabled(true, live.current.selected.audioinput ? { deviceId: live.current.selected.audioinput } : undefined)
         .then(() => setMuted(false))
-        .catch((e) => setNotice(deviceNotice(e, 'mic', t)));
+        .catch((e) => {
+          void reportProblem('voice', e, 'mic-undeafen');
+          setNotice(deviceNotice(e, 'mic', t));
+        });
     }
   }, [t]);
 
@@ -384,7 +397,10 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
         setCamera(next);
         bump();
       })
-      .catch((e) => setNotice(deviceNotice(e, 'camera', t)));
+      .catch((e) => {
+        void reportProblem('voice', e, 'camera-on');
+        setNotice(deviceNotice(e, 'camera', t));
+      });
   }, [bump, t]);
 
   const toggleScreen = useCallback(() => {

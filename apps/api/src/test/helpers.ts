@@ -7,6 +7,7 @@ import { buildApp } from '../app';
 import { createRuntime, type Runtime } from '../bootstrap';
 import { loadConfig } from '../config';
 import { MemoryKV } from '../kv';
+import { createLogs, type Category, type Level } from '../logging';
 import { FakePushSender, FakeVoiceAdmin } from './fakes';
 import { initSetupToken } from '../services/setup';
 import { users } from '../db/schema';
@@ -18,6 +19,8 @@ export interface TestApp {
   kv: MemoryKV;
   /** where this app instance stores encrypted uploads */
   uploadDir: string;
+  /** every log line written during the test, in order */
+  lines: LogLine[];
   /** stands in for LiveKit's RoomService */
   voiceAdmin: FakeVoiceAdmin;
   /** records push messages instead of sending them */
@@ -27,6 +30,12 @@ export interface TestApp {
   /** wipe all data between tests */
   reset(): Promise<void>;
   close(): Promise<void>;
+}
+
+export interface LogLine {
+  category: Category;
+  level: Level;
+  line: string;
 }
 
 export const PASSWORD = 'correct-horse-battery';
@@ -46,7 +55,9 @@ export async function makeTestApp(): Promise<TestApp> {
   });
   const clock = { offset: 0 };
   const kv = new MemoryKV(() => Date.now() + clock.offset);
-  const rt = await createRuntime(config, { kv });
+  const lines: LogLine[] = [];
+  const logs = createLogs({ level: 'debug', stdout: false, tap: (e) => lines.push(e) });
+  const rt = await createRuntime(config, { kv, logs });
   const voiceAdmin = new FakeVoiceAdmin();
   rt.ctx.voiceAdmin = voiceAdmin;
   const pushSender = new FakePushSender();
@@ -58,6 +69,7 @@ export async function makeTestApp(): Promise<TestApp> {
     rt,
     kv,
     uploadDir,
+    lines,
     voiceAdmin,
     pushSender,
     advanceKv(ms: number) {
@@ -68,6 +80,7 @@ export async function makeTestApp(): Promise<TestApp> {
         sql`truncate table reports, search_tokens, attachments, message_reactions, message_mentions, threads, messages, read_states, channel_overwrites, member_roles, channels, roles, server_bans, server_invites, server_members, servers, audit_log, password_resets, referral_uses, referral_codes, settings, users restart identity cascade`,
       );
       kv.flush();
+      lines.length = 0;
       clock.offset = 0;
       voiceAdmin.reset();
       pushSender.reset();

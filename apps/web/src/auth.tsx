@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, type ReactNode } from 'react';
+import { setAppVersion } from './diagnostics';
 import { api, ApiError, type PublicConfig, type User } from './api';
 
 interface AuthState {
@@ -28,6 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
   });
 
+  if (config.data?.version) setAppVersion(config.data.version); // problem reports say which version they come from
   const value: AuthState = {
     user: me.data ?? null,
     loading: me.isLoading || config.isLoading,

@@ -1,3 +1,5 @@
+import { recordEvent, reportProblem } from './diagnostics';
+
 export interface Issue {
   path: string;
   message: string;
@@ -9,6 +11,8 @@ export class ApiError extends Error {
     public code: string,
     message: string,
     public issues: Issue[] = [],
+    /** the reference the server wrote on every log line of this request (X-Request-Id); shown with unexpected errors */
+    public requestId?: string,
   ) {
     super(message);
   }
@@ -16,12 +20,19 @@ export class ApiError extends Error {
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const hasBody = method !== 'GET' && (method !== 'DELETE' || body !== undefined);
-  const res = await fetch(url, {
-    method,
-    credentials: 'same-origin',
-    headers: hasBody ? { 'content-type': 'application/json' } : undefined,
-    body: hasBody ? JSON.stringify(body ?? {}) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers: hasBody ? { 'content-type': 'application/json' } : undefined,
+      body: hasBody ? JSON.stringify(body ?? {}) : undefined,
+    });
+  } catch (e) {
+    // no answer at all: the network is down, or the server is
+    void reportProblem('network', e, 'fetch', { method, route: url.split('?')[0] });
+    throw e;
+  }
   if (res.status === 204) return undefined as T;
   let data: any = null;
   try {
@@ -31,7 +42,12 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   }
   if (!res.ok) {
     const e = data?.error;
-    throw new ApiError(res.status, e?.code ?? 'unknown', e?.message ?? res.statusText, e?.issues ?? []);
+    const requestId = e?.requestId ?? res.headers.get('x-request-id') ?? undefined;
+    const route = url.split('?')[0];
+    recordEvent('api', `${method} ${route} -> ${res.status} ${e?.code ?? ''}${requestId ? ` ref ${requestId}` : ''}`);
+    // answers the app itself did not write (Caddy: 502/503/504) never reach the server's own log, so tell it
+    if (res.status >= 502 && !e?.code) void reportProblem('api', new Error(`${res.status} ${res.statusText}`), 'proxy', { method, route, status: res.status });
+    throw new ApiError(res.status, e?.code ?? 'unknown', e?.message ?? res.statusText, e?.issues ?? [], requestId);
   }
   return data as T;
 }

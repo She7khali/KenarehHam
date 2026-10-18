@@ -6,6 +6,7 @@ import type { AppContext } from '../context';
 import { channels, users, type User } from '../db/schema';
 import { HttpError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { sourceEnum, type PublishSource } from '../livekit';
+import { errFields } from '../logging';
 import { hit } from '../security/rate-limit';
 import { channelAccess, channelPermsFor, highestPosition, isDmType, loadEffectiveOverwrites, loadMember, requireMember, requirePerm } from './access';
 import { getSetting } from './common';
@@ -148,6 +149,7 @@ async function members(ctx: AppContext, room: string): Promise<Member[]> {
     if (p && p.room === room) out.push({ id, p });
     else {
       await ctx.kv.srem(roomKey(room), id);
+      ctx.logs.voice.info('expired', { user: id, room, why: 'no heartbeat for 45 s (tab closed, network lost or phone asleep)' });
       pruned = pruned ?? { serverId: p?.serverId ?? null, channelId: room.slice(room.indexOf(':') + 1) };
     }
   }
@@ -176,10 +178,11 @@ async function participantsOf(ctx: AppContext, list: Member[]): Promise<VoicePar
     .sort((a, b) => a.joinedAt - b.joinedAt);
 }
 
-async function dropPresence(ctx: AppContext, userId: string, p: Presence, opts: { disconnect: boolean }): Promise<void> {
+async function dropPresence(ctx: AppContext, userId: string, p: Presence, opts: { disconnect: boolean; why: string }): Promise<void> {
   await ctx.kv.srem(roomKey(p.room), userId);
   await ctx.kv.del(presenceKey(userId));
-  if (opts.disconnect && ctx.voiceAdmin) await ctx.voiceAdmin.disconnect(p.room, userId).catch(() => {});
+  ctx.logs.voice.info('leave', { user: userId, room: p.room, why: opts.why, seconds: Math.round((ctx.now() - p.joinedAt) / 1000) });
+  if (opts.disconnect && ctx.voiceAdmin) await ctx.voiceAdmin.disconnect(p.room, userId).catch((err) => ctx.logs.voice.warn('livekit_failed', { op: 'disconnect', room: p.room, user: userId, ...errFields(err) }));
   await announce(ctx, p);
 }
 
@@ -189,7 +192,10 @@ async function dropPresence(ctx: AppContext, userId: string, p: Presence, opts: 
 
 export async function joinVoice(ctx: AppContext, user: User, channelId: string): Promise<JoinResult> {
   const lk = ctx.config.livekit;
-  if (!lk || !ctx.voiceAdmin) throw unavailable();
+  if (!lk || !ctx.voiceAdmin) {
+    ctx.logs.voice.warn('join_refused', { user: user.id, why: 'voice is not configured (LIVEKIT_* secrets missing)' });
+    throw unavailable();
+  }
   await hit(ctx.kv, `voice-join:${user.id}`, 30, 60); // 30 joins / minute
   const acc = await voiceAccess(ctx, user.id, channelId);
   const max = await maxParticipants(ctx);
@@ -199,7 +205,7 @@ export async function joinVoice(ctx: AppContext, user: User, channelId: string):
 
   // one voice session per person: joining here leaves the old room
   const prev = await getPresence(ctx, user.id);
-  if (prev && prev.room !== acc.room) await dropPresence(ctx, user.id, prev, { disconnect: true });
+  if (prev && prev.room !== acc.room) await dropPresence(ctx, user.id, prev, { disconnect: true, why: 'joined another room' });
 
   const serverMuted = (await ctx.kv.get(muteKey(acc.room, user.id))) === '1';
   const sources = sourcesFor(acc.canSpeak, acc.canVideo, serverMuted);
@@ -233,6 +239,16 @@ export async function joinVoice(ctx: AppContext, user: User, channelId: string):
 
   if (!acc.serverId && !already && live.length === 0) await ring(ctx, user, acc.channelId);
   await announce(ctx, presence);
+  ctx.logs.voice.info('join', {
+    user: user.id,
+    room: acc.room,
+    people_before: live.length,
+    rejoin: already,
+    can_speak: acc.canSpeak,
+    can_video: acc.canVideo,
+    server_muted: serverMuted,
+    livekit_url: lk.url,
+  });
   return { token: jwt, url: lk.url, room: acc.room, channelId: acc.channelId, canSpeak: acc.canSpeak, canVideo: acc.canVideo, serverMuted, maxParticipants: max };
 }
 
@@ -252,7 +268,10 @@ async function ring(ctx: AppContext, caller: User, channelId: string): Promise<v
 export async function heartbeat(ctx: AppContext, userId: string, channelId: string, state: VoiceState): Promise<{ serverMuted: boolean; canSpeak: boolean; canVideo: boolean }> {
   await hit(ctx.kv, `voice-hb:${userId}`, 20, 60);
   const p = await getPresence(ctx, userId);
-  if (!p || p.channelId !== channelId) throw new HttpError(410, 'not_in_voice', 'You are not in this room any more. Join again.');
+  if (!p || p.channelId !== channelId) {
+    ctx.logs.voice.info('heartbeat_rejected', { user: userId, room_wanted: channelId, in_room: p?.channelId ?? 'none' });
+    throw new HttpError(410, 'not_in_voice', 'You are not in this room any more. Join again.');
+  }
   const changed = p.muted !== state.muted || p.deafened !== state.deafened || p.video !== state.video || p.screen !== state.screen;
   const next: Presence = { ...p, ...state };
   await savePresence(ctx, userId, next);
@@ -263,7 +282,7 @@ export async function heartbeat(ctx: AppContext, userId: string, channelId: stri
 
 export async function leaveVoice(ctx: AppContext, userId: string): Promise<void> {
   const p = await getPresence(ctx, userId);
-  if (p) await dropPresence(ctx, userId, p, { disconnect: false }); // the client closes its own connection
+  if (p) await dropPresence(ctx, userId, p, { disconnect: false, why: 'left' }); // the client closes its own connection
 }
 
 // ---------------------------------------------------------------------------
@@ -322,7 +341,8 @@ export async function setServerMute(ctx: AppContext, actor: User, channelId: str
   const lk = await admin(ctx);
   try {
     await lk.setPublishSources(room, targetId, sourcesFor(p.canSpeak, p.canVideo, muted));
-  } catch {
+  } catch (err) {
+    ctx.logs.voice.error('livekit_failed', { op: 'server_mute', room, target: targetId, ...errFields(err) });
     throw unavailable();
   }
   if (muted) await ctx.kv.set(muteKey(room, targetId), '1', SERVER_MUTE_TTL_SEC);
@@ -338,10 +358,11 @@ export async function disconnectMember(ctx: AppContext, actor: User, channelId: 
   const lk = await admin(ctx);
   try {
     await lk.disconnect(p.room, targetId);
-  } catch {
+  } catch (err) {
+    ctx.logs.voice.error('livekit_failed', { op: 'disconnect', room: p.room, target: targetId, ...errFields(err) });
     throw unavailable();
   }
-  await dropPresence(ctx, targetId, p, { disconnect: false });
+  await dropPresence(ctx, targetId, p, { disconnect: false, why: 'disconnected by a moderator' });
   await writeAudit(ctx.db, { actorId: actor.id, action: 'voice.disconnect', targetType: 'user', targetId, meta: { channelId } }, new Date(ctx.now()));
 }
 
@@ -358,10 +379,10 @@ export async function revalidateRoom(ctx: AppContext, room: string): Promise<voi
       if (acc.canSpeak !== m.p.canSpeak || acc.canVideo !== m.p.canVideo) {
         const next: Presence = { ...m.p, canSpeak: acc.canSpeak, canVideo: acc.canVideo };
         await savePresence(ctx, m.id, next);
-        await ctx.voiceAdmin?.setPublishSources(room, m.id, sourcesFor(acc.canSpeak, acc.canVideo, m.p.serverMuted)).catch(() => {});
+        await ctx.voiceAdmin?.setPublishSources(room, m.id, sourcesFor(acc.canSpeak, acc.canVideo, m.p.serverMuted)).catch((err) => ctx.logs.voice.warn('livekit_failed', { op: 'update_sources', room, user: m.id, ...errFields(err) }));
       }
     } catch {
-      await dropPresence(ctx, m.id, m.p, { disconnect: true });
+      await dropPresence(ctx, m.id, m.p, { disconnect: true, why: 'lost access' });
     }
   }
 }
@@ -385,7 +406,7 @@ export async function closeChannels(ctx: AppContext, channelIds: string[], kind:
   if (!voiceEnabled(ctx)) return;
   for (const id of channelIds) {
     const room = roomOf(kind, id);
-    for (const m of await members(ctx, room)) await dropPresence(ctx, m.id, m.p, { disconnect: true });
+    for (const m of await members(ctx, room)) await dropPresence(ctx, m.id, m.p, { disconnect: true, why: 'channel or conversation removed' });
   }
 }
 

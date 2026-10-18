@@ -3,6 +3,7 @@ import type { Keyring } from './crypto';
 import type { Db } from './db/client';
 import type { KV } from './kv';
 import type { VoiceAdmin } from './livekit';
+import type { Logs } from './logging';
 import type { PushSender } from './push';
 import type { Realtime } from './realtime-types';
 import type { Scanner } from './scanner';
@@ -12,6 +13,8 @@ import type { SessionService } from './security/sessions';
 
 export interface AppContext {
   config: Config;
+  /** per-category log files; see logging.ts */
+  logs: Logs;
   db: Db;
   kv: KV;
   keyring: Keyring;

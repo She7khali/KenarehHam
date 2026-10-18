@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { AuthProvider } from './auth';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { installGlobalHandlers } from './diagnostics';
 import { initI18n } from './i18n';
 import { registerServiceWorker } from './pwa/register';
 import { applyTheme, getTheme } from './theme';
@@ -13,6 +15,7 @@ import '@fontsource/cinzel/600.css';
 import '@fontsource/cinzel/700.css';
 import './styles.css';
 
+installGlobalHandlers();
 applyTheme(getTheme());
 registerServiceWorker();
 
@@ -23,13 +26,15 @@ const queryClient = new QueryClient({
 void initI18n().then(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <AuthProvider>
-            <App />
-          </AuthProvider>
-        </BrowserRouter>
-      </QueryClientProvider>
+      <ErrorBoundary>
+        <QueryClientProvider client={queryClient}>
+          <BrowserRouter>
+            <AuthProvider>
+              <App />
+            </AuthProvider>
+          </BrowserRouter>
+        </QueryClientProvider>
+      </ErrorBoundary>
     </StrictMode>,
   );
 });

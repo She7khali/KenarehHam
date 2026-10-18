@@ -273,3 +273,31 @@ describe('server events, typing and presence', () => {
     expect(bob.connected).toBe(false);
   });
 });
+
+describe('realtime log', () => {
+  const rtLines = () => t.lines.filter((l) => l.category === 'realtime').map((l) => l.line);
+
+  it('writes connections, disconnections with the reason, and refusals', async () => {
+    const bob = await connect(w.bob);
+    expect(rtLines().some((l) => l.includes('realtime.connected') && l.includes(`user=${w.ids.bob}`) && l.includes('transport=websocket'))).toBe(true);
+    bob.disconnect();
+    await sleep(250);
+    expect(rtLines().some((l) => l.includes('realtime.disconnected') && l.includes(`user=${w.ids.bob}`) && l.includes('reason="client namespace disconnect"'))).toBe(true);
+
+    await expect(connect(undefined)).rejects.toThrow();
+    expect(rtLines().some((l) => l.includes('realtime.rejected') && l.includes('why=no_session_cookie'))).toBe(true);
+    await expect(connect('kn_session=nonsense.nonsense')).rejects.toThrow();
+    expect(rtLines().some((l) => l.includes('realtime.rejected') && l.includes('why=session_invalid_or_expired'))).toBe(true);
+  });
+
+  it('writes a foreign origin and a flooding socket to the security log', async () => {
+    await expect(connect(w.bob, { origin: 'https://evil.example' })).rejects.toThrow();
+    expect(t.lines.some((l) => l.category === 'security' && l.line.includes('realtime_bad_origin') && l.line.includes('origin=https://evil.example'))).toBe(true);
+
+    const bob = await connect(w.bob);
+    const closed = new Promise((r) => bob.once('disconnect', r));
+    for (let i = 0; i < 60; i++) bob.emit('channel.unsubscribe', { channelId: 'x' });
+    await closed;
+    expect(t.lines.some((l) => l.category === 'security' && l.line.includes('realtime_flood') && l.line.includes(`user=${w.ids.bob}`))).toBe(true);
+  });
+});

@@ -18,12 +18,18 @@
 #   ./kenareham.sh restore <folder>  replace everything with a backup (asks first; saves the current state first)
 #   ./kenareham.sh backup-schedule on [HH:MM] | off | status   daily automatic backup (systemd timer)
 #   ./kenareham.sh clamav on|off|status   optional antivirus scanner for uploads
+#   ./kenareham.sh report [--lines N]     ONE text block with everything needed to diagnose a problem (safe to paste: no secrets)
+#   ./kenareham.sh log                    list the log files (one per kind of event) with sizes and problem counts
+#   ./kenareham.sh log <kind> [N] [--problems]   the last N lines of one log (kinds: app http admin auth security error realtime voice push files jobs client backup ops)
+#   ./kenareham.sh log find <text>        search every log for text, such as the reference shown with an error
+#   ./kenareham.sh log follow <kind>      watch a log live
 #
 # Backups are encrypted with a key derived from deploy/secrets/master_key. Keep that key OFF this server too:
 # without it a backup cannot be opened. See docs/BACKUPS.md.
 # =============================================================================
 # shellcheck disable=SC2015  # "cmd && ok || bad": ok/bad only print, so they cannot fail
 set -euo pipefail
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 if [[ -t 1 ]]; then BOLD=$'\033[1m'; RED=$'\033[31m'; GREEN=$'\033[32m'; YELLOW=$'\033[33m'; RESET=$'\033[0m'; else BOLD=""; RED=""; GREEN=""; YELLOW=""; RESET=""; fi
@@ -46,10 +52,73 @@ command -v docker >/dev/null 2>&1 || die "Docker is not installed. Run ./setup-s
 
 # The secrets and .env are readable by root only: use sudo automatically when needed.
 if ! docker info >/dev/null 2>&1 || { [[ -f .env && ! -r .env ]]; }; then
-  if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then exec sudo -E bash "$0" "${ORIGINAL_ARGS[@]}"; fi
+  if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then exec sudo -E bash "$SELF" "${ORIGINAL_ARGS[@]}"; fi
 fi
 
 dc() { docker compose "$@"; }
+
+# ---------------------------------------------------------------------------
+# Logs. The API writes one file per kind of event into deploy/logs (docs/LOGGING.md); the scripts add backup.log and ops.log.
+# Lines look like:  2026-10-18T10:15:03.123Z WARN  auth.login_failed req=3fa9c01b ip=203.0.113.9 reason=wrong_password
+# ---------------------------------------------------------------------------
+LOG_HOST_DIR="deploy/logs"
+LOG_KINDS="app http admin auth security error realtime voice push files jobs client backup ops"
+
+log_desc() {
+  case "$1" in
+    app) echo "start, stop, settings, database and Redis connections" ;;
+    http) echo "one line per request: method, route, status, time" ;;
+    admin) echo "changes made in the admin area" ;;
+    auth) echo "sign-in, sign-out, registration, passwords, two-step" ;;
+    security) echo "refused requests: rate limits, forbidden, wrong origin" ;;
+    error) echo "unexpected failures, each with a reference and a stack" ;;
+    realtime) echo "live connections (chat updates)" ;;
+    voice) echo "voice and video rooms, LiveKit calls" ;;
+    push) echo "push notifications" ;;
+    files) echo "uploads and the antivirus" ;;
+    jobs) echo "background maintenance" ;;
+    client) echo "problems reported by people's browsers" ;;
+    backup) echo "backups and restores (written by kenareham.sh)" ;;
+    ops) echo "update, doctor and report runs (written by kenareham.sh)" ;;
+  esac
+}
+valid_kind() { case " $LOG_KINDS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+
+# The API container runs as user 1000 and writes here. Without this the Docker daemon would create the folder owned by root.
+ensure_logs_dir() {
+  mkdir -p "$LOG_HOST_DIR" 2>/dev/null || return 0
+  if [[ "$(stat -c %u "$LOG_HOST_DIR" 2>/dev/null || echo 0)" != 1000 ]]; then
+    { chown 1000:1000 "$LOG_HOST_DIR" 2>/dev/null && chmod 750 "$LOG_HOST_DIR" 2>/dev/null; } || chmod 777 "$LOG_HOST_DIR" 2>/dev/null || true
+  fi
+  return 0
+}
+ensure_logs_dir
+
+# Same line format as the API's logs. Never fails the caller.
+oplog() { # oplog KIND LEVEL event [key=value ...]
+  local kind="$1" lvl="$2" ev="$3"; shift 3
+  local f="$LOG_HOST_DIR/$kind.log"
+  mkdir -p "$LOG_HOST_DIR" 2>/dev/null || return 0
+  if [[ -f "$f" && "$(stat -c %s "$f" 2>/dev/null || echo 0)" -gt 5242880 ]]; then mv -f "$f" "$f.1" 2>/dev/null || true; fi
+  printf '%s %-5s %s.%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$lvl" "$kind" "$ev" "$*" >> "$f" 2>/dev/null || true
+  return 0
+}
+
+# One log, oldest line first: the rotated file (if there is one) and then the current file. Never fails.
+read_log() { # read_log KIND
+  local f="$LOG_HOST_DIR/$1.log"
+  if [[ -f "$f.1" ]]; then cat "$f.1" 2>/dev/null || true; fi
+  if [[ -f "$f" ]]; then cat "$f" 2>/dev/null || true; fi
+  return 0
+}
+
+# How many ERROR or WARN lines a log has from the last 24 hours (the current file and the one before it).
+count_recent() { # count_recent KIND ERROR|WARN
+  local f="$LOG_HOST_DIR/$1.log" since
+  since="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%S 2>/dev/null || echo 0000)"
+  [[ -f "$f" ]] || { echo 0; return 0; }
+  read_log "$1" | awk -v s="$since" -v l="$2" '$1 >= s && $2 == l' | wc -l | tr -d ' '
+}
 
 # Reads the recent container logs for problems we have seen on real servers and says what to do about each.
 # Prints nothing when it finds nothing it recognizes. Returns the number of recognized problems through FOUND.
@@ -66,6 +135,7 @@ diagnose_logs() {
       api)
         hit api 'password authentication failed|28P01' "the database password in deploy/secrets/db_password is not the one the database was created with (the secrets folder was replaced after the first start). Restore the old deploy/secrets, or erase the data and start clean: sudo ./setup-server.sh --fresh"
         hit api 'EACCES|permission denied.*(/data/uploads|uploads)' "the uploads volume is not writable by the API. Fix its owner: docker run --rm -v kenareham_uploads:/d alpine chown -R 1000:1000 /d   (then ./kenareham.sh restart api)"
+        hit api 'log_files_unavailable' "the API cannot write its log files in deploy/logs, so they only reach the container log. Fix: sudo chown -R 1000:1000 deploy/logs   (then ./kenareham.sh restart api)"
         hit api 'MASTER_KEY|master key' "the master key is missing or invalid. It must be 64 hex characters in deploy/secrets/master_key"
         hit api 'ECONNREFUSED.*(5432|6379)|getaddrinfo (ENOTFOUND|EAI_AGAIN) (postgres|redis)' "the API cannot reach the database or Redis yet. Wait a minute; if it persists check ./kenareham.sh logs postgres redis"
         hit api 'out of memory|heap out of memory' "the API ran out of memory. Add RAM or swap."
@@ -135,6 +205,8 @@ write_status() { # write_status ok|failed "message" [dir] [bytes] [seconds] [cop
   chmod 644 "$f.tmp"; chmod 755 "$STATUS_DIR"
   mv "$f.tmp" "$f"
   write_history 2>/dev/null || true
+  if [[ "$1" == ok ]]; then oplog backup INFO finished "dir=${3:-} bytes=${4:-0} seconds=${5:-0}"
+  else oplog backup ERROR failed "why=\"$(json_escape "$2")\""; fi
 }
 
 # The list of finished backups (newest first) for the admin overview: names, times, sizes. Nothing secret.
@@ -345,7 +417,7 @@ backup_schedule() { # backup_schedule on [HH:MM] | off | status
   command -v systemctl >/dev/null 2>&1 || die "systemd is not available here: run './kenareham.sh backup --quiet' from cron yourself (see docs/BACKUPS.md)."
   case "${1:-status}" in
     on)
-      [[ "${EUID:-$(id -u)}" -eq 0 ]] || exec sudo -E bash "$0" backup-schedule "$@"
+      [[ "${EUID:-$(id -u)}" -eq 0 ]] || exec sudo -E bash "$SELF" backup-schedule "$@"
       local at="${2:-03:15}"
       [[ "$at" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "Time must look like 03:15"
       cat > /etc/systemd/system/kenareham-backup.service <<EOF
@@ -378,7 +450,7 @@ EOF
       write_status ok "Backups are scheduled." "" 0 0 >/dev/null 2>&1 || true
       ;;
     off)
-      [[ "${EUID:-$(id -u)}" -eq 0 ]] || exec sudo -E bash "$0" backup-schedule off
+      [[ "${EUID:-$(id -u)}" -eq 0 ]] || exec sudo -E bash "$SELF" backup-schedule off
       systemctl disable --now kenareham-backup.timer > /dev/null 2>&1 || true
       rm -f /etc/systemd/system/kenareham-backup.service /etc/systemd/system/kenareham-backup.timer
       systemctl daemon-reload
@@ -392,6 +464,192 @@ EOF
     *) die "Usage: ./kenareham.sh backup-schedule on [HH:MM] | off | status" ;;
   esac
 }
+log_cmd() { # log | log KIND [N] [--problems] | log find TEXT | log follow KIND
+  local sub="${1:-list}" k f size lines problems
+  case "$sub" in
+    list)
+      echo "Log files in $LOG_HOST_DIR (newest events at the end of each file; older ones in <kind>.log.1, .2 ...):"
+      printf '  %-9s %7s %9s  %s\n' KIND SIZE PROBLEMS WHAT
+      for k in $LOG_KINDS; do
+        f="$LOG_HOST_DIR/$k.log"
+        if [[ -f "$f" ]]; then
+          size="$(du -h "$f" | cut -f1)"
+          problems="$(grep -cE ' (WARN|ERROR) ' "$f" || true)"
+          printf '  %-9s %7s %9s  %s\n' "$k" "$size" "$problems" "$(log_desc "$k")"
+        else
+          printf '  %-9s %7s %9s  %s\n' "$k" "-" "-" "$(log_desc "$k")"
+        fi
+      done
+      echo
+      echo "Read one:   ./kenareham.sh log error 100        Only problems:  ./kenareham.sh log http 100 --problems"
+      echo "Search all: ./kenareham.sh log find <text>      Live:           ./kenareham.sh log follow voice"
+      echo "Everything for a bug report in one block: ./kenareham.sh report"
+      ;;
+    find)
+      local needle="${2:-}"
+      [[ -n "$needle" ]] || die "Usage: ./kenareham.sh log find <text>   (for example the reference shown with an error, such as 3fa9c01b)"
+      lines="$(cat "$LOG_HOST_DIR"/*.log "$LOG_HOST_DIR"/*.log.[0-9]* 2>/dev/null | grep -F -- "$needle" | sort || true)"
+      if [[ -z "$lines" ]]; then echo "Nothing in the logs mentions '$needle' (older lines may have been rotated away)."; else echo "$lines"; fi
+      ;;
+    follow)
+      k="${2:-}"
+      valid_kind "$k" || die "Usage: ./kenareham.sh log follow <kind>   (kinds: $LOG_KINDS)"
+      mkdir -p "$LOG_HOST_DIR"; touch "$LOG_HOST_DIR/$k.log" 2>/dev/null || true
+      exec tail -n 20 -F "$LOG_HOST_DIR/$k.log"
+      ;;
+    *)
+      k="$sub"
+      valid_kind "$k" || die "Unknown log '$k'. Kinds: $LOG_KINDS   (./kenareham.sh log lists them)"
+      local n=50 only=0 a
+      for a in "${@:2}"; do
+        case "$a" in
+          --problems) only=1 ;;
+          ''|*[!0-9]*) die "Usage: ./kenareham.sh log $k [N] [--problems]" ;;
+          *) n="$a" ;;
+        esac
+      done
+      f="$LOG_HOST_DIR/$k.log"
+      if [[ ! -s "$f" && ! -s "$f.1" ]]; then echo "Nothing has been logged to the $k log yet."; return 0; fi
+      if [[ "$only" == 1 ]]; then
+        read_log "$k" | { grep -E ' (WARN|ERROR) ' || true; } | tail -n "$n"
+      else
+        read_log "$k" | tail -n "$n"
+      fi
+      ;;
+  esac
+  return 0
+}
+
+# Hides what must not leave the server when a report is pasted somewhere: the end of every IP address, e-mail addresses,
+# long token-like strings, secret-looking values and the one-time setup token. (The logs themselves never hold passwords,
+# keys or message text; this is a second net.)
+redact() {
+  sed -E \
+    -e 's/\b([0-9]{1,3})\.([0-9]{1,3})\.[0-9]{1,3}\.[0-9]{1,3}\b/\1.\2.x.x/g' \
+    -e 's/\b([0-9a-fA-F]{1,4}:){4,7}[0-9a-fA-F]{1,4}\b/[ipv6]/g' \
+    -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/[email]/g' \
+    -e 's/[A-Za-z0-9_-]{40,}/[token]/g' \
+    -e 's/((password|passwd|secret|token|cookie|authorization|api[_-]?key)=)[^ ]+/\1[hidden]/Ig' \
+  | awk 'hide && NF { print "    [setup token hidden]"; hide = 0; next } /one-time token/ { hide = 1 } { print }'
+}
+
+report_log() { # report_log KIND LINES
+  local f="$LOG_HOST_DIR/$1.log"
+  echo
+  echo "===== $1.log (last $2 lines) ====="
+  if [[ -s "$f" || -s "$f.1" ]]; then read_log "$1" | tail -n "$2" | cut -c1-700; else echo "(nothing logged)"; fi
+  return 0
+}
+
+report_body() { # report_body LINES
+  local n="$1" k f e w since total=0 id
+  since="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%S 2>/dev/null || echo 0000)"
+  echo "KENAREHAM REPORT  $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "No passwords, keys, tokens or message text are in this report. IP addresses are shortened (a.b.x.x)."
+  echo
+  echo "===== Summary ====="
+  echo "version:  $(app_version)     mode: $(mode)     domain: $(domain)"
+  # shellcheck source=/dev/null
+  echo "host:     $(uname -sr)  /  $( (. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-unknown}") || echo unknown)"
+  echo "uptime:   $(uptime -p 2>/dev/null || echo unknown)"
+  echo "docker:   $(docker --version 2>/dev/null || echo unknown)  /  compose $(docker compose version --short 2>/dev/null || echo unknown)"
+  echo "memory:   $(free -m 2>/dev/null | awk 'NR==2 {printf "%s MB total, %s MB available", $2, $7}')"
+  echo "disk:     $(df -h . | awk 'NR==2 {printf "%s free of %s (%s used)", $4, $2, $5}')"
+  echo "settings: LOG_LEVEL=$(env_get LOG_LEVEL) BACKUP_KEEP=$(env_get BACKUP_KEEP) TLS=$(env_get KENAREHAM_TLS) GLOBAL_RATE_PER_MIN=$(env_get GLOBAL_RATE_PER_MIN)"
+  for id in postgres redis api caddy livekit; do
+    local cid h
+    cid="$(dc ps -q "$id" 2>/dev/null | head -1)"
+    if [[ -z "$cid" ]]; then echo "service:  $id NOT RUNNING"; continue; fi
+    h="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}  restarts={{.RestartCount}}  started={{.State.StartedAt}}' "$cid" 2>/dev/null || echo unknown)"
+    echo "service:  $id $h"
+  done
+  echo "last 24 hours in the logs:"
+  for k in $LOG_KINDS; do
+    e="$(count_recent "$k" ERROR)"; w="$(count_recent "$k" WARN)"
+    if (( e + w > 0 )); then printf '  %-9s %4d error(s) %4d warning(s)\n' "$k" "$e" "$w"; total=$((total + e + w)); fi
+  done
+  if (( total == 0 )); then echo "  nothing"; fi
+
+  echo
+  echo "===== Doctor ====="
+  "$SELF" doctor 2>&1 | sed 's/\x1b\[[0-9;]*m//g' || true
+
+  echo
+  echo "===== Warnings and errors from all logs, last 24 hours (oldest first) ====="
+  for k in $LOG_KINDS; do
+    f="$LOG_HOST_DIR/$k.log"
+    if [[ -f "$f" ]]; then read_log "$k" | awk -v s="$since" '$1 >= s && ($2 == "ERROR" || $2 == "WARN")'; fi
+  done | sort | tail -n 80 | cut -c1-700
+
+  report_log error "$n"
+  report_log security "$n"
+  report_log auth "$n"
+  report_log client "$n"
+  report_log voice "$n"
+  report_log realtime "$n"
+  report_log push 30
+  report_log files 30
+  report_log jobs 20
+  report_log app 40
+  report_log admin 20
+  report_log backup 20
+  report_log ops 20
+  echo
+  echo "===== http.log (problems: errors, slow, rate limited; then the latest requests) ====="
+  if [[ -s "$LOG_HOST_DIR/http.log" ]]; then
+    { read_log http | { grep -E ' (WARN|ERROR) ' || true; } | tail -n 30
+      echo "--- latest requests ---"
+      tail -n 25 "$LOG_HOST_DIR/http.log"; } | cut -c1-500
+  else echo "(nothing logged)"; fi
+
+  for k in api caddy postgres redis livekit; do
+    echo
+    echo "===== container log: $k (last 40 lines) ====="
+    dc logs --no-log-prefix --tail 40 "$k" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-500 || true
+  done
+
+  echo
+  echo "===== setup log (/var/log/kenareham-setup.log, last 40 lines) ====="
+  if [[ -r /var/log/kenareham-setup.log ]]; then tail -n 40 /var/log/kenareham-setup.log | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-500; else echo "(not found)"; fi
+  echo
+  echo "===== last backup (deploy/status/backup.json) ====="
+  if [[ -r "$STATUS_DIR/backup.json" ]]; then cat "$STATUS_DIR/backup.json"; else echo "(no backup recorded)"; fi
+  echo
+  echo "===== end of report ====="
+  return 0
+}
+
+report_run() { # report_run [--lines N] [--no-save]
+  local n=60 save=1
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --lines) n="${2:?--lines needs a number}"; shift ;;
+      --no-save) save=0 ;;
+      *) die "Unknown option for report: $1" ;;
+    esac
+    shift
+  done
+  [[ "$n" =~ ^[0-9]+$ ]] || die "--lines needs a number"
+  oplog ops INFO report_requested "lines=$n"
+  if [[ "$save" == 1 ]]; then
+    local out
+    mkdir -p reports
+    out="reports/kenareham-report-$(date -u +%Y%m%d-%H%M%S).txt"
+    echo "Collecting the report (takes about half a minute); it is also saved as $out" >&2
+    ( umask 077; report_body "$n" 2>&1 | redact > "$out" )
+    if [[ -n "${SUDO_USER:-}" ]]; then chown "$SUDO_USER" reports "$out" 2>/dev/null || true; fi
+    cat "$out"
+    echo >&2
+    echo "Copy everything above and send it, or send the file $out." >&2
+    # keep the folder tidy: the newest 10 reports
+    # shellcheck disable=SC2012
+    ls -1t reports/kenareham-report-*.txt 2>/dev/null | tail -n +11 | while read -r old; do rm -f "$old"; done
+  else
+    report_body "$n" 2>&1 | redact
+  fi
+  return 0
+}
+
 domain() { grep -E '^KENAREHAM_DOMAIN=' .env 2>/dev/null | cut -d= -f2-; }
 mode()   { grep -E '^KENAREHAM_MODE=' .env 2>/dev/null | cut -d= -f2-; }
 
@@ -500,11 +758,12 @@ case "$cmd" in
     ;;
 
   update)
+    oplog ops INFO update_started "from=$(app_version)"
     # An update never starts without a way back: an encrypted backup comes first (skip only with --no-backup).
     if [[ " $* " != *" --no-backup "* ]]; then
       if service_running postgres; then
         echo "Taking a backup first..."
-        "$0" backup || { read -rp "The backup FAILED. Update anyway? [y/N] " a; [[ "$a" =~ ^[Yy] ]] || { echo "Cancelled."; exit 1; }; }
+        "$SELF" backup || { read -rp "The backup FAILED. Update anyway? [y/N] " a; [[ "$a" =~ ^[Yy] ]] || { echo "Cancelled."; exit 1; }; }
       else
         warn "The database is not running, so no backup was taken."
       fi
@@ -528,11 +787,13 @@ case "$cmd" in
     done
     docker image prune -f > /dev/null
     if [[ "$st" == healthy ]]; then
+      oplog ops INFO update_finished "version=$(app_version) healthy=yes"
       ok "Updated and healthy ($(app_version))."
       echo "If something is wrong: ./kenareham.sh diagnose. To go back: restore the backup taken above (./kenareham.sh backup-list, ./kenareham.sh restore <folder>) and use the previous version of the files."
     else
+      oplog ops ERROR update_failed "version=$(app_version) api=$st"
       dc logs --tail 30 api || true
-      "$0" diagnose || true
+      "$SELF" diagnose || true
       die "The API is not healthy after the update. The backup taken before it is in ./backups (./kenareham.sh backup-list)."
     fi
     ;;
@@ -543,6 +804,14 @@ case "$cmd" in
     [[ -n "$id" ]] || die "Caddy is not running."
     docker cp "$id:/data/caddy/pki/authorities/local/root.crt" ./kenareham-root-ca.crt
     ok "Wrote kenareham-root-ca.crt. Install it as a trusted root certificate on every device (browsers need it for https://$(domain))."
+    ;;
+
+  log)
+    log_cmd "$@"
+    ;;
+
+  report)
+    report_run "$@"
     ;;
 
   diagnose)
@@ -586,6 +855,19 @@ case "$cmd" in
       [[ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" == no ]] && bad "the clock is not synchronized (certificates and logins break): sudo timedatectl set-ntp true"
     fi
     diagnose_logs
+    # Logs: can the API write them, are they sane, did anything unexpected happen lately?
+    if service_running api; then
+      if dc exec -T api sh -c 'test -w /var/log/kenareham' >/dev/null 2>&1; then ok "the API can write its log files ($LOG_HOST_DIR)"
+      else bad "the API cannot write its log files: sudo chown -R 1000:1000 $LOG_HOST_DIR   then ./kenareham.sh restart api"; fi
+    fi
+    if [[ -s "$LOG_HOST_DIR/app.log" ]]; then
+      log_mb="$(du -sm "$LOG_HOST_DIR" 2>/dev/null | cut -f1)"
+      (( ${log_mb:-0} < 500 )) && ok "log files: ${log_mb:-0} MB (./kenareham.sh log)" || warn "the log files use ${log_mb} MB: lower LOG_MAX_MB or LOG_KEEP in .env"
+      recent_errors="$(count_recent error ERROR)"
+      (( recent_errors == 0 )) && ok "no unexpected errors in the last 24 hours" || warn "$recent_errors unexpected error(s) in the last 24 hours: ./kenareham.sh log error"
+    else
+      warn "$LOG_HOST_DIR/app.log is empty: the API has not written a log file yet (just started, or the folder is not writable)"
+    fi
     # Backups: is there a recent one, did the last one work, is the daily timer on?
     if [[ -f "$STATUS_DIR/backup.json" ]]; then
       age_h=$(( ($(date +%s) - $(stat -c %Y "$STATUS_DIR/backup.json")) / 3600 ))
@@ -607,6 +889,7 @@ case "$cmd" in
       if command -v ss >/dev/null 2>&1 && ss -ltnH 2>/dev/null | awk '{print $4}' | grep -Eq "(^|[^0-9])0\.0\.0\.0:$p$|\[::\]:$p$|\*:$p$"; then bad "port $p is listening on all interfaces (it should stay internal)"; fi
     done
     echo
+    oplog ops "$([[ "$PROBLEMS" == 0 ]] && echo INFO || echo WARN)" doctor "problems=$PROBLEMS"
     if (( PROBLEMS == 0 )); then ok "No problems found."; else printf '%s%d problem(s) found.%s\n' "$RED" "$PROBLEMS" "$RESET"; exit 1; fi
     ;;
 

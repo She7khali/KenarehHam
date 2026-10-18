@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { AppContext } from '../context';
 import { users, type User } from '../db/schema';
 import { forbidden, unauthorized } from '../lib/errors';
+import { requestContext } from '../logging';
 import type { SessionRecord } from '../security/sessions';
 
 declare module 'fastify' {
@@ -39,6 +40,8 @@ export function makeGuards(ctx: AppContext) {
       throw unauthorized();
     }
     req.auth = { user, session: rec };
+    const store = requestContext.getStore();
+    if (store) store.user = user.id; // every later log line of this request names the person
   };
 
   const requireAdmin = async (req: FastifyRequest) => {

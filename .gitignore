@@ -13,3 +13,5 @@ backups/
 deploy/status/*
 !deploy/status/.gitkeep
 kenareham-root-ca.crt
+deploy/logs/
+reports/

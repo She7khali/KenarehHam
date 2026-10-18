@@ -64,5 +64,6 @@ export async function completeSetup(
   }
   ctx.setup.token = null;
   const { token } = await ctx.sessions.create(user.id, meta);
+  ctx.logs.auth.warn('owner_created', { user: user.id, ip: meta.ip, ua: meta.userAgent.slice(0, 120) });
   return { user, token };
 }

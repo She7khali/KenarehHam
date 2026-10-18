@@ -10,6 +10,7 @@ These files are the project's long-term memory. Each one answers one kind of que
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How do the parts fit together? Security design? Data model? | Services, flows, data model or security design change |
 | [../README.md](../README.md) | What is this, and how do I start? | The product or install story changes |
 | [SECURITY.md](SECURITY.md) | What is protected, against whom, what are the limits, what must the owner do? | Security design or limits change |
+| [LOGGING.md](LOGGING.md) | Where are the logs? What is in each? How do I report a problem? | Logging, `report` or the Help tab changes |
 | [BACKUPS.md](BACKUPS.md) | How do backups, restore and moving servers work? | Backup or restore behavior changes |
 | [ADMIN-GUIDE.md](ADMIN-GUIDE.md) | How do I run a server day to day? | Admin features change |
 | [INSTALL.md](INSTALL.md) | How do I put this on a server? What do the scripts do? | Scripts or install steps change |
@@ -29,6 +30,7 @@ These files are the project's long-term memory. Each one answers one kind of que
 - "How do I install / update / troubleshoot the server?" -> INSTALL.md
 - "Is my data safe? What can the admin see?" -> SECURITY.md
 - "How do I back up / restore / move to a new server?" -> BACKUPS.md
+- "Something broke: where do I look, what do I send?" -> LOGGING.md
 - "How do I run the server?" -> ADMIN-GUIDE.md
 - "What version are we, and why?" -> CHANGELOG.md + VERSIONING.md
 - "What did the owner decide?" -> PLAN.md section 1, and DECISIONS.md

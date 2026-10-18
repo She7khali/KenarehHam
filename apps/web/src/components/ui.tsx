@@ -8,7 +8,11 @@ import { useAuth } from '../auth';
 export function useErrorText() {
   const { t } = useTranslation();
   return (e: unknown): string => {
-    if (e instanceof ApiError) return t(`errors.${e.code}`, { defaultValue: e.message || t('errors.generic') });
+    if (e instanceof ApiError) {
+      const text = t(`errors.${e.code}`, { defaultValue: e.message || t('errors.generic') });
+      // an unexpected failure: the reference lets the administrator find the exact entry in the server's error log
+      return e.status >= 500 && e.requestId ? `${text} (${t('errors.reference')}: ${e.requestId})` : text;
+    }
     if (e instanceof TypeError) return t('errors.network');
     return t('errors.generic');
   };

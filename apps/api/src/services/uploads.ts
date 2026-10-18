@@ -7,6 +7,7 @@ import type { AppContext } from '../context';
 import { attachments, servers, type User } from '../db/schema';
 import { HttpError, badRequest, notFound } from '../lib/errors';
 import { newId } from '../lib/ids';
+import { errFields } from '../logging';
 import { BlobStore, type BlobKind } from '../storage';
 import { hit } from '../security/rate-limit';
 import { requirePerm } from './access';
@@ -104,21 +105,32 @@ export async function storeUpload(
   const limit = await uploadLimitBytes(ctx);
   const file = await readFile(limit);
   if (file.data.length === 0) throw badRequest('empty_file', 'That file is empty.');
-  if (file.data.length > limit) throw new HttpError(413, 'file_too_large', `Files are limited to ${Math.round(limit / 1024 / 1024)} MB.`);
+  if (file.data.length > limit) {
+    ctx.logs.files.info('rejected', { user: user.id, why: 'file_too_large', size: file.data.length, limit });
+    throw new HttpError(413, 'file_too_large', `Files are limited to ${Math.round(limit / 1024 / 1024)} MB.`);
+  }
 
-  const processed = await process(file.data);
+  const processed = await process(file.data).catch((err) => {
+    ctx.logs.files.info('rejected', { user: user.id, why: (err as { code?: string }).code ?? 'unreadable', size: file.data.length });
+    throw err;
+  });
 
   // antivirus policy: platform setting, server flag or per-user force
   let scanned = false;
   if (await scanRequired(ctx, user, access.channel.serverId)) {
-    if (!ctx.scanner) throw new HttpError(503, 'scanner_unavailable', 'Virus scanning is required but the scanner is not available. Try again later.');
+    if (!ctx.scanner) {
+      ctx.logs.files.error('scanner_missing', { user: user.id, why: 'scanning is required but no scanner is configured (./kenareham.sh clamav on)' });
+      throw new HttpError(503, 'scanner_unavailable', 'Virus scanning is required but the scanner is not available. Try again later.');
+    }
     let result;
     try {
       result = await ctx.scanner.scan(processed.data);
-    } catch {
+    } catch (err) {
+      ctx.logs.files.error('scanner_failed', { user: user.id, ...errFields(err) });
       throw new HttpError(503, 'scanner_unavailable', 'Virus scanning is required but the scanner is not available. Try again later.');
     }
     if (!result.clean) {
+      ctx.logs.files.warn('malware_blocked', { user: user.id, signature: result.signature ?? 'unknown', size: processed.data.length });
       await writeAudit(ctx.db, { actorId: user.id, action: 'upload.blocked', targetType: access.channel.serverId ? 'server' : 'channel', targetId: access.channel.serverId ?? access.channel.id, meta: { signature: result.signature ?? 'unknown' } }, new Date(ctx.now()));
       throw new HttpError(422, 'malware_detected', 'This file was blocked because it contains malware.');
     }
@@ -147,8 +159,10 @@ export async function storeUpload(
         createdAt: new Date(ctx.now()),
       })
       .returning();
+    ctx.logs.files.info('stored', { user: user.id, attachment: id, mime: processed.mime, size: processed.data.length, scanned });
     return attachmentDto(ctx, row);
   } catch (e) {
+    ctx.logs.files.error('store_failed', { user: user.id, attachment: id, ...errFields(e) });
     await ctx.blobs.remove(id).catch(() => {});
     throw e;
   }
@@ -178,7 +192,8 @@ export async function readAttachment(ctx: AppContext, userId: string, attachment
   let data: Buffer;
   try {
     data = await ctx.blobs.get(row.id, kind, key);
-  } catch {
+  } catch (err) {
+    ctx.logs.files.error('blob_unreadable', { attachment: row.id, kind, ...errFields(err) }); // missing file, wrong master key or damage
     throw notFound('attachment_not_found'); // blob missing or corrupt
   }
   const isImage = INLINE_IMAGES.has(row.mime);

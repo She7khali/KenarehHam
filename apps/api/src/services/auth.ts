@@ -5,6 +5,7 @@ import { passwordResets, referralCodes, referralUses, users, type User } from '.
 import { HttpError, badRequest, conflict, forbidden, isUniqueViolation, tooMany, unauthorized } from '../lib/errors';
 import { newId, randomCode, randomToken, sha256Hex } from '../lib/ids';
 import { assertBelow, assertLoginAllowed, clearLoginFailures, recordFailure, recordLoginFailure } from '../security/rate-limit';
+import { tag } from '../logging';
 import { validatePasswordStrength } from '../security/password';
 import { generateTotpSecret, otpauthUrl, verifyTotp } from '../security/totp';
 import { codeKey, getSetting, toUserDto } from './common';
@@ -25,6 +26,7 @@ async function finishLogin(ctx: AppContext, user: User, meta: ReqMeta): Promise<
   await clearLoginFailures(ctx.kv, user.usernameLower, meta.ip);
   const { token } = await ctx.sessions.create(user.id, meta);
   await writeAudit(ctx.db, { actorId: user.id, action: 'auth.login', targetType: 'user', targetId: user.id }, new Date(ctx.now()));
+  ctx.logs.auth.info('login_ok', { user: user.id, ip: meta.ip, ua: meta.userAgent.slice(0, 120), two_step: user.totpEnabled });
   return { kind: 'ok', user, token };
 }
 
@@ -87,6 +89,7 @@ export async function register(
     throw err;
   }
   const { token } = await ctx.sessions.create(user.id, meta);
+  ctx.logs.auth.info('register_ok', { user: user.id, ip: meta.ip, ua: meta.userAgent.slice(0, 120) });
   return { user, token };
 }
 
@@ -98,17 +101,24 @@ export async function login(ctx: AppContext, input: { username: string; password
   if (!user) {
     await ctx.hasher.verifyDummy(input.password);
     await recordLoginFailure(ctx.kv, lower, meta.ip);
+    // the typed name is not written down (people mistype passwords into it): a short tag shows repeated tries on the same name
+    ctx.logs.auth.warn('login_failed', { reason: 'unknown_user', name_tag: tag(lower), ip: meta.ip });
     throw unauthorized('invalid_credentials', 'Wrong username or password.');
   }
   if (!(await ctx.hasher.verify(user.passwordHash, input.password))) {
     await recordLoginFailure(ctx.kv, lower, meta.ip);
+    ctx.logs.auth.warn('login_failed', { reason: 'wrong_password', user: user.id, ip: meta.ip });
     throw unauthorized('invalid_credentials', 'Wrong username or password.');
   }
-  if (user.status !== 'active') throw forbidden('account_disabled', 'This account has been disabled. Contact an administrator.');
+  if (user.status !== 'active') {
+    ctx.logs.auth.warn('login_failed', { reason: `account_${user.status}`, user: user.id, ip: meta.ip });
+    throw forbidden('account_disabled', 'This account has been disabled. Contact an administrator.');
+  }
 
   if (user.totpEnabled) {
     const challenge = randomToken(24);
     await ctx.kv.set(`2fa:${challenge}`, JSON.stringify({ userId: user.id, tries: 0 }), 300);
+    ctx.logs.auth.info('login_needs_second_step', { user: user.id, ip: meta.ip });
     return { kind: '2fa', challenge };
   }
   return finishLogin(ctx, user, meta);
@@ -158,6 +168,7 @@ export async function loginWithSecondFactor(
   if (!ok) {
     await recordLoginFailure(ctx.kv, user.usernameLower, meta.ip);
     ch.tries += 1;
+    ctx.logs.auth.warn('second_step_failed', { user: user.id, ip: meta.ip, kind: input.recoveryCode ? 'recovery_code' : 'app_code', tries: ch.tries });
     if (ch.tries >= 5) {
       await ctx.kv.del(key);
       throw tooMany(60);
@@ -181,6 +192,7 @@ export async function changePassword(
   await ctx.db.update(users).set({ passwordHash, mustChangePassword: false, passwordChangedAt: new Date(ctx.now()) }).where(eq(users.id, user.id));
   await ctx.sessions.revokeAll(user.id, currentSid);
   await writeAudit(ctx.db, { actorId: user.id, action: 'auth.password_changed', targetType: 'user', targetId: user.id }, new Date(ctx.now()));
+  ctx.logs.auth.info('password_changed', { user: user.id });
 }
 
 export async function resetPasswordWithCode(
@@ -217,6 +229,7 @@ export async function resetPasswordWithCode(
   });
   if (!done) return fail();
   await ctx.sessions.revokeAll(user.id);
+  ctx.logs.auth.info('password_reset_used', { user: user.id, ip: meta.ip });
 }
 
 // ---- two-factor authentication ----
@@ -244,6 +257,7 @@ export async function enable2fa(ctx: AppContext, user: User, code: string): Prom
     .where(eq(users.id, user.id));
   await ctx.kv.del(`totp-pending:${user.id}`);
   await writeAudit(ctx.db, { actorId: user.id, action: 'auth.2fa_enabled', targetType: 'user', targetId: user.id }, new Date(ctx.now()));
+  ctx.logs.auth.info('two_step_enabled', { user: user.id });
   return { recoveryCodes: plain };
 }
 
@@ -254,6 +268,7 @@ export async function disable2fa(ctx: AppContext, user: User, input: { password:
   if (verifyTotp(secret, input.code.trim(), ctx.now()) === null) throw badRequest('invalid_code', 'That code is not valid.');
   await ctx.db.update(users).set({ totpEnabled: false, totpSecretEnc: null, recoveryCodes: [] }).where(eq(users.id, user.id));
   await writeAudit(ctx.db, { actorId: user.id, action: 'auth.2fa_disabled', targetType: 'user', targetId: user.id }, new Date(ctx.now()));
+  ctx.logs.auth.warn('two_step_disabled', { user: user.id });
 }
 
 export { toUserDto };

@@ -39,12 +39,14 @@ export function connectionString(databaseUrl: string, password?: string): string
   return url.toString();
 }
 
-export async function openDb(cfg: Pick<Config, 'databaseUrl' | 'databasePassword' | 'dataDir' | 'env'>): Promise<DbHandle> {
+export async function openDb(cfg: Pick<Config, 'databaseUrl' | 'databasePassword' | 'dataDir' | 'env'>, onPoolError?: (err: Error) => void): Promise<DbHandle> {
   if (cfg.databaseUrl) {
     const pool = new pg.Pool({
       connectionString: connectionString(cfg.databaseUrl, cfg.databasePassword),
       max: 10,
     });
+    // An idle connection that breaks (the database restarted) is reported here; without a handler it would crash the process.
+    pool.on('error', (err) => onPoolError?.(err));
     const db = drizzlePg(pool, { schema });
     return {
       db: db as unknown as Db,

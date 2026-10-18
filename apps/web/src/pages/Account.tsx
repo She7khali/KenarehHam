@@ -8,15 +8,16 @@ import { Prefs } from '../components/Prefs';
 import { Alert, CopyButton, TextField, fmtDate, useErrorText } from '../components/ui';
 import { DeleteAccountCard } from './account/DeleteAccount';
 import { NotificationsTab } from './account/Notifications';
+import { SupportTab } from './account/Support';
 
 export function AccountPage() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<'profile' | 'security' | 'appearance' | 'notifications'>('profile');
+  const [tab, setTab] = useState<'profile' | 'security' | 'appearance' | 'notifications' | 'support'>('profile');
   return (
     <div className="stack">
       <h1>{t('account.title')}</h1>
       <div className="tabs" role="tablist">
-        {(['profile', 'security', 'appearance', 'notifications'] as const).map((k) => (
+        {(['profile', 'security', 'appearance', 'notifications', 'support'] as const).map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
             {t(`account.${k}`)}
           </button>
@@ -33,6 +34,7 @@ export function AccountPage() {
         </div>
       )}
       {tab === 'notifications' && <NotificationsTab />}
+      {tab === 'support' && <SupportTab />}
       {tab === 'appearance' && (
         <div className="card">
           <Prefs />

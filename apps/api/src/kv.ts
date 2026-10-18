@@ -89,8 +89,13 @@ export class MemoryKV implements KV {
 export class RedisKV implements KV {
   private r: Redis;
 
-  constructor(url: string, password?: string) {
+  /** `onEvent` hears about connection trouble (error, reconnecting, ready), so it can be logged */
+  constructor(url: string, password?: string, onEvent?: (event: 'ready' | 'error' | 'close' | 'reconnecting', detail?: string) => void) {
     this.r = new Redis(url, { password, maxRetriesPerRequest: 2, lazyConnect: false });
+    this.r.on('ready', () => onEvent?.('ready'));
+    this.r.on('error', (e: Error) => onEvent?.('error', e.message));
+    this.r.on('close', () => onEvent?.('close'));
+    this.r.on('reconnecting', () => onEvent?.('reconnecting'));
   }
 
   async get(key: string) {

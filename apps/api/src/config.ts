@@ -51,8 +51,18 @@ export interface Config {
   ephemeralMasterKey: boolean;
   session: { idleSec: number; absoluteSec: number };
   argon: { memoryCost: number; timeCost: number };
-  logLevel: string;
+  logLevel: 'debug' | 'info' | 'warn' | 'error' | 'silent';
+  /** folder for the per-category log files (docs/LOGGING.md); undefined -> container log only */
+  logDir?: string;
+  logMaxBytes: number;
+  /** files kept per category (the current one plus older ones) */
+  logKeep: number;
   version: string;
+}
+
+function logLevelOf(raw: string | undefined, fallback: Config['logLevel']): Config['logLevel'] {
+  const v = (raw ?? '').toLowerCase();
+  return v === 'debug' || v === 'info' || v === 'warn' || v === 'error' || v === 'silent' ? v : fallback;
 }
 
 /** TRUST_PROXY: a number of hops, true (= 1), false (= 0). Default: 1 in production (Caddy), 0 otherwise. */
@@ -127,7 +137,10 @@ export function loadConfig(env: Env = process.env, version = '0.0.0'): Config {
       memoryCost: Number(env.ARGON_MEMORY_KIB ?? 19456),
       timeCost: Number(env.ARGON_TIME_COST ?? 2),
     },
-    logLevel: env.LOG_LEVEL ?? (nodeEnv === 'test' ? 'silent' : 'info'),
+    logLevel: logLevelOf(env.LOG_LEVEL, nodeEnv === 'test' ? 'silent' : 'info'),
+    logDir: env.LOG_DIR || (prod ? '/var/log/kenareham' : undefined),
+    logMaxBytes: Math.max(1, Number(env.LOG_MAX_MB ?? 10)) * 1024 * 1024,
+    logKeep: Math.min(30, Math.max(2, Math.floor(Number(env.LOG_KEEP ?? 5)) || 5)),
     version,
   };
 }

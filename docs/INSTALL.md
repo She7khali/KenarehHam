@@ -91,6 +91,8 @@ Everything stored in the database (messages) and every uploaded file is encrypte
 | `./kenareham.sh token` | show the owner setup token (only valid before the owner exists) |
 | `./kenareham.sh update` | take a backup, pull the latest code, rebuild, restart, wait until healthy (`--no-backup` to skip the backup) |
 | `./kenareham.sh doctor` | check secrets, config, container health, HTTPS answer, voice server, firewall rules, clock, disk, exposed ports, and known problems in the logs |
+| `./kenareham.sh report` | **one block of text for a bug report**: version, services, `doctor`, the recent errors of every log and container, with addresses shortened and secrets hidden. Saved in `reports/` too (see [LOGGING.md](LOGGING.md)) |
+| `./kenareham.sh log` | the log files (one per kind of event, in `deploy/logs`) with sizes and problem counts; `log error 100` reads one, `log find <reference>` searches all, `log follow voice` watches one live |
 | `./kenareham.sh diagnose` | only the log check: recognizes the problems seen on real servers and prints how to fix each |
 | `./kenareham.sh backup` | encrypted backup of the database and uploaded files into `./backups/` (see [BACKUPS.md](BACKUPS.md)) |
 | `./kenareham.sh backup-list` / `backup-verify [--deep]` | list backups / prove one is complete and readable (`--deep` rehearses a restore) |
@@ -116,6 +118,8 @@ The script re-runs itself with `sudo` when it needs to read the secrets.
 | `password authentication failed for user "kenareham"` in the API log | the secrets in `deploy/secrets` no longer match the database volume (usually after the Kenareham folder was deleted and unpacked again). Restore the old `deploy/secrets` and `.env`, or, if the data does not matter, `sudo ./setup-server.sh --fresh` (deletes the database, files and certificates). The setup refuses to create new secrets next to an existing database volume |
 | Locked out of SSH | the script keeps your current SSH port open; if you use a different port later, `sudo ufw allow <port>/tcp` |
 | Forgot the setup token | `./kenareham.sh token` |
+| `log_files_unavailable` in `./kenareham.sh logs api`, or `doctor` says the API cannot write its log files | the folder `deploy/logs` is owned by root (it was created by `docker compose`). `sudo chown -R 1000:1000 deploy/logs`, then `./kenareham.sh restart api`. Nothing is lost meanwhile: everything still reaches `./kenareham.sh logs api` |
+| Something broke and you do not know why | `./kenareham.sh report`, copy everything, send it with what you did ([LOGGING.md](LOGGING.md)) |
 
 ## Voice and video
 

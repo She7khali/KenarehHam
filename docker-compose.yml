@@ -56,6 +56,11 @@ services:
       UPLOAD_DIR: /data/uploads
       # Where ./kenareham.sh leaves the result of the last backup (shown in the admin overview)
       STATUS_DIR: /status
+      # One log file per kind of event, written here (host folder deploy/logs). See docs/LOGGING.md.
+      LOG_DIR: /var/log/kenareham
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_MAX_MB: ${LOG_MAX_MB:-10}
+      LOG_KEEP: ${LOG_KEEP:-5}
       # Requests per minute per IP address (all routes). Raise it only for a load test from one machine (docs/SECURITY.md).
       GLOBAL_RATE_PER_MIN: ${GLOBAL_RATE_PER_MIN:-600}
       # Optional antivirus: ./kenareham.sh clamav on  (sets CLAMAV_HOST and the compose profile)
@@ -67,6 +72,7 @@ services:
     volumes:
       - uploads:/data/uploads
       - ./deploy/status:/status:ro
+      - ./deploy/logs:/var/log/kenareham
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

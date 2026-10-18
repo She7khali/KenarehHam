@@ -93,6 +93,18 @@ Admin, **Audit log** lists sign-ins, security changes and every administrator ac
 - **Disk:** uploads and the database grow; `doctor` warns when disk space is low.
 - **Voice not working:** the provider firewall must allow the voice ports ([INSTALL.md](INSTALL.md), Voice and video).
 
+## When something goes wrong
+
+Every unexpected error is written to the server's logs with a **reference** (8 characters, for example `3fa9c01b`). People see it too: *"Something went wrong on the server. (Reference: 3fa9c01b)"*, or on a crashed screen under "Something went wrong". Ask for it, then:
+
+```bash
+./kenareham.sh log find 3fa9c01b   # everything that happened in that request, from every log
+./kenareham.sh log error 50        # the latest unexpected errors
+./kenareham.sh report              # one block of text for a bug report: copy it and send it with what happened
+```
+
+There is one log file per kind of event (`auth`, `security`, `error`, `voice`, `client`, ...): see [LOGGING.md](LOGGING.md). `doctor` counts the errors of the last 24 hours. For a member who has trouble with sound or notifications, tell them to open **Account, Help**: *Check microphone* says whether the browser allows it, and *Copy diagnostics* gives you a block with their browser, permissions and the latest problems (no messages, no names).
+
 ## When people leave
 
 A person can delete their own account (Account, Security): they leave all servers and groups, their name and sign-in are erased, and their messages either stay as "Deleted user" or are erased too. People who own a server must delete it first. If a member must be removed against their will, **disable** them (and, if needed, delete the messages through a report).

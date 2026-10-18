@@ -390,3 +390,28 @@ describe('live updates and availability', () => {
     }
   });
 });
+
+describe('voice log', () => {
+  const voiceLines = () => t.lines.filter((l) => l.category === 'voice').map((l) => l.line);
+
+  it('writes joins, leaves (with the reason) and heartbeats that were turned away', async () => {
+    await join(w.bob);
+    expect(voiceLines().some((l) => l.includes('voice.join') && l.includes(`user=${w.ids.bob}`) && l.includes(`room=vc:${lounge}`) && l.includes('people_before=0'))).toBe(true);
+    await w.bob.post('/api/voice/leave');
+    expect(voiceLines().some((l) => l.includes('voice.leave') && l.includes('why=left'))).toBe(true);
+    await state(w.carol);
+    expect(voiceLines().some((l) => l.includes('voice.heartbeat_rejected') && l.includes(`user=${w.ids.carol}`))).toBe(true);
+  });
+
+  it('writes why a person disappeared when the heartbeat stopped, and when LiveKit failed', async () => {
+    await join(w.bob);
+    t.advanceKv((PRESENCE_TTL_SEC + 5) * 1000);
+    await here(w.alice);
+    expect(voiceLines().some((l) => l.includes('voice.expired') && l.includes(`user=${w.ids.bob}`))).toBe(true);
+
+    await join(w.bob);
+    t.voiceAdmin.broken = true;
+    await w.alice.post(`/api/voice/${lounge}/participants/${w.ids.bob}/mute`, { muted: true });
+    expect(voiceLines().some((l) => l.includes('voice.livekit_failed') && l.includes('op=server_mute') && l.includes('err="livekit unreachable"'))).toBe(true);
+  });
+});

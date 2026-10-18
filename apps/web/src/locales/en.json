@@ -138,7 +138,9 @@
     "not_a_member": "Choose an active member of this server.",
     "user_not_active": "Choose an active account.",
     "moderator_action": "Moderators can dismiss a report or delete the message.",
-    "own_report": "Another moderator or an administrator has to handle this report."
+    "own_report": "Another moderator or an administrator has to handle this report.",
+    "internal": "Something went wrong on the server.",
+    "reference": "Reference"
   },
   "login": {
     "title": "Welcome back",
@@ -250,7 +252,8 @@
       "deleteMessagesOff": "Your messages stay, shown as \"Deleted user\", so other people's conversations still make sense.",
       "typeName": "Type your username ({{name}}) to confirm",
       "submit": "Delete my account"
-    }
+    },
+    "support": "Help"
   },
   "admin": {
     "title": "Administration",
@@ -852,5 +855,24 @@
     "installed": "Kenareham is installed on this device.",
     "ios": "On iPhone and iPad: tap Share, then \"Add to Home Screen\".",
     "other": "Use your browser's menu and choose \"Install app\" or \"Add to Home screen\"."
+  },
+  "support": {
+    "title": "Diagnostics",
+    "intro": "If something does not work, copy this block and send it to the person who runs this server. It holds technical details only: no messages, no names, no passwords.",
+    "copy": "Copy diagnostics",
+    "refresh": "Refresh",
+    "collecting": "Collecting...",
+    "devices": "Check your devices",
+    "checkMic": "Check microphone",
+    "checkCam": "Check camera",
+    "micOk": "The microphone works.",
+    "camOk": "The camera works."
+  },
+  "crash": {
+    "title": "Something went wrong",
+    "text": "This screen stopped working. Reload the page. If it keeps happening, copy the diagnostics and send them to your administrator.",
+    "reload": "Reload",
+    "copy": "Copy diagnostics",
+    "reference": "Reference"
   }
 }

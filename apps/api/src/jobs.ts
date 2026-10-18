@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, lt, ne } from 'drizzle-orm';
 import { writeAudit } from './audit';
 import type { AppContext } from './context';
 import { attachments, channels, messages, reports, servers } from './db/schema';
+import { errFields } from './logging';
 import { getSetting } from './services/common';
 import { purgeMessages } from './services/messages';
 import { removeBlobs } from './services/attachments';
@@ -119,19 +120,29 @@ export async function runMaintenance(ctx: AppContext): Promise<MaintenanceResult
   return { retention: await runRetention(ctx), uploads: await gcUploads(ctx), reports: await purgeOldReports(ctx) };
 }
 
-export function startJobs(ctx: AppContext, log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }): () => void {
+export function startJobs(ctx: AppContext): () => void {
   const tick = () => {
+    const started = Date.now();
     runMaintenance(ctx).then(
       (r) => {
-        if (!r.skipped) log.info({ maintenance: r }, 'maintenance finished');
+        if (r.skipped) return ctx.logs.jobs.debug('maintenance_skipped', { why: 'another process holds the lock' });
+        ctx.logs.jobs.info('maintenance_finished', {
+          ms: Date.now() - started,
+          retention_messages: r.retention?.messages,
+          retention_servers: r.retention?.servers,
+          uploads_abandoned: r.uploads?.abandoned,
+          uploads_orphans: r.uploads?.orphans,
+          reports_purged: r.reports,
+        });
       },
-      (err) => log.error({ err: { message: (err as Error).message } }, 'maintenance failed'),
+      (err) => ctx.logs.jobs.error('maintenance_failed', { ms: Date.now() - started, ...errFields(err) }),
     );
   };
   const first = setTimeout(tick, 60_000);
   const every = setInterval(tick, HOUR);
   first.unref();
   every.unref();
+  ctx.logs.jobs.info('scheduled', { first_run_in_s: 60, every_min: 60 });
   return () => {
     clearTimeout(first);
     clearInterval(every);

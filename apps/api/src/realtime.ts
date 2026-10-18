@@ -5,6 +5,7 @@ import { Permission, has } from '@kenareham/shared';
 import type { AppContext } from './context';
 import { serverMembers, servers, users } from './db/schema';
 import { cookieName } from './http/guards';
+import { errFields } from './logging';
 import type { Realtime } from './realtime-types';
 import { hit } from './security/rate-limit';
 import { channelAccess, isDmType } from './services/access';
@@ -51,16 +52,33 @@ async function canRead(ctx: AppContext, userId: string, channelId: string): Prom
 }
 
 export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime {
+  /** the visitor's address: behind the reverse proxy it is the last hop Caddy wrote into X-Forwarded-For */
+  const peerIp = (socket: Socket): string => {
+    if (ctx.config.trustProxy > 0) {
+      const hops = String(socket.handshake.headers['x-forwarded-for'] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+      const ip = hops[Math.max(0, hops.length - ctx.config.trustProxy)];
+      if (ip) return ip;
+    }
+    return socket.handshake.address;
+  };
+
   const io = new IOServer(app.server, {
     path: '/socket.io',
     serveClient: false,
     // Browsers always send Origin on WebSocket upgrades: reject foreign pages (cross-site WebSocket hijacking).
     allowRequest: (req, cb) => {
       const origin = req.headers.origin;
-      cb(null, origin === undefined || origin === ctx.config.publicOrigin);
+      const allowed = origin === undefined || origin === ctx.config.publicOrigin;
+      if (!allowed) ctx.logs.security.warn('realtime_bad_origin', { origin: String(origin).slice(0, 100), expected: ctx.config.publicOrigin });
+      cb(null, allowed);
     },
     transports: ['websocket', 'polling'],
     maxHttpBufferSize: 16 * 1024,
+  });
+
+  // Upgrade and handshake failures (blocked WebSocket, proxy problems) show up here and nowhere else.
+  io.engine.on('connection_error', (err: { code?: number; message?: string; context?: unknown }) => {
+    ctx.logs.realtime.warn('connection_error', { code: err.code, why: err.message });
   });
 
   // ---- authentication: same session cookie as the REST API ----
@@ -68,12 +86,19 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
     try {
       const token = parseCookies(socket.handshake.headers.cookie)[cookieName(ctx)];
       const rec = await ctx.sessions.validate(token);
-      if (!rec) return next(new Error('unauthorized'));
+      if (!rec) {
+        ctx.logs.realtime.info('rejected', { why: token ? 'session_invalid_or_expired' : 'no_session_cookie', ip: peerIp(socket) });
+        return next(new Error('unauthorized'));
+      }
       const [u] = await ctx.db.select({ status: users.status, role: users.role }).from(users).where(eq(users.id, rec.userId));
-      if (!u || u.status !== 'active') return next(new Error('unauthorized'));
+      if (!u || u.status !== 'active') {
+        ctx.logs.realtime.warn('rejected', { why: 'account_not_active', user: rec.userId, ip: peerIp(socket) });
+        return next(new Error('unauthorized'));
+      }
       socket.data = { userId: rec.userId, isAdmin: u.role === 'admin' || u.role === 'owner', sid: rec.sid, channels: new Map(), visible: true, budget: { count: 0, resetAt: 0 } } satisfies SocketData;
       next();
-    } catch {
+    } catch (err) {
+      ctx.logs.realtime.error('auth_failed', errFields(err));
       next(new Error('unauthorized'));
     }
   });
@@ -92,7 +117,7 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
     },
 
     async removeUserFromServer(userId, serverId) {
-      void voice.revalidateServer(ctx, serverId).catch(() => {});
+      void voice.revalidateServer(ctx, serverId).catch((err) => ctx.logs.voice.warn('revalidate_failed', { server: serverId, ...errFields(err) }));
       const sockets = await io.in(room.user(userId)).fetchSockets();
       for (const s of sockets) {
         s.leave(room.server(serverId));
@@ -106,7 +131,7 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
     },
 
     async dropServer(serverId) {
-      void voice.revalidateServer(ctx, serverId).catch(() => {});
+      void voice.revalidateServer(ctx, serverId).catch((err) => ctx.logs.voice.warn('revalidate_failed', { server: serverId, ...errFields(err) }));
       const sockets = await io.in(room.server(serverId)).fetchSockets();
       for (const s of sockets) {
         for (const [chId, srvId] of dataOf(s as unknown as Socket).channels) {
@@ -120,7 +145,7 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
     },
 
     async revalidateServer(serverId) {
-      void voice.revalidateServer(ctx, serverId).catch(() => {});
+      void voice.revalidateServer(ctx, serverId).catch((err) => ctx.logs.voice.warn('revalidate_failed', { server: serverId, ...errFields(err) }));
       const sockets = await io.in(room.server(serverId)).fetchSockets();
       for (const s of sockets) {
         const d = dataOf(s as unknown as Socket);
@@ -136,7 +161,7 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
     },
 
     async revalidateChannel(channelId) {
-      void voice.revalidateDm(ctx, channelId).catch(() => {});
+      void voice.revalidateDm(ctx, channelId).catch((err) => ctx.logs.voice.warn('revalidate_failed', { channel: channelId, ...errFields(err) }));
       const sockets = await io.in(room.channel(channelId)).fetchSockets();
       for (const s of sockets) {
         const d = dataOf(s as unknown as Socket);
@@ -189,13 +214,18 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
     const serverIds = await memberServerIds(d.userId);
     for (const id of serverIds) socket.join(room.server(id));
     // first socket of this user -> announce online
-    if ((await io.in(room.user(d.userId)).fetchSockets()).length === 1) await announcePresence(d.userId, true, serverIds);
+    const open = (await io.in(room.user(d.userId)).fetchSockets()).length;
+    if (open === 1) await announcePresence(d.userId, true, serverIds);
+    const since = Date.now();
+    ctx.logs.realtime.info('connected', { user: d.userId, ip: peerIp(socket), transport: socket.conn.transport.name, tabs: open, servers: serverIds.length });
+    socket.conn.on('upgrade', (t: { name: string }) => ctx.logs.realtime.debug('upgraded', { user: d.userId, transport: t.name }));
 
     // flood guard: 40 events per 10 s per socket
     socket.use((_packet, next) => {
       const now = Date.now();
       if (now > d.budget.resetAt) d.budget = { count: 0, resetAt: now + 10_000 };
       if (++d.budget.count > 40) {
+        ctx.logs.security.warn('realtime_flood', { user: d.userId, ip: peerIp(socket), limit: '40 events / 10 s' });
         socket.disconnect(true);
         return;
       }
@@ -204,7 +234,10 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
 
     socket.on('channel.subscribe', async (payload: { channelId?: string }, ack?: (r: { ok: boolean }) => void) => {
       const channelId = String(payload?.channelId ?? '');
-      if (!channelId || !(await canRead(ctx, d.userId, channelId))) return ack?.({ ok: false });
+      if (!channelId || !(await canRead(ctx, d.userId, channelId))) {
+        ctx.logs.realtime.debug('subscribe_denied', { user: d.userId, channel: channelId.slice(0, 40) });
+        return ack?.({ ok: false });
+      }
       const access = await channelAccess(ctx, d.userId, channelId);
       socket.join(room.channel(channelId));
       d.channels.set(channelId, access.channel.serverId);
@@ -234,7 +267,8 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): Realtime 
       }
     });
 
-    socket.on('disconnect', async () => {
+    socket.on('disconnect', async (reason) => {
+      ctx.logs.realtime.info('disconnected', { user: d.userId, reason, seconds: Math.round((Date.now() - since) / 1000) });
       if ((await io.in(room.user(d.userId)).fetchSockets()).length === 0) {
         // re-read memberships: the user may have joined or left servers while connected
         await announcePresence(d.userId, false, await memberServerIds(d.userId).catch(() => serverIds));

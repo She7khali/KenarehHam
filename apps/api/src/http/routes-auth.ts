@@ -61,12 +61,14 @@ export function authRoutes(ctx: AppContext) {
 
       priv.post('/auth/logout', async (req, reply) => {
         await ctx.sessions.revoke(req.auth!.user.id, req.auth!.session.sid);
+        ctx.logs.auth.info('logout', { ip: req.ip });
         clearSessionCookie(ctx, reply);
         return reply.code(204).send();
       });
 
       priv.post('/auth/logout-all', async (req, reply) => {
         await ctx.sessions.revokeAll(req.auth!.user.id);
+        ctx.logs.auth.info('logout_everywhere', { ip: req.ip });
         clearSessionCookie(ctx, reply);
         return reply.code(204).send();
       });
@@ -80,6 +82,7 @@ export function authRoutes(ctx: AppContext) {
         const mine = (await ctx.sessions.list(req.auth!.user.id)).some((s) => s.sid === sid);
         if (!mine) throw notFound('session_not_found');
         await ctx.sessions.revoke(req.auth!.user.id, sid);
+        ctx.logs.auth.info('session_revoked', { ip: req.ip, sid });
         return reply.code(204).send();
       });
 
@@ -88,7 +91,9 @@ export function authRoutes(ctx: AppContext) {
 
       priv.post('/auth/delete-account', async (req, reply) => {
         const body = z.object({ password: passwordSchema.min(1), code: z.string().max(10).optional(), deleteMessages: z.boolean().default(false) }).parse(req.body);
+        const who = req.auth!.user.id;
         await deleteAccount(ctx, req.auth!.user, body);
+        ctx.logs.auth.warn('account_deleted', { user: who, ip: req.ip, messages_erased: body.deleteMessages });
         clearSessionCookie(ctx, reply);
         return reply.code(204).send();
       });

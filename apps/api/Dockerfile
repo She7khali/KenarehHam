@@ -19,8 +19,9 @@ COPY --from=build --chown=node:node /out/node_modules ./node_modules
 COPY --from=build --chown=node:node /repo/apps/api/dist ./dist
 COPY --from=build --chown=node:node /repo/apps/api/drizzle ./drizzle
 COPY --from=build --chown=node:node /repo/apps/api/package.json ./package.json
-# Encrypted attachment blobs: the named volume inherits this owner on first mount.
-RUN mkdir -p /data/uploads && chown node:node /data/uploads
+# Encrypted attachment blobs: the named volume inherits this owner on first mount. /var/log/kenareham is where the log files go
+# (the compose file mounts the host folder deploy/logs there).
+RUN mkdir -p /data/uploads /var/log/kenareham && chown node:node /data/uploads /var/log/kenareham
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \

@@ -7,7 +7,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 ├── README.md                  What Kenareham is, one-command install, links to the guides
 ├── CLAUDE.md                  Rules + maintenance protocol for Claude (auto-read)
 ├── CHANGELOG.md               Per-version change log with weight tags
-├── package.json               Root: workspace scripts, version source of truth (1.1.0)
+├── package.json               Root: workspace scripts, version source of truth (1.2.0)
 ├── pnpm-workspace.yaml        Workspaces: apps/*, packages/*
 ├── pnpm-lock.yaml             Lockfile
 ├── tsconfig.base.json         Shared strict TS config
@@ -17,7 +17,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 ├── docker-compose.yml         Prod stack: caddy(+web), api (+uploads volume), postgres, redis, livekit, optional clamav (profile `clamav`) (UNVERIFIED, no Docker on dev PC)
 ├── setup-server.sh            ONE-COMMAND server setup: input validation, preflight (ports, clock, swap, leftover data), Docker, firewall, fail2ban, auto-updates, config, build, start, health wait, token, final doctor (dry-run + simulation tested; first real-server run done, hardened version not yet re-run on a real server)
 ├── install.sh                 Configuration only: mode/domain, secrets (dir 700, files 644), .env, livekit.yaml; non-interactive via env (tested for real)
-├── kenareham.sh               Day-to-day tool: status, logs, update, token, doctor, diagnose (known-problem log scan), backup / backup-list / backup-verify [--deep] / restore / backup-schedule (encrypted backups, ADR-065/066), update (backup first), ca, clamav on/off/status, up/down/restart
+├── kenareham.sh               Day-to-day tool: status, logs, update, token, doctor, diagnose (known-problem log scan), **report** (one redacted block for a bug report, saved in reports/), **log** (list, read, find, follow the log files), backup / backup-list / backup-verify [--deep] / restore / backup-schedule (encrypted backups, ADR-065/066), update (backup first), ca, clamav on/off/status, up/down/restart
 ├── scripts/
 │   ├── bump-version.mjs       Syncs the version across all package.json files (--dry to preview)
 │   ├── make-icons.mjs         Draws the app icons into apps/web/public (uses sharp from apps/api)
@@ -30,6 +30,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   ├── caddy/Dockerfile       Caddy image that also contains the built web app (/srv)
 │   ├── livekit/               livekit.yaml is generated here by install.sh (git-ignored)
 │   ├── status/                backup.json written by ./kenareham.sh backup, mounted read-only into the API (git-ignored; .gitkeep tracked)
+│   ├── logs/                  the API's log files, one per kind of event (app, http, auth, ...), plus backup.log and ops.log from kenareham.sh; created by the scripts, owned by user 1000, git-ignored (docs/LOGGING.md)
 │   └── secrets/               Generated secrets (git-ignored; only .gitkeep tracked)
 ├── packages/
 │   └── shared/                Code shared by api and web (pure TypeScript, no runtime deps)
@@ -86,9 +87,10 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── storage.ts          BlobStore (encrypted blobs on disk, GC listing)
 │   │       ├── scanner.ts          clamd INSTREAM client (optional antivirus)
 │   │       ├── jobs.ts             hourly in-API jobs: retention purge, upload/orphan GC, old reports
+│   │       ├── logging.ts          the logger: 12 log kinds, one file each (rotation, redaction, `requestContext` adds req/user to every line), `errFields`, `tag`; logging.test.ts
 │   │       ├── lib/content.ts      mention extraction, snippets, search words, reserved usernames
 │   │       ├── http/guards.ts       cookie helpers, requireAuth / requireAdmin
-│   │       ├── http/routes-public.ts  /health, /public-config, /setup
+│   │       ├── http/routes-public.ts  /health, /public-config, /setup, /client-log (problems reported by browsers)
 │   │       ├── http/routes-auth.ts    /auth/* endpoints
 │   │       ├── http/routes-servers.ts /me/servers, /servers/*, /channels/*, /invites/*, /messages/*
 │   │       ├── http/routes-admin.ts   /admin/* endpoints
@@ -103,7 +105,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── services/backup-status.ts  reads deploy/status/backup.json for the admin Overview
 │   │       ├── push.ts              PushSender interface, WebPushSender (web-push), isAllowedPushEndpoint (allow-list), VAPID key generation
 │   │       ├── services/push.ts     VAPID identity (sealed), subscribe/unsubscribe, preferences, notify()/deliver() with throttle and active-user skip
-│   │       └── test/                helpers.ts (+makeWorld), fakes.ts (multipart helper, fake clamd) + register, auth, admin, servers, messages, realtime, rich, uploads, search, reports, jobs, activity, dms, friends, voice, push, account, owner-panel, proxy tests (fakes.ts has FakeVoiceAdmin; the test KV has a movable clock) (PGlite + real sockets). Unit tests sit beside source: crypto, lib, totp, access
+│   │       └── test/                logging.test.ts (what is and is never logged); helpers.ts (+makeWorld), fakes.ts (multipart helper, fake clamd) + register, auth, admin, servers, messages, realtime, rich, uploads, search, reports, jobs, activity, dms, friends, voice, push, account, owner-panel, proxy tests (fakes.ts has FakeVoiceAdmin; the test KV has a movable clock) (PGlite + real sockets). Unit tests sit beside source: crypto, lib, totp, access
 │   ├── web/                   React 19 + Vite SPA (public/: manifest.webmanifest, sw.js, icons, generated by scripts/make-icons.mjs)
 │   │   ├── index.html, vite.config.ts (dev proxy /api and /socket.io -> :3000, /rtc -> LiveKit :7880), tsconfig.json
 │   │   └── src/
@@ -111,6 +113,9 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── api.ts               fetch wrapper, ApiError, DTO types
 │   │       ├── auth.tsx             AuthProvider/useAuth (me + public-config queries, logout)
 │   │       ├── i18n.ts, theme.ts    i18next (en/fa, RTL), dark/light
+│   │       ├── diagnostics.ts       browser-side memory of recent trouble, problem reports to /api/client-log, global error handlers, the diagnostics text, microphone/camera check; diagnostics.test.ts
+│   │       ├── components/ErrorBoundary.tsx  the screen shown instead of a blank page when a page crashes (reference + copy diagnostics)
+│   │       ├── pages/account/Support.tsx     Account, Help: diagnostics block to copy, microphone and camera check
 │   │       ├── i18n.test.ts         Locale key/placeholder parity tests
 │   │       ├── i18n-usage.test.ts   Every t('key') used in source exists in en.json
 │   │       ├── socket.tsx           SocketProvider: one WebSocket, presence set, server/servers.changed/mention/report.new -> cache invalidation
@@ -169,6 +174,8 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 | Chat UI pieces (message, composer, thread, search, rich text) | `apps/web/src/chat/` (`MessageItem`, `Composer`, `ThreadPanel`, `SearchPanel`, `rich.ts`, `useMessages.ts`) |
 | Colours / theme | `apps/web/src/styles.css` (CSS variables at the top) |
 | Audit hash chain | `apps/api/src/audit.ts` |
+| Logs, request references, bug reports (server side) | `apps/api/src/logging.ts`, `app.ts` (request hooks, error handler), `kenareham.sh` (`log`, `report`), docs/LOGGING.md |
+| Browser-side error reporting and the Help tab | `apps/web/src/diagnostics.ts`, `components/ErrorBoundary.tsx`, `pages/account/Support.tsx` |
 | DB tables / migrations | `apps/api/src/db/schema.ts`, `apps/api/drizzle/` |
 | Endpoint list | `docs/API.md` |
 | UI strings (add both languages!) | `apps/web/src/locales/en.json`, `fa.json` |

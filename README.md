@@ -18,13 +18,14 @@ Runs comfortably on 4 vCPU / 8 GB RAM for a few hundred people (2 GB is the mini
 ## Day to day
 
 ```bash
-./kenareham.sh status | doctor | update | backup | restore | logs
+./kenareham.sh status | doctor | update | backup | restore | logs | log | report
 ```
 
 | Guide | For |
 |---|---|
 | [docs/INSTALL.md](docs/INSTALL.md) | putting it on a server, LAN mode, voice ports, troubleshooting |
 | [docs/ADMIN-GUIDE.md](docs/ADMIN-GUIDE.md) | running it: people, servers, reports, settings |
+| [docs/LOGGING.md](docs/LOGGING.md) | where the logs are, what is in each, how to report a problem (`./kenareham.sh report`) |
 | [docs/BACKUPS.md](docs/BACKUPS.md) | backups, restore, moving to a new server |
 | [docs/SECURITY.md](docs/SECURITY.md) | what is protected, against whom, and your duties |
 
@@ -40,4 +41,4 @@ corepack pnpm@9.15.4 -r build
 
 ## Status
 
-Version 1.1.0. Verified: automated tests, real-browser runs, a real Ubuntu VM install (LAN mode). Before relying on it for something important, finish the checks listed in [docs/STATUS.md](docs/STATUS.md) (a real restore drill, real-device voice and notifications).
+Version 1.2.0. Verified: automated tests, real-browser runs, a real Ubuntu VM install (LAN mode). Before relying on it for something important, finish the checks listed in [docs/STATUS.md](docs/STATUS.md) (a real restore drill, real-device voice and notifications).

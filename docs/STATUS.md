@@ -1,6 +1,13 @@
 # Status
 
-Last updated: 2026-10-13 · Version: **1.1.0** (owner panel) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+Last updated: 2026-10-18 · Version: **1.2.0** (logs and bug reports) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+
+## 1.2.0 summary: logs and bug reports (decisions are ADR-075 to ADR-078; guide: [LOGGING.md](LOGGING.md))
+
+One log file per kind of event in `deploy/logs`, a reference on every request that people see on errors, `./kenareham.sh report` (one redacted block to paste) and `./kenareham.sh log`, browsers reporting their own problems, and Account, Help (diagnostics to copy, microphone and camera check) with a crash screen. Full list in CHANGELOG [1.2.0].
+
+**Verified:** 52 new tests (API 39, web 13) (the logger: format, redaction, rotation, failure of the folder; the app: request references, 500 handling, what is never written, auth/security/admin/voice/realtime/push/files lines, the client-log endpoint and its limits; the browser side: memory of events, reports, throttling, handlers, the copied text); 20 mutation checks of the logging rules (all caught); a bash simulation in which the **real built API** writes real files and `kenareham.sh log`, `report` and `doctor` read them through a fake Docker (55 checks, including redaction of IPs, e-mail, long keys and the setup token); the existing backup simulation still passes (44 checks); real-browser run of the Help tab (the microphone check really reached the `client` log with `mic_permission=denied`), the crash screen (its reference matched the log) and the global error handlers; axe-core clean on the Help tab in both themes and Persian; phone layout.
+**Not verified (needs the real server):** the log folder ownership with the real Docker bind mount (the scripts create it as user 1000; a failure falls back to the container log and `doctor` says so), file rotation under real traffic, the `SIGTERM` shutdown line (the simulation ran on Windows, where the process is killed without a signal), and `report` on a real Ubuntu host (it was run on Git Bash with a fake Docker).
 
 ## 1.1.0 summary: the owner panel (decisions are ADR-071 to ADR-074)
 
@@ -49,7 +56,7 @@ Replies, threads, mentions (+ rail badges), reactions, encrypted uploads (image 
 | Server scripts: `setup-server.sh`, `install.sh`, `kenareham.sh` (guide: `docs/INSTALL.md`) | Written and tested: `bash -n`, shellcheck, dry-runs on simulated Ubuntu/Debian/Mint/Rocky, simulation with a fake `docker` (healthy, unhealthy, failed build, slow HTTPS, idempotent re-run, doctor/status/token), `install.sh` run for real. **Not yet run on a real server with real Docker.** |
 | Real Postgres (node-postgres) and real Redis (`RedisKV`) | **Unverified:** only PGlite and MemoryKV were exercised. |
 | CI (lint, test, audit, Trivy) | Written (`.github/workflows/ci.yml`, Dependabot). **Not yet run on a real runner.** |
-| Test totals (1.1.0) | API 357, web 42, shared 13 = **412**; `-r lint`, `-r test`, `-r build` clean. |
+| Test totals (1.2.0) | API 396, web 55, shared 13 = **464**; `-r lint`, `-r test`, `-r build` clean. |
 | M4 direct messages (API + web) | Done. **Verified:** 35 new API tests (privacy, blocking, groups, reports, retention, live events; the stranger-access and block checks were mutation-tested), 6 web tests, and a browser run with scripted users: start from a member profile, live messages and rail badge, group creation, owner controls, block/unblock with retry, report -> admin queue (labelled "Direct message"), Persian RTL, phone layout. |
 | M3 rich chat (API): replies, threads, reactions, mentions, uploads, ClamAV client, search, reports, retention jobs | Done. **Verified:** 208 API tests (PGlite, fake clamd, real WebSocket clients). `apps/worker` is not needed yet: jobs run inside the API (ADR-046). |
 | M3 rich chat (web) | Done. **Verified:** 27 web tests, type-check, production build (174 kB gzip), manual browser run with a second scripted user (rich text, reply quote, reactions, mention badges, threads, encrypted image upload + lightbox, search + jump, report + admin queue, Persian RTL). |
@@ -57,6 +64,7 @@ Replies, threads, mentions (+ rail badges), reactions, encrypted uploads (image 
 | M5 voice and video (API + web) | Done, see the M5 summary above for what was and was not verified. 27 new API tests with a fake LiveKit admin client and real token parsing (the Connect check and the "drop people who lost access" logic were mutation-tested). |
 | M6 client polish: PWA, push, code splitting, accessibility | Done, see the M6 summary above for what was and was not verified. |
 | M7 backups, account deletion, hardening, CI, load test, docs | Done, see the M7 summary above for what was and was not verified. |
+| 1.2.0 logs, request references, `report`, Help tab | Done, see the 1.2.0 summary above. |
 
 Manual browser run that passed (M2, embedded DB): setup -> create server through the UI -> send message -> second user (script: register with referral code, join by invite, WebSocket) -> live member list + presence -> live message, edit ("(edited)") and delete -> typing indicator -> create channel through the UI -> unread dot while viewing another channel, cleared on open -> role created and a channel made read-only for @everyone through the settings UI, then confirmed enforced by the API (403 for the member, read access kept) -> Persian RTL layout -> light theme -> phone layout with drawer. Bugs found this way and fixed: presence set caused an infinite render loop; mobile drawer left a strip over the chat.
 
@@ -94,6 +102,8 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 - Digest-pinned images (Dependabot can maintain them).
 
 ## Known issues / unverified
+
+- Logs: Caddy, Postgres, Redis and LiveKit keep their own container logs (`./kenareham.sh logs <service>`), not files in `deploy/logs`; `report` includes the tail of each. The `http` log holds visitors' addresses (documented in SECURITY.md); a very busy server rotates it quickly (10 MB x 5), raise `LOG_MAX_MB` if you want a longer history. Browser reports are limited to 10 per page load, so a page stuck in an error loop is only partly visible (the first ones are).
 
 - Owner panel: capacity figures are cached for 30 seconds and computed with aggregate SQL (fine for hundreds of people, check the query time on a very large database). The installed-app name and icon stay "Kenareham" whatever the owner chooses (static manifest). Moderators can see reported messages of their own server (ADR-074): tell your moderators. The announcement is an overlay at the top of the window; people can close it.
 
