@@ -6,7 +6,10 @@ import type { Track } from 'livekit-client';
 import { api } from '../api';
 import { Alert, Modal, useErrorText } from '../components/ui';
 import { useSocket } from '../socket';
-import { useVoice, type DeviceKind, type Tile, type VoiceTarget } from './VoiceProvider';
+import { preloadVoice, useVoice, type DeviceKind, type Tile, type VoiceTarget } from './VoiceProvider';
+
+/** Start loading the call library when a call looks likely (pointing at Join, opening a voice channel, ringing). */
+const warmUp = () => void preloadVoice().catch(() => {});
 
 const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase();
 
@@ -92,6 +95,11 @@ function TileView({ tile, extra, onMenu }: { tile: Tile; extra?: RoomPerson; onM
         {(tile.muted || extra?.serverMuted) && <span title={extra?.serverMuted ? t('voice.serverMuted') : t('voice.muted')}>{extra?.serverMuted ? '🔒' : '🔇'} </span>}
         {extra?.deafened && <span title={t('voice.deafened')}>🎧̸ </span>}
         {tile.screen && <span title={t('voice.sharing')}>🖥 </span>}
+        {tile.signal !== 'ok' && (
+          <span className={`voice-signal ${tile.signal}`} title={t(tile.signal === 'lost' ? 'voice.signalLost' : 'voice.signalWeak')} aria-label={t(tile.signal === 'lost' ? 'voice.signalLost' : 'voice.signalWeak')}>
+            📶&#xFE0E;{' '}
+          </span>
+        )}
         {tile.name}
         {tile.isLocal && <span className="muted"> ({t('voice.you')})</span>}
       </div>
@@ -192,7 +200,8 @@ export function VoiceDock() {
       {cur && !viewing && (
         <>
           <button className="voice-where link" onClick={open} title={t('voice.open')}>
-            <span className={`status-dot ${v.status}`} aria-hidden /> {v.status === 'connected' ? t('voice.connected') : v.status === 'connecting' ? t('voice.connecting') : t('voice.error')}
+            <span className={`status-dot ${v.reconnecting ? 'connecting' : v.status}`} aria-hidden />{' '}
+            {v.reconnecting ? t('voice.reconnecting') : v.status === 'connected' ? t('voice.connected') : v.status === 'connecting' ? t('voice.connecting') : t('voice.error')}
             <span className="voice-title">{cur.title}</span>
           </button>
           {v.needsAudioStart && (
@@ -245,6 +254,11 @@ export function VoiceStage({ channelId, canModerate, compact }: { channelId: str
     <div className={`voice-stage${compact ? ' compact' : ''}${screens.length ? ' has-screen' : ''}`}>
       {error && <Alert>{error}</Alert>}
       {v.status === 'connecting' && <p className="muted center">{t('voice.connecting')}…</p>}
+      {v.reconnecting && (
+        <p className="muted center" role="status">
+          {t('voice.reconnecting')}…
+        </p>
+      )}
       <div className="voice-grid">
         {v.tiles.map((tile) => (
           <div key={tile.id} className="voice-cell" style={{ position: 'relative' }}>
@@ -285,7 +299,7 @@ export function JoinButton({ target, disabled, label }: { target: VoiceTarget; d
   if (!v.enabled) return <span className="muted small">{t('voice.unavailable')}</span>;
   if (here) return null;
   return (
-    <button className="primary" disabled={disabled || v.status === 'connecting'} onClick={() => void v.join(target)}>
+    <button className="primary" disabled={disabled || v.status === 'connecting'} onPointerEnter={warmUp} onPointerDown={warmUp} onFocus={warmUp} onClick={() => void v.join(target)}>
       {label ?? t('voice.join')}
     </button>
   );
@@ -327,7 +341,10 @@ export function IncomingCall() {
 
   useEffect(() => {
     if (!socket) return;
-    const onRing = (r: Ring) => setRing(r);
+    const onRing = (r: Ring) => {
+      warmUp(); // the call library is ready by the time "Accept" is pressed
+      setRing(r);
+    };
     socket.on('call.incoming', onRing);
     return () => void socket.off('call.incoming', onRing);
   }, [socket]);

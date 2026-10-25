@@ -890,7 +890,10 @@
     "micMissing": "No microphone was found. Plug one in or pick another device with the gear button.",
     "cameraDenied": "The browser blocked your camera. Click the padlock in the address bar, allow the camera for this site, then try again.",
     "cameraMissing": "No camera was found. Plug one in or pick another device with the gear button.",
-    "deviceBusy": "Another program is using that device. Close it (or pick another device) and try again."
+    "deviceBusy": "Another program is using that device. Close it (or pick another device) and try again.",
+    "reconnecting": "Reconnecting",
+    "signalWeak": "Weak connection",
+    "signalLost": "Connection lost"
   },
   "notify": {
     "title": "Notifications on this device",

@@ -5,6 +5,12 @@ Newest first. Current version: **1.4.0**.
 
 ## [Unreleased]
 
+- [Medium] Added: calls show **"Reconnecting…"** while the connection recovers after a network change (Wi-Fi to mobile data, a short drop), instead of going quiet; the call stays on (files: `apps/web/src/voice/VoiceProvider.tsx`, `VoiceUI.tsx`).
+- [Medium] Added: a **weak-connection mark** (📶, gold for weak, red for lost) on a person's tile, from LiveKit's own quality reports, so people can tell whose network is the problem (files: `voice/VoiceUI.tsx`, `voice/callTuning.ts`).
+- [Light] Changed: **faster first join**: the call library (about 560 kB) starts loading when a voice channel is opened, a Join or Call button is pointed at or touched, or a call rings, and it loads at the same time as the join token instead of after it (files: `voice/VoiceProvider.tsx`, `VoiceUI.tsx`, `VoiceChannelView.tsx`).
+- [Light] Changed: **phones send 540p camera video** instead of 720p (less upload on mobile data, less battery and heat); desktops keep 720p.
+- [Light] Added: the `client` log (kind `voice`) records when a call's connection dropped and came back (with how long it took) and, once per call, when someone's own connection became weak, so `./kenareham.sh report` shows network trouble.
+- [Light] Docs: the owner tested a real call on the VPS (2026-10-25) and it works; recorded in STATUS.
 ## [1.4.0] - 2026-10-25
 
 Private conversations: end-to-end encrypted direct messages. Summary weight: Medium (a new capability; one additive migration that runs by itself; nothing for the server owner to do except `./kenareham.sh update`). Tests: 522 (API 434, web 64, shared 24); 11 mutation checks of the server rules, all caught; a real-browser run (setup, private conversation, edit, report, a key reset by the other person, sign-out and unlock, phone width) against a second person whose browser logic ran from a script.

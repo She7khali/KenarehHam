@@ -115,7 +115,7 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 
 1. **Real-server backup drill** on a test server: `./kenareham.sh backup`, `backup-verify latest --deep`, then one real `restore`; then the "new server" procedure in docs/BACKUPS.md. Save the master key off the server.
 2. **Update the VM** (`./kenareham.sh update`, `backup-schedule on`) and check `doctor`; watch that Caddy starts with the new header lines (`./kenareham.sh logs caddy`).
-3. **Real devices:** voice and video between two people, screen share, a push notification on a phone, installing the app.
+3. **Real devices:** a call between two people works (owner, 2026-10-25); still to check: screen share, a call over mobile data, a push notification on a phone, installing the app.
 4. **Push the repository** to its host and make the CI workflow pass once (fix whatever the first run finds).
 5. **Load test** on the VPS size (`scripts/loadtest.mjs`, docs/ADMIN-GUIDE.md).
 6. Optional but recommended: an independent security test (OWASP ZAP baseline, a reviewer who is not the author).
@@ -149,7 +149,7 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 - Accessibility: tab lists and the emoji grid have no arrow-key navigation; no real screen-reader pass yet (ADR-064).
 
 - First real-server run (Ubuntu VM in VMware, NAT, LAN mode): installed and running after eight fixes (package lock, placeholder address, Redis volume permission, own-stack port check, hidden DB error, DB password option, secrets/volume mismatch guard, HTTPS on an IP address). Every one of them is now prevented or detected by the setup (ADR-059, CHANGELOG [Unreleased]). **Still unverified:** the hardened setup itself on a real server (it was simulated with a fake Docker, 23 checks), the TURN relay range, real audio/video between two people, and the mute button the owner reported as not working (suspected browser microphone permission; the app now says why).
-- Voice: **real audio/video between two people has not been tested** (see the M5 summary). Test on the real server with two devices: join a voice channel from both, check sound, camera and screen share, then a DM call. If a join hangs for 25 seconds the UDP ports (50000-50100, 3478, TCP 7881) are blocked, the app says so.
+- Voice: **the owner tested a real call on the VPS (2026-10-25): it works.** Not reported in detail: which of camera, screen share and conversation calls were tried, and from which networks (mobile data in particular). If a join hangs for 25 seconds the UDP ports (50000-50100, 3478, TCP 7881) are blocked, the app says so. Call smoothness changes after 1.4.0 (reconnecting status, weak-connection mark, early loading, 540p on phones) are type-checked and unit-tested only; they need one real call to confirm.
 - Voice: no push-to-talk, no ringtone for incoming calls (a dialog only), no call history or missed-call notice, no TURN over TLS (UDP 3478 and TCP 7881 only), no end-to-end encrypted media (LiveKit E2EE is a later option), one voice session per person, a call ends for you if the browser tab closes (heartbeat expires after 45 s). Presence lists refresh on events plus a 20 s poll.
 - LiveKit uses `network_mode: host`; port 7880 binds all interfaces. On hosts set up with `setup-server.sh` ufw only lets Docker's private ranges reach it; elsewhere block 7880 yourself. Not used by the app until M5.
 - Docker image tags are pinned by tag, not by digest. `use_external_ip`/`node_ip` for LAN mode untested.

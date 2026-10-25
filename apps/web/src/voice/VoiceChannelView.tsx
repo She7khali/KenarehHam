@@ -1,8 +1,9 @@
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Permission, has } from '@kenareham/shared';
 import type { Channel } from '../api';
 import { PeopleInRoom, JoinButton, VoiceStage, useRoom } from './VoiceUI';
-import { useVoice } from './VoiceProvider';
+import { preloadVoice, useVoice } from './VoiceProvider';
 
 /** Main area for a voice channel: who is there and a join button, or the live stage once you joined. */
 export function VoiceChannelView({ serverId, channel, onMenu, onMembers }: { serverId: string; channel: Channel; onMenu?: () => void; onMembers?: () => void }) {
@@ -16,6 +17,10 @@ export function VoiceChannelView({ serverId, channel, onMenu, onMembers }: { ser
   const people = room.data?.participants ?? [];
   const max = room.data?.maxParticipants;
   const target = { channelId: channel.id, title: channel.name, serverId, kind: 'voice' as const };
+  // someone who opens a voice channel usually joins it: load the call library meanwhile
+  useEffect(() => {
+    if (v.enabled && canConnect) void preloadVoice().catch(() => {});
+  }, [v.enabled, canConnect]);
 
   return (
     <>

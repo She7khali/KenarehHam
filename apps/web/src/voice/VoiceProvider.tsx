@@ -5,6 +5,7 @@ import type { LocalTrackPublication, Participant, RemoteTrackPublication, Room, 
 import { api, ApiError } from '../api';
 import { useErrorText } from '../components/ui';
 import { reportProblem } from '../diagnostics';
+import { captureEnv, signalOf, smallCapture, type Signal } from './callTuning';
 
 type LiveKit = typeof import('livekit-client');
 
@@ -35,6 +36,8 @@ export interface Tile {
   muted: boolean;
   camera: Track | null;
   screen: Track | null;
+  /** weak or lost connection (from LiveKit's quality reports); 'ok' when good or not measured yet */
+  signal: Signal;
 }
 
 export type Status = 'idle' | 'connecting' | 'connected' | 'error';
@@ -48,6 +51,8 @@ interface VoiceApi {
   /** voice is configured on this server */
   enabled: boolean;
   status: Status;
+  /** the media connection dropped and LiveKit is bringing it back (the call is still on) */
+  reconnecting: boolean;
   error: string | null;
   notice: string | null;
   current: VoiceTarget | null;
@@ -99,6 +104,16 @@ const HEARTBEAT_MS = 20_000;
 const CONNECT_TIMEOUT_MS = 25_000;
 const DEVICE_KEY = 'kn-voice-devices';
 
+/** The call library (about 560 kB) is loaded on demand; this starts that early, e.g. when a Join button is pointed at. */
+let lkLoading: Promise<LiveKit> | null = null;
+export function preloadVoice(): Promise<LiveKit> {
+  lkLoading ??= import('livekit-client').catch((e) => {
+    lkLoading = null; // try again next time
+    throw e;
+  });
+  return lkLoading;
+}
+
 function savedDevices(): Record<DeviceKind, string> {
   try {
     return { audioinput: '', videoinput: '', audiooutput: '', ...JSON.parse(localStorage.getItem(DEVICE_KEY) ?? '{}') };
@@ -121,6 +136,7 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
   const micBeforeDeafen = useRef(true);
 
   const [status, setStatus] = useState<Status>('idle');
+  const [reconnecting, setReconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [current, setCurrent] = useState<VoiceTarget | null>(null);
@@ -171,6 +187,7 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
     }
     setCurrent(null);
     setStatus('idle');
+    setReconnecting(false);
     setMuted(false);
     setDeafened(false);
     setCamera(false);
@@ -229,7 +246,7 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
   }, [qc, teardown]);
 
   const loadLk = async (): Promise<LiveKit> => {
-    lkRef.current ??= await import('livekit-client');
+    lkRef.current ??= await preloadVoice();
     return lkRef.current;
   };
 
@@ -245,16 +262,19 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
       setCurrent(target);
       setStatus('connecting');
       try {
-        const info = await api.post<JoinInfo>('/api/voice/join', { channelId: target.channelId });
-        const lk = await loadLk();
+        // the token and the call library at the same time (the library is usually loaded already)
+        const [info, lk] = await Promise.all([api.post<JoinInfo>('/api/voice/join', { channelId: target.channelId }), loadLk()]);
         const room = new lk.Room({
           adaptiveStream: true,
           dynacast: true,
           audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          videoCaptureDefaults: { resolution: lk.VideoPresets.h720 },
+          videoCaptureDefaults: { resolution: smallCapture(captureEnv()) ? lk.VideoPresets.h540 : lk.VideoPresets.h720 },
+          // audio: LiveKit's defaults already send redundant audio (RED) and skip silence (DTX)
           publishDefaults: { simulcast: true },
         });
         const E = lk.RoomEvent;
+        let droppedAt = 0;
+        let toldWeak = false;
         room
           .on(E.ParticipantConnected, bump)
           .on(E.ParticipantDisconnected, bump)
@@ -283,6 +303,25 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
             bump();
           })
           .on(E.AudioPlaybackStatusChanged, () => setNeedsAudioStart(!room.canPlaybackAudio))
+          // the media connection dropped (network change, Wi-Fi to mobile data): LiveKit reconnects by itself
+          .on(E.Reconnecting, () => {
+            droppedAt = Date.now();
+            setReconnecting(true);
+          })
+          .on(E.Reconnected, () => {
+            setReconnecting(false);
+            void reportProblem('voice', new Error('call connection dropped and came back'), 'reconnected', { after_ms: droppedAt ? Date.now() - droppedAt : undefined, room: info.room });
+            droppedAt = 0;
+          })
+          .on(E.ConnectionQualityChanged, (quality: unknown, p: Participant) => {
+            bump();
+            const s = signalOf(String(quality));
+            // my own connection got weak: once per call into the voice log, to tell "my network" from "the server"
+            if (p === room.localParticipant && s !== 'ok' && !toldWeak) {
+              toldWeak = true;
+              void reportProblem('voice', new Error('weak call connection'), 'quality', { quality: String(quality), room: info.room });
+            }
+          })
           .on(E.MediaDevicesError, (err: Error) => {
             void reportProblem('voice', err, 'media-devices');
             setNotice(t('voice.deviceError'));
@@ -508,6 +547,7 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
         muted: !p.isMicrophoneEnabled,
         camera: cam && !cam.isMuted ? (cam.track ?? null) : null,
         screen: scr && !scr.isMuted ? (scr.track ?? null) : null,
+        signal: signalOf(p.connectionQuality),
       };
     };
     return [toTile(room.localParticipant), ...Array.from(room.remoteParticipants.values()).map(toTile)];
@@ -519,6 +559,7 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
     () => ({
       enabled,
       status,
+      reconnecting,
       error,
       notice,
       current,
@@ -548,7 +589,7 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
       },
       syncServerMute,
     }),
-    [enabled, status, error, notice, current, tiles, muted, deafened, camera, screen, canSpeak, canVideo, serverMuted, needsAudioStart, devices, selected, join, leave, toggleMute, toggleDeafen, toggleCamera, toggleScreen, startAudio, refreshDevices, chooseDevice, syncServerMute],
+    [enabled, status, reconnecting, error, notice, current, tiles, muted, deafened, camera, screen, canSpeak, canVideo, serverMuted, needsAudioStart, devices, selected, join, leave, toggleMute, toggleDeafen, toggleCamera, toggleScreen, startAudio, refreshDevices, chooseDevice, syncServerMute],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

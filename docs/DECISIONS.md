@@ -421,3 +421,9 @@ Answers given by the owner after M1. Where the owner's wording was open to inter
 ## ADR-087: What private conversations do without (2026-10-25)
 
 **Decision:** text only. No files (attachments would need their own end-to-end format and thumbnails made in the browser), no search (the server's blind index needs the words), @mentions stay plain text (the server cannot see them), no push text (already generic). Reports carry the text the reporter's app shows, flagged `supplied`, because the server cannot read or verify it; the admin queue says so. Safety numbers: SHA-512 over both ids and public keys, 12 groups of 5 digits; a "verified" mark and the last seen key per person are kept in the browser (localStorage), and a changed key shows a warning in the conversation. Calls stay hop-by-hop encrypted (LiveKit end-to-end is a separate later option).
+
+## ADR-088: Smoother calls without touching the call path (2026-10-25)
+
+**Context:** calls work on the owner's VPS; the owner asked for smoother and faster calls without risking that.
+**Decision:** browser-only changes, no change to LiveKit's configuration, ports, TURN or the setup: load the call library early when a call is likely and in parallel with the token; show LiveKit's own reconnection as "Reconnecting…" instead of silence; show weak or lost connections per person from LiveKit's quality reports; capture 540p on phones and narrow windows; log reconnects and weak own connections to the `client` log. Audio settings were left alone: LiveKit already sends redundant audio and skips silence by default.
+**Deferred (they change the network path, so they need their own test on the server):** TURN over TLS on port 443 for networks that block UDP and unusual ports; a fixed `node_ip` instead of the STUN lookup; acquiring the microphone while connecting.

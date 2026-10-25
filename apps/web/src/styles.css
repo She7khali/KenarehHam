@@ -502,6 +502,8 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
 .status-dot.connected { background: var(--ok, #4ade80); }
 .status-dot.connecting { background: var(--accent); animation: pulse 1s infinite; }
 .status-dot.error { background: var(--danger, #f87171); }
+.voice-signal.weak { color: var(--accent-2); }
+.voice-signal.lost { color: var(--danger, #f87171); }
 @keyframes pulse { 50% { opacity: .35; } }
 .app.has-voice .sidebar .channel-list { padding-bottom: 7.5rem; }
 
