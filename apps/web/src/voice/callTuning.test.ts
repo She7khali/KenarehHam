@@ -46,3 +46,30 @@ describe('call tuning', () => {
     expect(smallCapture({ coarsePointer: false, width: 1280 })).toBe(false);
   });
 });
+
+describe('limits, push to talk and volumes', () => {
+  it('a share is brought within the administrators\' ceiling', async () => {
+    const { clampShare, NO_SHARE_LIMIT } = await import('./callTuning');
+    expect(clampShare({ preset: 'smooth', resolution: '1080', fps: 60, optimize: 'motion', audio: true }, { resolution: '720', fps: 30 })).toEqual({
+      preset: 'smooth',
+      resolution: '720',
+      fps: 30,
+      optimize: 'motion',
+      audio: true,
+    });
+    expect(clampShare({ preset: 'custom', resolution: 'max', fps: 24, optimize: 'motion', audio: true }, { resolution: '1440', fps: 15 })).toMatchObject({ resolution: '1440', fps: 15 });
+    const s = { preset: 'movie' as const, resolution: '1080' as const, fps: 30, optimize: 'motion' as const, audio: false };
+    expect(clampShare(s, NO_SHARE_LIMIT)).toEqual(s);
+  });
+
+  it('push-to-talk and volume settings are checked when read back', async () => {
+    const { normalizePtt, normalizeVolumes, keyLabel } = await import('./callTuning');
+    expect(normalizePtt({ enabled: true, key: 'Space' })).toEqual({ enabled: true, key: 'Space' });
+    expect(normalizePtt({ enabled: 'yes', key: '<script>' })).toEqual({ enabled: false, key: 'KeyV' });
+    expect(keyLabel('KeyV')).toBe('V');
+    expect(keyLabel('Digit3')).toBe('3');
+    expect(keyLabel('ControlLeft')).toBe('Control Left');
+    expect(normalizeVolumes({ voices: 2, share: -1 })).toEqual({ voices: 1, share: 0 });
+    expect(normalizeVolumes({ voices: 0.4 })).toEqual({ voices: 0.4, share: 1 });
+  });
+});

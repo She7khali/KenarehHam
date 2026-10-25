@@ -6,6 +6,7 @@ import type { ConversationCrypto } from '../e2ee/conversation';
 import { useE2eeErrorText } from '../e2ee/E2eeUI';
 import { useSocket } from '../socket';
 import { EmojiPicker } from './EmojiPicker';
+import { PollModal } from './ChatExtras';
 import { parseRich, plainText } from './rich';
 import type { Action } from './useMessages';
 
@@ -41,11 +42,13 @@ interface Props {
   resetKey: string;
   /** end-to-end encrypted conversation: the text is encrypted here, the server gets ciphertext only */
   crypto?: ConversationCrypto | null;
+  /** offer "start a poll" (not in end-to-end encrypted conversations: the server would see the answers) */
+  canPoll?: boolean;
 }
 
 const MENTION_AT_CARET = /(^|[\s(])@([A-Za-z0-9_.]*)$/;
 
-export function Composer({ channel, serverId, me, members, threadId, replyTo, onClearReply, dispatch, canSend, canAttach, canMentionEveryone, announceTyping, resetKey, crypto }: Props) {
+export function Composer({ channel, serverId, me, members, threadId, replyTo, onClearReply, dispatch, canSend, canAttach, canMentionEveryone, announceTyping, resetKey, crypto, canPoll = false }: Props) {
   const { t } = useTranslation();
   const errText = useE2eeErrorText();
   const qc = useQueryClient();
@@ -57,6 +60,7 @@ export function Composer({ channel, serverId, me, members, threadId, replyTo, on
   const [emoji, setEmoji] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [polling, setPolling] = useState(false);
   const placeholderKey = serverId === null ? 'dm.placeholder' : 'chat.placeholder';
   const lastTypingEmit = useRef(0);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -337,6 +341,11 @@ export function Composer({ channel, serverId, me, members, threadId, replyTo, on
             el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
           }}
         />
+        {canPoll && canSend && (
+          <button className="ghost" onClick={() => setPolling(true)} aria-label={t('poll.new')} title={t('poll.new')}>
+            📊
+          </button>
+        )}
         <span style={{ position: 'relative' }}>
           <button className="ghost" onClick={() => setEmoji((v) => !v)} disabled={!canSend} aria-label={t('chat.emoji')} title={t('chat.emoji')}>
             ☺
@@ -347,6 +356,7 @@ export function Composer({ channel, serverId, me, members, threadId, replyTo, on
           {t('chat.send')}
         </button>
       </div>
+      {polling && <PollModal channelId={channel.id} threadId={threadId} onClose={() => setPolling(false)} onSent={(m) => dispatch({ type: 'add', msg: m })} />}
     </div>
   );
 }

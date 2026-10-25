@@ -277,8 +277,47 @@ export const messages = pgTable(
     mentionEveryone: boolean('mention_everyone').notNull().default(false),
     /** end-to-end encrypted messages: the key generation used; `content_enc` then holds the sender's ciphertext ("iv.ciphertext") */
     e2eeEpoch: integer('e2ee_epoch'),
+    /** pinned to the channel (shown in its pins list) */
+    pinnedAt: ts('pinned_at'),
+    pinnedBy: text('pinned_by').references(() => users.id, { onDelete: 'set null' }),
   },
-  (t) => [index('messages_channel_idx').on(t.channelId, t.id), index('messages_thread_idx').on(t.threadId, t.id)],
+  (t) => [
+    index('messages_channel_idx').on(t.channelId, t.id),
+    index('messages_thread_idx').on(t.threadId, t.id),
+    index('messages_pinned_idx').on(t.channelId, t.pinnedAt).where(sql`${t.pinnedAt} is not null`),
+  ],
+);
+
+/** A poll: the message's text is the question; the answers are sealed like message text (AAD "poll:<message id>"). */
+export const polls = pgTable('polls', {
+  messageId: text('message_id')
+    .primaryKey()
+    .references(() => messages.id, { onDelete: 'cascade' }),
+  /** sealed JSON array of the answers */
+  optionsEnc: text('options_enc').notNull(),
+  /** people may pick more than one answer */
+  multi: boolean('multi').notNull().default(false),
+  /** voting ends by itself at this time (null: open until closed) */
+  closesAt: ts('closes_at'),
+  /** closed early by the author or a moderator */
+  closedAt: ts('closed_at'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+/** Who chose which answer. Only counts are ever shown (votes are anonymous to everybody, administrators included). */
+export const pollVotes = pgTable(
+  'poll_votes',
+  {
+    messageId: text('message_id')
+      .notNull()
+      .references(() => polls.messageId, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    option: integer('option').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.userId, t.option] })],
 );
 
 export const readStates = pgTable(

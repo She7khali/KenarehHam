@@ -198,6 +198,9 @@ describe('an encrypted conversation', () => {
     const file = await w.bob.req('POST', `/api/channels/${dm.id}/attachments`, m.payload, m.headers);
     expect(file.statusCode).toBe(400);
     expect(json(file).error.code).toBe('e2ee_no_files');
+    const poll = await w.bob.post(`/api/channels/${dm.id}/messages`, { content: 'Which?', poll: { options: ['a', 'b'] } });
+    expect(poll.statusCode).toBe(400);
+    expect(json(poll).error.code).toBe('e2ee_no_polls');
     const standard = json(await w.bob.post('/api/dms', { userId: w.ids.carol })).id;
     const wrong = await w.bob.post(`/api/channels/${standard}/messages`, { e2ee: { epoch: 1, ciphertext: await encryptText(dm.key, 'x', { channelId: standard, epoch: 1, senderId: w.ids.bob }) } });
     expect(wrong.statusCode).toBe(400);

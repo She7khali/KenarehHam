@@ -64,7 +64,7 @@ export function useMessageActions({ dispatch, me, getRoot, onOpenThread, serverI
     onSaveEdit: async (m, text) => {
       try {
         const msg = crypto ? await crypto.send(text, (e2ee) => api.patch<Msg>(`/api/messages/${m.id}`, { e2ee })) : await api.patch<Msg>(`/api/messages/${m.id}`, { content: text });
-        dispatch({ type: 'update', msg });
+        dispatch({ type: 'update', msg, own: true });
         setEditing(null);
       } catch (e) {
         setNotice(errText(e));
@@ -112,6 +112,30 @@ export function useMessageActions({ dispatch, me, getRoot, onOpenThread, serverI
       }
     },
     onDiscard: (m) => dispatch({ type: 'remove', id: m.id }),
+    onPin: async (m) => {
+      try {
+        const msg = m.pinnedAt ? await api.del<Msg>(`/api/messages/${m.id}/pin`) : await api.put<Msg>(`/api/messages/${m.id}/pin`);
+        dispatch({ type: 'update', msg, own: true });
+        setNotice(m.pinnedAt ? t('pins.unpinned') : t('pins.pinned'));
+      } catch (e) {
+        setNotice(errText(e));
+      }
+    },
+    onVote: async (m, options) => {
+      try {
+        dispatch({ type: 'update', msg: await api.put<Msg>(`/api/messages/${m.id}/vote`, { options }), own: true });
+      } catch (e) {
+        setNotice(errText(e));
+      }
+    },
+    onClosePoll: async (m) => {
+      if (!window.confirm(t('poll.confirmClose'))) return;
+      try {
+        dispatch({ type: 'update', msg: await api.post<Msg>(`/api/messages/${m.id}/poll/close`), own: true });
+      } catch (e) {
+        setNotice(errText(e));
+      }
+    },
   };
 
   return { actions, editing, setEditing, replyTo, setReplyTo, reporting, setReporting, lightbox, setLightbox, flashId, flash, notice, setNotice };

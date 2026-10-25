@@ -322,6 +322,19 @@ async function removeMember(ctx: AppContext, serverId: string, userId: string) {
 // members, kick, ban
 // ---------------------------------------------------------------------------
 
+export const MAX_NICKNAME = 32;
+
+/** My name in this server (empty: back to my display name). Shown to the server's members only. */
+export async function setNickname(ctx: AppContext, userId: string, serverId: string, raw: string | null) {
+  await requireMember(ctx, serverId, userId);
+  // one line, no control characters, no invisible padding
+  const v = (raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  if (v.length > MAX_NICKNAME) throw badRequest('nickname_too_long', `A nickname is at most ${MAX_NICKNAME} characters.`);
+  await ctx.db.update(serverMembers).set({ nickname: v || null }).where(and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, userId)));
+  notify(ctx, serverId, 'members');
+  return { nickname: v || null };
+}
+
 export async function listMembers(ctx: AppContext, userId: string, serverId: string) {
   await requireMember(ctx, serverId, userId);
   const rows = await ctx.db

@@ -13,9 +13,12 @@ export interface State {
 export type Action =
   | { type: 'reset' }
   | { type: 'merge'; items: Msg[]; hasMore?: boolean }
+  /** the latest page from the server replaces what was shown from memory (keeps only my unsent messages) */
+  | { type: 'refresh'; items: Msg[]; hasMore: boolean }
   | { type: 'older'; items: Msg[]; hasMore: boolean }
   | { type: 'add'; msg: Msg }
-  | { type: 'update'; msg: Msg }
+  /** `own`: the answer to my own action (personalised: my reactions and votes); otherwise a broadcast */
+  | { type: 'update'; msg: Msg; own?: boolean }
   | { type: 'remove'; id: string }
   | { type: 'replace'; tmpId: string; msg: Msg }
   | { type: 'fail'; tmpId: string }
@@ -61,6 +64,8 @@ export function reducer(s: State, a: Action): State {
       return initial;
     case 'merge':
       return { ...s, items: normalize([...s.items, ...a.items]), hasMore: a.hasMore ?? s.hasMore, loading: false, error: null };
+    case 'refresh':
+      return { ...s, items: normalize([...a.items, ...s.items.filter(isLocal)]), hasMore: a.hasMore, loading: false, error: null };
     case 'olderStart':
       return { ...s, loadingOlder: true };
     case 'older':
@@ -68,8 +73,13 @@ export function reducer(s: State, a: Action): State {
     case 'add':
       return { ...s, items: normalize([...s.items, a.msg]) };
     case 'update':
-      // broadcasts carry no per-viewer reactions: keep ours and take everything else from the update
-      return { ...s, items: s.items.map((m) => (m.id === a.msg.id ? { ...a.msg, reactions: m.reactions } : m)) };
+      // broadcasts carry no per-viewer reactions or poll answers: keep ours and take everything else from the update
+      return {
+        ...s,
+        items: s.items.map((m) =>
+          m.id !== a.msg.id ? m : a.own ? a.msg : { ...a.msg, reactions: m.reactions, poll: a.msg.poll && m.poll ? { ...a.msg.poll, myVotes: m.poll.myVotes } : a.msg.poll },
+        ),
+      };
     case 'remove':
       return { ...s, items: s.items.filter((m) => m.id !== a.id) };
     case 'replace':
@@ -83,6 +93,29 @@ export function reducer(s: State, a: Action): State {
     case 'error':
       return { ...s, loading: false, loadingOlder: false, error: a.error };
   }
+}
+
+// ---- recently opened feeds, kept in memory so switching back shows them at once ----------------------------------------
+// (memory only, never stored; emptied on sign-out; the server's answer replaces it a moment later)
+
+const CACHE_FEEDS = 30;
+const CACHE_MESSAGES = 100;
+const cache = new Map<string, { items: Msg[]; hasMore: boolean }>();
+
+function remember(path: string, items: Msg[], hasMore: boolean) {
+  const real = items.filter((m) => !isLocal(m));
+  cache.delete(path); // most recent last
+  cache.set(path, { items: real.slice(-CACHE_MESSAGES), hasMore: hasMore || real.length > CACHE_MESSAGES });
+  while (cache.size > CACHE_FEEDS) cache.delete(cache.keys().next().value!);
+}
+
+export function cachedFeed(path: string) {
+  return cache.get(path);
+}
+
+/** Sign-out: nothing of the previous person stays in memory. */
+export function clearMessageCache(): void {
+  cache.clear();
 }
 
 interface Page {
@@ -121,13 +154,20 @@ function useFeed({ path, accepts, me, trackThreads, channelId }: FeedOptions) {
   useEffect(() => {
     let cancelled = false;
     dispatch({ type: 'reset' });
+    const seen = cache.get(path);
+    if (seen) dispatch({ type: 'merge', items: seen.items, hasMore: seen.hasMore }); // shown at once, refreshed below
     fetchPage()
-      .then((p) => !cancelled && dispatch({ type: 'merge', items: p.items, hasMore: p.hasMore }))
+      .then((p) => !cancelled && dispatch({ type: 'refresh', items: p.items, hasMore: p.hasMore }))
       .catch((e) => !cancelled && dispatch({ type: 'error', error: String(e?.message ?? e) }));
     return () => {
       cancelled = true;
     };
-  }, [fetchPage]);
+  }, [fetchPage, path]);
+
+  // keep the latest state for the next visit
+  useEffect(() => {
+    if (!state.loading && !state.error) remember(path, state.items, state.hasMore);
+  }, [path, state.items, state.hasMore, state.loading, state.error]);
 
   // After a dropped connection, catch up on whatever we missed.
   useEffect(() => {

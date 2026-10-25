@@ -1,4 +1,4 @@
-# HTTP API reference (v1.4.0)
+# HTTP API reference (v1.5.0)
 
 Base path `/api`. JSON in, JSON out. Errors: `{ "error": { "code": "snake_case", "message": "...", "issues"?: [{path,message}] } }`.
 Authentication: session cookie (`__Host-kn_session` over HTTPS, `kn_session` in dev), `HttpOnly; Secure; SameSite=Strict`.
@@ -51,6 +51,7 @@ Non-members get 404 for everything below; `403 server_suspended` while a server 
 | PATCH / DELETE | `/servers/:id` | ManageServer (name, description, `retentionDays` capped by the platform maximum) / owner only (`{confirmName}` must equal the name) |
 | POST | `/servers/:id/leave` | owner cannot leave |
 | GET | `/servers/:id/members` | `{members:[{userId,username,displayName,nickname,roleIds,isOwner,joinedAt}]}` |
+| PUT | `/servers/:id/me/nickname` | `{nickname: string | null}` my name in this server (trimmed, one line, max 32; empty or null = none) -> `{nickname}`; members only (404 otherwise); emits `server.changed` |
 | GET | `/servers/:id/presence` | `{online:[userId]}` |
 | POST | `/servers/:id/members/:userId/kick` / `ban` | KickMembers / BanMembers, must outrank target; ban takes `{reason?}` |
 | GET | `/servers/:id/bans`, DELETE `/servers/:id/bans/:userId` | BanMembers |
@@ -69,11 +70,17 @@ Non-members get 404 for everything below; `403 server_suspended` while a server 
 
 ### Messages
 
+Message DTOs carry `pinnedAt` (null when not pinned) and, for polls, `poll: {options:[{text,votes}], multi, closesAt, closed, voters, myVotes}` (`myVotes` only in answers to the viewer; broadcasts carry it empty).
+
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/channels/:id/messages?before&limit<=100` | needs ViewChannel + ReadHistory; newest first `{items,hasMore}` |
-| POST | `/channels/:id/messages` | `{content?, e2ee?: {epoch, ciphertext}, replyToId?, threadId?, attachmentIds?}`; in an end-to-end encrypted conversation only `e2ee` (400 `e2ee_required` with content, `e2ee_no_files`, `e2ee_bad_message`; 409 `e2ee_rotate_needed` while a new key is due, `e2ee_epoch_moved` for an old key); elsewhere `e2ee` is 400 `not_e2ee`. Encrypted messages come back with `content: ""` and `e2ee`, a reply quote of one with `snippet: ""` and `e2ee: true`; content up to 4000 chars (needs content or an attachment; the route accepts a larger body and the service rejects it with `message_too_long`); SendMessages (+AttachFiles, MentionEveryone as needed); 10 / 10 s per user |
-| PATCH | `/messages/:id` | author only; `{content}` or, in an end-to-end encrypted conversation, `{e2ee}` (same rules as sending) |
+| GET | `/channels/:id/pins` | pinned messages, latest pinned first (at most 50); needs ReadHistory |
+| PUT / DELETE | `/messages/:id/pin` | pin / unpin -> the message; servers: ManageMessages (403 otherwise), conversations: any participant; 400 `pin_thread_message` for thread replies; 409 `too_many_pins` above 50; 30 / minute; broadcasts `message.update` |
+| PUT | `/messages/:id/vote` | `{options:[index]}` replaces my answers (empty = take my vote back) -> the message with `poll.myVotes`; 400 `not_a_poll`, `poll_option`, `poll_single`; 409 `poll_closed`; 30 / minute; broadcasts `message.update` (counts only) |
+| POST | `/messages/:id/poll/close` | the poll's author or ManageMessages; closes voting now |
+| POST | `/channels/:id/messages` | `{content?, e2ee?: {epoch, ciphertext}, replyToId?, threadId?, attachmentIds?, poll?: {options:[2..10 strings of 1-100 chars], multi?, hours?: 1..168 | null}}`; a poll's `content` is its question (max 300 chars; 400 `poll_options`, `poll_options_duplicate`, `poll_question_too_long`, `poll_hours`, `poll_no_files`, `e2ee_no_polls`); in an end-to-end encrypted conversation only `e2ee` (400 `e2ee_required` with content, `e2ee_no_files`, `e2ee_bad_message`; 409 `e2ee_rotate_needed` while a new key is due, `e2ee_epoch_moved` for an old key); elsewhere `e2ee` is 400 `not_e2ee`. Encrypted messages come back with `content: ""` and `e2ee`, a reply quote of one with `snippet: ""` and `e2ee: true`; content up to 4000 chars (needs content or an attachment; the route accepts a larger body and the service rejects it with `message_too_long`); SendMessages (+AttachFiles, MentionEveryone as needed); 10 / 10 s per user |
+| PATCH | `/messages/:id` | author only; `{content}` or, in an end-to-end encrypted conversation, `{e2ee}` (same rules as sending); polls cannot be edited (400 `poll_no_edit`) |
 | DELETE | `/messages/:id` | author, or ManageMessages; hard delete |
 | POST | `/channels/:id/read` | `{messageId}`; never moves backwards; clears the channel's mention count |
 | PUT / DELETE | `/messages/:id/reactions/:emoji` | add/remove own reaction; max 20 distinct emoji per message; rate limited |
@@ -120,9 +127,9 @@ A conversation is also a channel: message, reaction, attachment, read and report
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/voice/config` | `{enabled, maxParticipants}` |
+| GET | `/voice/config` | `{enabled, maxParticipants, shareLimit: {resolution: "720"|"1080"|"1440"|"max", fps}}` |
 | POST | `/voice/join` | `{channelId}` (a server voice channel or a DM / group conversation) -> `{token, url, room, channelId, canSpeak, canVideo, serverMuted, maxParticipants}`. The token lasts 6 h and carries exactly the member's rights. Needs Connect (server channels); 404 for hidden channels and strangers; 403 `dm_unavailable` for a blocked 1:1; 409 `voice_full`; 30 / minute. Joining leaves any other room you were in. The first person in an empty DM call rings the others |
-| POST | `/voice/heartbeat` | `{channelId, muted, deafened, video, screen}` every ~20 s -> `{serverMuted, canSpeak, canVideo}`; 410 `not_in_voice` when your presence expired or you were removed (join again) |
+| POST | `/voice/heartbeat` | `{channelId, muted, deafened, video, screen, shareKbps? (0-20000, the share's bitrate; only counted while screen is on)}` every ~20 s -> `{serverMuted, canSpeak, canVideo}`; 410 `not_in_voice` when your presence expired or you were removed (join again) |
 | POST | `/voice/leave` | leave whatever room you are in; 204 |
 | GET | `/voice/rooms/:id` | `{participants:[{id,username,displayName,muted,deafened,video,screen,serverMuted,joinedAt}], maxParticipants}` for a voice channel you can see or a conversation you are in |
 | GET | `/servers/:id/voice` | `{channels:{<channelId>:[participants]}}` only channels you can see, only non-empty ones |
@@ -167,7 +174,7 @@ More than 40 client events per 10 s disconnects the socket.
 |---|---|---|
 | GET | `/admin/overview` | counts, `health:{database,cache}`, `reports:{open}`, registration state, `backup:{configured,known,ok,at,ageHours,message,dir,bytes,copyError,scheduled,keep}` (read from `deploy/status/backup.json`), server info |
 | GET | `/admin/storage` | `{database:{bytes|null}, uploads:{files,bytes}, messages, disk:{totalBytes,freeBytes}|null, topServers:[{id,name,files,bytes,messages}], directMessages:{files,bytes,messages}}`; cached 30 s; counts and sizes only |
-| GET | `/admin/activity` | `{onlineNow, voice:{rooms,people,calls}, days:[{day,messages,newAccounts}] (14 days), totals}` |
+| GET | `/admin/activity` | `{onlineNow, voice:{rooms,people,calls,screens,cameras,shareOutMbps}, days:[{day,messages,newAccounts}] (14 days), totals}`; `shareOutMbps` = each sharer's reported bitrate x the other people in the room (an estimate) |
 | GET | `/admin/security` | `{accounts:{active,withTwoFactor,disabled}, adminsWithoutTwoFactor:[{id,username,role}], failedSignIns:[{day,count}] (7 days, totals only), newAccountsWeek, registrationOpen, backup}` |
 | POST | `/admin/owner/transfer` | `{userId, password, code?}`: the owner hands the platform over (owner only; 401/400 on a wrong password or code; 400 `already_owner`, `user_not_active`); audited `owner.transfer` |
 | POST | `/admin/users/bulk` | `{ids (1-100), action: disable|enable|logout}` -> `{done, skipped}`; accounts the actor may not manage are skipped |
@@ -200,7 +207,7 @@ More than 40 client events per 10 s disconnects the socket.
 | GET | `/admin/users/:id/reports` | `{total, open, actioned}`: how often this person was reported (withdrawn reports not counted) |
 | GET | `/admin/stats?days=7|30|90|365` | statistics (counts and sizes only): `days[]` per UTC day (`messages`, `activePeople`, `newAccounts`, `newServers`, `reports`, and from the daily snapshot `accounts`, `peakOnline`, `peakVoice`, `dbBytes`, `fileBytes` or null), `totals`, `previous` (the period before), `now`, `topServers`, `directMessages`, `retentionDays`; cached 60 s; 400 for other ranges |
 | GET | `/admin/stats.csv?days=…` | the same per day as a CSV download (`kenareham-statistics-<from>-to-<to>.csv`) |
-| GET/PUT | `/admin/settings` | `{registrationEnabled, uploadMaxMb (default 25), scanUploads, dmRequiresFriends (default true), voiceMaxParticipants (2-100, default 25), retentionMaxDays (null = no ceiling), scannerAvailable and voiceAvailable (read-only)}`; PUT takes any subset, `null` clears `retentionMaxDays` |
+| GET/PUT | `/admin/settings` | `{registrationEnabled, uploadMaxMb (default 25), scanUploads, dmRequiresFriends (default true), voiceMaxParticipants (2-100, default 25), shareMaxResolution ("720"|"1080"|"1440"|"max", default "max"), shareMaxFps (5|15|24|30|60, default 60), retentionMaxDays (null = no ceiling), scannerAvailable and voiceAvailable (read-only)}`; PUT takes any subset, `null` clears `retentionMaxDays` |
 
 Role rules: nobody can act on themselves destructively or on the owner; admins manage only normal users; only the owner manages admins/roles.
 

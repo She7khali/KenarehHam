@@ -5,6 +5,7 @@ import { EmojiPicker } from './EmojiPicker';
 import { MessageMenu, useLongPress, type MenuAnchor, type MenuItem } from './MessageMenu';
 import { QUICK_REACTIONS } from './emoji';
 import { RichText } from './RichText';
+import { PollView } from './ChatExtras';
 import { parseRich, plainText } from './rich';
 
 export interface MessageFlags {
@@ -14,6 +15,8 @@ export interface MessageFlags {
   canModerate: boolean;
   /** rendering inside a thread panel: no thread button */
   inThread?: boolean;
+  /** may pin and unpin (moderators in a server, everybody in a conversation) */
+  canPin?: boolean;
 }
 
 export interface MessageActions {
@@ -32,6 +35,9 @@ export interface MessageActions {
   onImage: (a: Attachment) => void;
   onRetry: (m: Msg) => void;
   onDiscard: (m: Msg) => void;
+  onPin: (m: Msg) => void;
+  onVote: (m: Msg, options: number[]) => void;
+  onClosePoll: (m: Msg) => void;
 }
 
 interface Props {
@@ -127,7 +133,8 @@ export function MessageItem({ m, compact, meId, meUsername, authorName, knownUse
   if (flags.canSend) items.push({ key: 'reply', label: t('chat.reply'), onSelect: () => actions.onReply(m) });
   if (flags.canThread && !flags.inThread && !m.thread) items.push({ key: 'thread', label: t('chat.startThread'), onSelect: () => actions.onOpenThread(m) });
   if (m.thread && !flags.inThread) items.push({ key: 'open-thread', label: t('chat.openThread'), onSelect: () => actions.onOpenThread(m) });
-  if (mine && flags.canSend && opened) items.push({ key: 'edit', label: t('chat.edit'), onSelect: () => actions.onStartEdit(m) });
+  if (flags.canPin && !flags.inThread && !m.threadId) items.push({ key: 'pin', label: m.pinnedAt ? t('pins.unpin') : t('pins.pin'), onSelect: () => actions.onPin(m) });
+  if (mine && flags.canSend && opened && !m.poll) items.push({ key: 'edit', label: t('chat.edit'), onSelect: () => actions.onStartEdit(m) });
   if (m.content) items.push({ key: 'copy', label: t('chat.copyText'), onSelect: () => actions.onCopy(m) });
   if (mine || flags.canModerate) items.push({ key: 'delete', label: t('chat.delete'), onSelect: () => actions.onDelete(m), danger: true });
   if (!mine) {
@@ -168,6 +175,11 @@ export function MessageItem({ m, compact, meId, meUsername, authorName, knownUse
           <div className="meta">
             <span className="author">{authorName}</span>
             <span className="when">{time}</span>
+            {m.pinnedAt && (
+              <span className="pinned-mark" title={t('pins.pinnedMark')} aria-label={t('pins.pinnedMark')}>
+                📌
+              </span>
+            )}
           </div>
         )}
         {editing ? (
@@ -181,6 +193,9 @@ export function MessageItem({ m, compact, meId, meUsername, authorName, knownUse
               {m.editedAt && <span className="edited">({t('chat.edited')})</span>}
             </div>
           )
+        )}
+        {m.poll && !editing && (
+          <PollView m={m} canVote={settled} canClose={settled && (mine || flags.canModerate)} onVote={(o) => actions.onVote(m, o)} onClose={() => actions.onClosePoll(m)} />
         )}
         {m.attachments.length > 0 && (
           <div className="attachments">
@@ -249,7 +264,7 @@ export function MessageItem({ m, compact, meId, meUsername, authorName, knownUse
           )}
           {flags.canSend && <button onClick={() => actions.onReply(m)}>{t('chat.reply')}</button>}
           {flags.canThread && !flags.inThread && !m.thread && <button onClick={() => actions.onOpenThread(m)}>{t('chat.startThread')}</button>}
-          {mine && flags.canSend && opened && <button onClick={() => actions.onStartEdit(m)}>{t('chat.edit')}</button>}
+          {mine && flags.canSend && opened && !m.poll && <button onClick={() => actions.onStartEdit(m)}>{t('chat.edit')}</button>}
           {(mine || flags.canModerate) && <button onClick={() => actions.onDelete(m)}>{t('chat.delete')}</button>}
           {!mine && opened && <button onClick={() => actions.onReport(m)}>{t('chat.report')}</button>}
           <button onClick={(e) => openMenu(e.currentTarget)} aria-label={t('chat.more')} title={t('chat.more')} aria-haspopup="menu">

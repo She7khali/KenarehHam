@@ -9,6 +9,7 @@ import { readBackupStatus } from './backup-status';
 import { hit } from '../security/rate-limit';
 import { verifyTotp } from '../security/totp';
 import { openReportCount } from './reports';
+import { SHARE_FPS, SHARE_RESOLUTIONS, shareLimit } from './voice';
 
 type Actor = User;
 
@@ -244,6 +245,9 @@ export async function getAdminSettings(ctx: AppContext) {
     dmRequiresFriends: await getSetting<boolean>(ctx.db, 'dm_requires_friends', true),
     /** people allowed in one voice room or call at the same time */
     voiceMaxParticipants: await getSetting<number>(ctx.db, 'voice_max_participants', 25),
+    /** the most a screen share may use (resolution and frame rate) */
+    shareMaxResolution: (await shareLimit(ctx)).resolution,
+    shareMaxFps: (await shareLimit(ctx)).fps,
     /** web push notifications (they pass through the browser vendors' push services, with empty messages) */
     pushEnabled: await getSetting<boolean>(ctx.db, 'push_enabled', true),
     /** is a LiveKit server configured for this API? */
@@ -260,6 +264,8 @@ export interface SettingsPatch {
   scanUploads?: boolean;
   dmRequiresFriends?: boolean;
   voiceMaxParticipants?: number;
+  shareMaxResolution?: string;
+  shareMaxFps?: number;
   pushEnabled?: boolean;
   retentionMaxDays?: number | null;
 }
@@ -277,6 +283,14 @@ export async function updateAdminSettings(ctx: AppContext, actor: Actor, input: 
   if (input.voiceMaxParticipants !== undefined) {
     if (!Number.isInteger(input.voiceMaxParticipants) || input.voiceMaxParticipants < 2 || input.voiceMaxParticipants > 100) throw badRequest('validation', 'A room holds 2 to 100 people.');
     changes.voice_max_participants = input.voiceMaxParticipants;
+  }
+  if (input.shareMaxResolution !== undefined) {
+    if (!(SHARE_RESOLUTIONS as readonly string[]).includes(input.shareMaxResolution)) throw badRequest('validation', 'Unknown screen-share resolution.');
+    changes.share_max_resolution = input.shareMaxResolution === 'max' ? 0 : Number(input.shareMaxResolution);
+  }
+  if (input.shareMaxFps !== undefined) {
+    if (!(SHARE_FPS as readonly number[]).includes(input.shareMaxFps)) throw badRequest('validation', 'Screen-share frame rate must be 5, 15, 24, 30 or 60.');
+    changes.share_max_fps = input.shareMaxFps;
   }
   if (input.retentionMaxDays !== undefined) {
     if (input.retentionMaxDays !== null && (!Number.isInteger(input.retentionMaxDays) || input.retentionMaxDays < 1 || input.retentionMaxDays > 3650)) {

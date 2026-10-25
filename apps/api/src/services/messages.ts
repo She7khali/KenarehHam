@@ -2,7 +2,7 @@ import { and, count, desc, eq, inArray, isNull, lt, max, sql } from 'drizzle-orm
 import { Permission, has } from '@kenareham/shared';
 import type { AppContext } from '../context';
 import type { Db } from '../db/client';
-import { messageMentions, messageReactions, messages, readStates, searchTokens, serverMembers, threads, users, type Message } from '../db/schema';
+import { messageMentions, messageReactions, messages, polls, readStates, searchTokens, serverMembers, threads, users, type Message } from '../db/schema';
 import { HttpError, badRequest, forbidden, notFound } from '../lib/errors';
 import { MAX_MESSAGE_CHARS, extractMentions, searchWords, snippet } from '../lib/content';
 import { newId } from '../lib/ids';
@@ -12,6 +12,7 @@ import * as push from './push';
 import { afterDmMessage, assertDmWritable } from './dms';
 import { attachmentIdsOf, attachmentsByMessage, claimAttachments, removeBlobs, type AttachmentDto } from './attachments';
 import { isSealed } from './e2ee';
+import { checkPoll, insertPoll, pollsFor, type PollDto, type PollInput } from './polls';
 
 export { MAX_MESSAGE_CHARS };
 
@@ -33,6 +34,10 @@ export interface MessageDto {
   mentions: { userIds: string[]; everyone: boolean };
   /** present on messages that started a thread */
   thread: { id: string; name: string; replyCount: number; lastReplyAt: string | null } | null;
+  /** pinned to the channel: when (null when not pinned) */
+  pinnedAt: string | null;
+  /** present on polls: the message text is the question */
+  poll?: PollDto;
 }
 
 /** what a browser sends in an end-to-end encrypted conversation instead of `content` */
@@ -48,6 +53,8 @@ export interface SendInput {
   replyToId?: string | null;
   threadId?: string | null;
   attachmentIds?: string[];
+  /** makes the message a poll (its text is the question) */
+  poll?: PollInput;
 }
 
 function cleanContent(raw: string | undefined, hasAttachments: boolean): string {
@@ -83,7 +90,7 @@ export async function toDtos(ctx: AppContext, rows: Message[], viewerId: string 
   const authorById = new Map(authors.map((a) => [a.id, a]));
   const replyById = new Map(replyRows.map((r) => [r.id, r]));
 
-  const [atts, reactionRows, mentionRows, threadRows] = await Promise.all([
+  const [atts, reactionRows, mentionRows, threadRows, pollById] = await Promise.all([
     attachmentsByMessage(ctx, ids),
     ctx.db
       .select({
@@ -98,6 +105,7 @@ export async function toDtos(ctx: AppContext, rows: Message[], viewerId: string 
       .orderBy(sql`min(${messageReactions.createdAt})`),
     ctx.db.select().from(messageMentions).where(inArray(messageMentions.messageId, ids)),
     ctx.db.select().from(threads).where(inArray(threads.parentMessageId, ids)),
+    pollsFor(ctx, ids, viewerId),
   ]);
 
   const threadStats = threadRows.length
@@ -134,6 +142,8 @@ export async function toDtos(ctx: AppContext, rows: Message[], viewerId: string 
       reactions: reactionRows.filter((x) => x.messageId === r.id).map((x) => ({ emoji: x.emoji, count: Number(x.n), me: viewerId !== null && !!x.mine })),
       mentions: { userIds: mentionRows.filter((m) => m.messageId === r.id).map((m) => m.userId), everyone: r.mentionEveryone },
       thread: t ? { id: t.id, name: t.name, replyCount: Number(stat?.n ?? 0), lastReplyAt: stat?.last ? new Date(stat.last).toISOString() : null } : null,
+      pinnedAt: r.pinnedAt?.toISOString() ?? null,
+      ...(pollById.has(r.id) ? { poll: pollById.get(r.id)! } : {}),
     };
   });
 }
@@ -238,8 +248,11 @@ export async function sendMessage(ctx: AppContext, userId: string, channelId: st
   const attachmentIds = [...new Set(input.attachmentIds ?? [])];
   if (attachmentIds.length > 10) throw badRequest('too_many_attachments', 'At most 10 files per message.');
   if (attachmentIds.length > 0) requirePerm(access.perms, Permission.AttachFiles);
+  if (input.poll && access.channel.encryptionMode === 'e2ee') throw badRequest('e2ee_no_polls', 'Polls are not available in end-to-end encrypted conversations (the server would see the answers).');
+  if (input.poll && attachmentIds.length > 0) throw badRequest('poll_no_files', 'A poll cannot carry files.');
   const sealed = checkE2ee(access, input.e2ee, input.content, attachmentIds.length);
   const content = sealed ? '' : cleanContent(input.content, attachmentIds.length > 0);
+  const poll = input.poll ? checkPoll(content, input.poll) : null;
   await hit(ctx.kv, `msg:${userId}`, 10, 10); // 10 messages / 10 s per user
 
   let threadId: string | null = null;
@@ -275,6 +288,7 @@ export async function sendMessage(ctx: AppContext, userId: string, channelId: st
       })
       .returning();
     if (!sealed) await indexMessage(ctx, tx as unknown as Db, channelId, id, content);
+    if (poll) await insertPoll(ctx, tx as unknown as Db, id, poll);
     if (mentioned.length) await tx.insert(messageMentions).values(mentioned.map((uid) => ({ messageId: id, userId: uid })));
     await claimAttachments(tx as unknown as Db, userId, channelId, attachmentIds, id);
     return r;
@@ -304,6 +318,8 @@ export async function editMessage(ctx: AppContext, userId: string, messageId: st
   });
   if (row.authorId !== userId) throw forbidden('not_author', 'You can only edit your own messages.');
   requirePerm(access.perms, Permission.SendMessages);
+  // a changed question would change what people already voted on
+  if ((await ctx.db.select({ id: polls.messageId }).from(polls).where(eq(polls.messageId, messageId))).length) throw badRequest('poll_no_edit', 'A poll cannot be edited. Close it and start a new one.');
   const hasFiles = (await attachmentIdsOf(ctx, [messageId])).length > 0;
   const sealed = checkE2ee(access, e2eePayload, rawContent, 0);
   const content = sealed ? '' : cleanContent(rawContent, hasFiles);

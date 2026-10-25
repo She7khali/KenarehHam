@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context';
 import * as messages from '../services/messages';
+import * as extras from '../services/message-extras';
 import * as uploads from '../services/uploads';
 import * as reactions from '../services/reactions';
 import * as reports from '../services/reports';
@@ -194,10 +195,14 @@ export function serverRoutes(ctx: AppContext) {
           replyToId: id.nullable().optional(),
           threadId: id.nullable().optional(),
           attachmentIds: z.array(id).max(20).optional(),
+          poll: z
+            .object({ options: z.array(z.string().max(200)).max(20), multi: z.boolean().optional(), hours: z.number().int().nullable().optional() })
+            .optional(),
         })
         .parse(req.body);
       return reply.code(201).send(await messages.sendMessage(ctx, uid(req), sid.parse(req.params).id, body));
     });
+    app.get('/channels/:id/pins', async (req) => extras.listPins(ctx, uid(req), sid.parse(req.params).id));
     app.post('/channels/:id/read', async (req, reply) => {
       const body = z.object({ messageId: id }).parse(req.body);
       await messages.markRead(ctx, uid(req), sid.parse(req.params).id, body.messageId);
@@ -289,6 +294,17 @@ export function serverRoutes(ctx: AppContext) {
     app.delete('/messages/:id', async (req, reply) => {
       await messages.deleteMessage(ctx, uid(req), sid.parse(req.params).id);
       return reply.code(204).send();
+    });
+    app.put('/messages/:id/pin', async (req) => extras.setPinned(ctx, uid(req), sid.parse(req.params).id, true));
+    app.delete('/messages/:id/pin', async (req) => extras.setPinned(ctx, uid(req), sid.parse(req.params).id, false));
+    app.put('/messages/:id/vote', async (req) => {
+      const body = z.object({ options: z.array(z.number().int()).max(20) }).parse(req.body);
+      return extras.vote(ctx, uid(req), sid.parse(req.params).id, body.options);
+    });
+    app.post('/messages/:id/poll/close', async (req) => extras.closePoll(ctx, uid(req), sid.parse(req.params).id));
+    app.put('/servers/:id/me/nickname', async (req) => {
+      const body = z.object({ nickname: z.string().max(200).nullable() }).parse(req.body);
+      return servers.setNickname(ctx, uid(req), sid.parse(req.params).id, body.nickname);
     });
   };
 }

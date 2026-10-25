@@ -12,6 +12,8 @@ import { syncPush } from '../pwa/push';
 import { SocketProvider, useSocket } from '../socket';
 import { VoiceProvider, useVoice } from '../voice/VoiceProvider';
 import { IncomingCall, VoiceDock, VoiceEvents } from '../voice/VoiceUI';
+import type { ShareLimit } from '../voice/callTuning';
+import { SoundEvents } from './SoundEvents';
 import { useDms } from './DmView';
 import { useFriends } from './useFriends';
 import { totalUnread } from './dm';
@@ -31,10 +33,10 @@ const initials = (name: string) => {
 
 export function AppShell() {
   // is a LiveKit server configured? (decides whether voice controls are offered)
-  const cfg = useQuery({ queryKey: ['voice', 'config'], queryFn: () => api.get<{ enabled: boolean }>('/api/voice/config'), staleTime: 5 * 60_000, retry: false });
+  const cfg = useQuery({ queryKey: ['voice', 'config'], queryFn: () => api.get<{ enabled: boolean; shareLimit?: ShareLimit }>('/api/voice/config'), staleTime: 5 * 60_000, retry: false });
   return (
     <SocketProvider>
-      <VoiceProvider enabled={!!cfg.data?.enabled}>
+      <VoiceProvider enabled={!!cfg.data?.enabled} shareLimit={cfg.data?.shareLimit}>
         <Shell />
       </VoiceProvider>
     </SocketProvider>
@@ -201,6 +203,7 @@ function Shell() {
         <VoiceDock />
         <VoiceEvents />
         <IncomingCall />
+        <SoundEvents />
       </div>
       {joinOpen && <CreateJoinModal onClose={() => setJoinOpen(false)} />}
     </NavCtx.Provider>

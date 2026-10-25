@@ -21,6 +21,29 @@ const msg = (id: string, extra: Partial<Msg> = {}): Msg => ({
 const state = (items: Msg[]): State => ({ ...initial, loading: false, items });
 const ME = 'me';
 
+describe('update', () => {
+  it('a broadcast keeps my reactions and my poll answers; my own action\'s answer replaces them', () => {
+    const poll = { options: [{ text: 'a', votes: 1 }], multi: false, closesAt: null, closed: false, voters: 1, myVotes: [0] };
+    const s = state([msg('01', { reactions: [{ emoji: '👍', count: 1, me: true }], poll })]);
+    const broadcast = msg('01', { reactions: [{ emoji: '👍', count: 2, me: false }], poll: { ...poll, voters: 2, myVotes: [], options: [{ text: 'a', votes: 2 }] } });
+    const after = reducer(s, { type: 'update', msg: broadcast });
+    expect(after.items[0].reactions[0].me).toBe(true);
+    expect(after.items[0].poll).toMatchObject({ voters: 2, myVotes: [0] });
+    const mine = reducer(after, { type: 'update', msg: { ...broadcast, poll: { ...broadcast.poll!, myVotes: [] } }, own: true });
+    expect(mine.items[0].poll!.myVotes).toEqual([]);
+  });
+});
+
+describe('refresh (the server answer after showing a feed from memory)', () => {
+  it('replaces what memory showed: edits and deletions while away are taken over, unsent messages stay', () => {
+    const fromMemory = state([msg('01'), msg('02', { content: 'old text' }), msg('03'), msg('~tmp', { pending: true })]);
+    const out = reducer(fromMemory, { type: 'refresh', items: [msg('01'), msg('02', { content: 'edited' }), msg('04')], hasMore: true });
+    expect(out.items.map((m) => m.id)).toEqual(['01', '02', '04', '~tmp']); // 03 was deleted meanwhile
+    expect(out.items[1].content).toBe('edited');
+    expect(out).toMatchObject({ hasMore: true, loading: false, error: null });
+  });
+});
+
 describe('normalize', () => {
   it('sorts real messages by id, drops duplicates, keeps local ones last', () => {
     const out = normalize([msg('03'), msg('~tmp', { pending: true }), msg('01'), msg('02'), msg('02')]);

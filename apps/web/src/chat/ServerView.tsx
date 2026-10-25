@@ -9,6 +9,7 @@ import { useSocket } from '../socket';
 import { useNav } from './AppShell';
 import { ChatView, type JumpRequest } from './ChatView';
 import { CreateChannelModal, InviteModal, MemberModal } from './Modals';
+import { NicknameModal } from './ChatExtras';
 import { ReportDialog, type ReportSubject } from './ReportDialog';
 import { SearchPanel } from './SearchPanel';
 
@@ -93,7 +94,7 @@ export function ServerView() {
   }, [socket, serverId, qc, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [modal, setModal] = useState<null | 'invite' | 'channel' | 'settings'>(null);
+  const [modal, setModal] = useState<null | 'invite' | 'channel' | 'settings' | 'nickname'>(null);
   const [channelParent, setChannelParent] = useState<string | null>(null);
   const [member, setMember] = useState<Member | null>(null);
   const [reporting, setReporting] = useState<ReportSubject | null>(null);
@@ -229,6 +230,9 @@ export function ServerView() {
                   {t('chat.settings')}
                 </button>
               )}
+              <button role="menuitem" onClick={() => { setModal('nickname'); setMenuOpen(false); }}>
+                {t('nickname.title')}
+              </button>
               {!detail.me.isOwner && (
                 <>
                   <hr />
@@ -351,6 +355,9 @@ export function ServerView() {
       </aside>
 
       {modal === 'invite' && <InviteModal serverId={serverId} onClose={() => setModal(null)} />}
+      {modal === 'nickname' && user && (
+        <NicknameModal serverId={serverId} current={members.find((m) => m.userId === user.id)?.nickname ?? null} displayName={user.displayName} onClose={() => setModal(null)} />
+      )}
       {modal === 'channel' && <CreateChannelModal serverId={serverId} detail={detail} parentId={channelParent} onClose={() => setModal(null)} />}
       {modal === 'settings' && (
         <Suspense fallback={null}>

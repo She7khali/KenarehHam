@@ -1,6 +1,13 @@
 # Status
 
-Last updated: 2026-10-25 · Version: **1.4.0** (private, end-to-end encrypted conversations) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+Last updated: 2026-10-25 · Version: **1.5.0** (movie nights, smoother calls, faster chat, polls and pins) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+
+## 1.5.0 summary: movie nights, calls, faster chat, polls and pins (decisions are ADR-088 to ADR-092)
+
+The owner tested a real call on the VPS (it works) and asked for smoother calls, screen-share quality for watching films together, and then an update with a movie-night bundle, faster chat, call comforts and chat features. Built: a screen-share dialog (presets by purpose or resolution and frame rate, film sound without voice processing), full screen, theater view, separate volume for the film and for voices, an admin ceiling for share quality and a live bandwidth estimate; "Reconnecting…", a weak-connection mark, early loading of the call library, 540p on phones; ringtone, message sounds, missed calls, push to talk; instant channel switching and a fallback for networks that block WebSockets; pinned messages, anonymous polls, nicknames.
+
+**Verified:** new tests (API 12: pins, polls, nicknames, the share ceiling and the bandwidth estimate; web 19: share options, limits, push to talk and volume settings, sounds, which channel is on screen, refresh and update of a feed); 17 mutation checks of the server rules (16 caught; the survivor was a redundant check, removed); a real-browser run on the production build with a scripted second person: a poll created in the dialog, voted on, a vote from the other person arriving live while my own choice stays marked, a message pinned from its menu and found through the pins list, a nickname shown in the member list and on messages, the sounds card, the admin ceiling reaching `/voice/config`, the activity figure, a channel shown within 150 ms after switching back while the server was slowed to 2 s, phone width.
+**Not verified:** anything inside a real call (no LiveKit on this PC): the share dialog sending, theater view and tile volume with a real shared screen, push to talk, the ringtone and missed-call notice, reconnecting and the weak-connection mark; the WebSocket fallback on a network that really blocks WebSockets; the 0008 migration on the real PostgreSQL.
 
 ## 1.4.0 summary: private conversations (decisions are ADR-084 to ADR-087)
 
@@ -79,7 +86,7 @@ Replies, threads, mentions (+ rail badges), reactions, encrypted uploads (image 
 | Server scripts: `setup-server.sh`, `install.sh`, `kenareham.sh` (guide: `docs/INSTALL.md`) | Written and tested: `bash -n`, shellcheck, dry-runs on simulated Ubuntu/Debian/Mint/Rocky, simulation with a fake `docker` (healthy, unhealthy, failed build, slow HTTPS, idempotent re-run, doctor/status/token), `install.sh` run for real. **Not yet run on a real server with real Docker.** |
 | Real Postgres (node-postgres) and real Redis (`RedisKV`) | **Unverified:** only PGlite and MemoryKV were exercised. |
 | CI (lint, test, audit, Trivy) | Written (`.github/workflows/ci.yml`, Dependabot). **Not yet run on a real runner.** |
-| Test totals (1.4.0) | API 434, web 64, shared 24 = **522**; `-r lint`, `-r test` clean. |
+| Test totals (1.5.0) | API 446, web 77, shared 24 = **547**; `-r lint`, `-r test` clean. |
 | M4 direct messages (API + web) | Done. **Verified:** 35 new API tests (privacy, blocking, groups, reports, retention, live events; the stranger-access and block checks were mutation-tested), 6 web tests, and a browser run with scripted users: start from a member profile, live messages and rail badge, group creation, owner controls, block/unblock with retry, report -> admin queue (labelled "Direct message"), Persian RTL, phone layout. |
 | M3 rich chat (API): replies, threads, reactions, mentions, uploads, ClamAV client, search, reports, retention jobs | Done. **Verified:** 208 API tests (PGlite, fake clamd, real WebSocket clients). `apps/worker` is not needed yet: jobs run inside the API (ADR-046). |
 | M3 rich chat (web) | Done. **Verified:** 27 web tests, type-check, production build (174 kB gzip), manual browser run with a second scripted user (rich text, reply quote, reactions, mention badges, threads, encrypted image upload + lightbox, search + jump, report + admin queue, Persian RTL). |
@@ -92,6 +99,7 @@ Replies, threads, mentions (+ rail badges), reactions, encrypted uploads (image 
 | 1.2.2 Caddy fix | Done, see the 1.2.2 summary above. |
 | 1.3.0 reporting and statistics | Done, see the 1.3.0 summary above. |
 | 1.4.0 private (end-to-end encrypted) conversations | Done, see the 1.4.0 summary above. |
+| 1.5.0 movie nights, calls, faster chat, polls and pins | Done, see the 1.5.0 summary above. |
 
 Manual browser run that passed (M2, embedded DB): setup -> create server through the UI -> send message -> second user (script: register with referral code, join by invite, WebSocket) -> live member list + presence -> live message, edit ("(edited)") and delete -> typing indicator -> create channel through the UI -> unread dot while viewing another channel, cleared on open -> role created and a channel made read-only for @everyone through the settings UI, then confirmed enforced by the API (403 for the member, read access kept) -> Persian RTL layout -> light theme -> phone layout with drawer. Bugs found this way and fixed: presence set caused an infinite render loop; mobile drawer left a strip over the chat.
 
@@ -129,6 +137,8 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 - Digest-pinned images (Dependabot can maintain them).
 
 ## Known issues / unverified
+
+- 1.5.0: polls are anonymous in the app, but the database records who chose what (needed to change or take back a vote; deleted with the account). The screen-share ceiling is enforced by the app, so a modified app could ignore it. Volume sliders may be ignored by phones and iPads (they use the device volume). Sounds play only while the app is open and after the person has clicked or typed on the page once (browser rule). The channel memory is per tab and holds 30 channels of 100 messages.
 
 - Screen sharing (ADR-089): quality is chosen by the person sharing; each viewer downloads the full bitrate (about 5 Mbit/s per viewer at 1080p/30, up to 12), with no platform-wide cap yet; watch the VPS's outgoing bandwidth on a movie night. Sound can only be shared from a tab or the whole screen (macOS: tabs only); phones cannot share. Viewers cannot set the film's volume apart from people's voices yet. The new options are type-checked and unit-tested; **not yet run in a real call**.
 

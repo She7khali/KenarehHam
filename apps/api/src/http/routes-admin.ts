@@ -217,6 +217,8 @@ export function adminRoutes(ctx: AppContext) {
           scanUploads: z.boolean().optional(),
           dmRequiresFriends: z.boolean().optional(),
           voiceMaxParticipants: z.number().int().optional(),
+          shareMaxResolution: z.string().max(10).optional(),
+          shareMaxFps: z.number().int().optional(),
           pushEnabled: z.boolean().optional(),
           retentionMaxDays: z.number().int().nullable().optional(),
         })

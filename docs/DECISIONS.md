@@ -434,3 +434,19 @@ Answers given by the owner after M1. Where the owner's wording was open to inter
 **Decision:** a dialog before sharing with presets named by purpose (movie 1080p/30, fast motion 1080p/60, text 1080p/15 sharp) and a custom choice of resolution (720p, 1080p, 1440p, screen up to 4K) and frame rate (5, 15, 24, 30, 60), plus whether to send sound. Bitrate follows pixels x frame rate (0.08 bit per pixel and frame, 0.8 to 12 Mbit/s). Motion presets keep the frame rate under congestion (`maintain-framerate`), text keeps resolution. Shared sound is 128 kbit/s stereo with echo cancellation, noise suppression, gain control, DTX and RED off. The half-size simulcast layer LiveKit adds lets weak viewers follow; full screen gets the sharp layer. Choosing is per person and remembered in their browser.
 **Trade-offs:** each viewer downloads the full bitrate from the server (10 people watching 1080p/30 is about 50 Mbit/s out of the VPS); there is no platform-wide cap yet. Phones cannot share a screen from a browser. Browsers only offer sound for a tab or the whole screen (Windows/ChromeOS; macOS: tabs only), not for one app window.
 **Rejected:** a server-side quality cap now (the owner asked for choice; a cap can be added as a platform setting if bandwidth becomes a problem), changing quality while sharing without asking again (the browser has to ask which screen again for most changes).
+
+## ADR-090: Movie-night bundle: per-viewer volume, theater view, a site-wide ceiling (2026-10-25)
+
+**Decision:** each viewer sets the volume of shared sound apart from voices (HTML media volume per audio element, by LiveKit track source); theater view is a layout switch, not a different room; the administrators set the highest share resolution and frame rate, the app clamps what it sends and says why, and the admin page estimates what shares make the server send from the bitrates the apps report.
+**Trade-offs:** the ceiling and the estimate trust the app (a modified app could send more or report less; LiveKit itself has no per-track bitrate cap to enforce it); phones may ignore element volume.
+**Rejected:** measuring real egress from LiveKit (needs LiveKit's metrics endpoint wired into the API: more moving parts on the server).
+
+## ADR-091: Chat speed: memory per tab, and a polling fallback (2026-10-25)
+
+**Decision:** recently opened feeds are kept in memory (30 x 100 messages), shown instantly and replaced by the server's page; never written to disk (privacy; end-to-end ciphertext stays ciphertext in it), emptied on sign-out. Socket.IO falls back to long-polling when WebSockets fail.
+**Rejected:** IndexedDB message cache (survives the tab: would keep other people's messages on shared devices), a service-worker API cache (ADR-062 keeps API data out of the worker).
+
+## ADR-092: Polls, pins, nicknames, sounds, push to talk (2026-10-25)
+
+**Decision:** a poll is a message (the question is its text, so replies, mentions, notifications, reports and deletion work unchanged) with sealed answers; votes are anonymous in the app (counts and the viewer's own choice only) but stored per person so a vote can be changed, and deleted with the account; no polls in end-to-end conversations; no editing a poll. Pins: moderators in servers, anybody in conversations, 50 per channel, thread replies not pinnable. Nicknames: each member sets their own (no moderator override yet). Sounds and ringing are generated in the browser (no files, nothing fetched) and are per-device preferences. Push to talk mutes the actual microphone between presses while the person's "muted" state (what others see in the room list) stays as they chose it, so pressing the key does not announce anything to the server.
+**Rejected:** fully anonymous votes without per-person rows (one person could vote many times), polls in private conversations with plaintext answers on the server (would break the promise of ADR-084).

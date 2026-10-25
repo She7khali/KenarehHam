@@ -205,6 +205,10 @@ export interface Msg {
   thread: { id: string; name: string; replyCount: number; lastReplyAt: string | null } | null;
   /** end-to-end encrypted: `content` is empty, the text is in the ciphertext */
   e2ee?: { epoch: number; ciphertext: string };
+  /** pinned to the channel: since when */
+  pinnedAt?: string | null;
+  /** a poll: `content` is the question; votes are counted anonymously, `myVotes` is only mine (empty in broadcasts) */
+  poll?: { options: Array<{ text: string; votes: number }>; multi: boolean; closesAt: string | null; closed: boolean; voters: number; myVotes: number[] };
   /** client-only state for optimistic sends */
   pending?: boolean;
   failed?: boolean;

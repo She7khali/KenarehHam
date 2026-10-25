@@ -110,3 +110,60 @@ export function captureEnv(): { coarsePointer: boolean; width: number } {
   }
   return { coarsePointer: coarse, width: window.innerWidth };
 }
+
+// ---------------------------------------------------------------------------
+// the administrators' ceiling for screen sharing
+// ---------------------------------------------------------------------------
+
+export interface ShareLimit {
+  resolution: ShareResolution;
+  fps: number;
+}
+export const NO_SHARE_LIMIT: ShareLimit = { resolution: 'max', fps: 60 };
+
+const rank = (r: ShareResolution) => SHARE_RESOLUTIONS.indexOf(r);
+export const resolutionAllowed = (r: ShareResolution, limit: ShareLimit) => rank(r) <= rank(limit.resolution);
+export const fpsAllowed = (f: number, limit: ShareLimit) => f <= limit.fps;
+
+/** Settings brought within the ceiling (a preset above it keeps its purpose but uses the highest allowed values). */
+export function clampShare(s: ShareSettings, limit: ShareLimit): ShareSettings {
+  const resolution = resolutionAllowed(s.resolution, limit) ? s.resolution : limit.resolution;
+  const fps = fpsAllowed(s.fps, limit) ? s.fps : Math.max(...SHARE_FRAMERATES.filter((f) => f <= limit.fps), SHARE_FRAMERATES[0]);
+  return { ...s, resolution, fps };
+}
+
+// ---------------------------------------------------------------------------
+// push to talk and volumes
+// ---------------------------------------------------------------------------
+
+export interface Ptt {
+  enabled: boolean;
+  /** KeyboardEvent.code of the key to hold */
+  key: string;
+}
+export const DEFAULT_PTT: Ptt = { enabled: false, key: 'KeyV' };
+
+export function normalizePtt(v: unknown): Ptt {
+  const o = (v && typeof v === 'object' ? v : {}) as Partial<Ptt>;
+  return { enabled: o.enabled === true, key: typeof o.key === 'string' && /^[A-Za-z0-9]{2,20}$/.test(o.key) ? o.key : DEFAULT_PTT.key };
+}
+
+/** "KeyV" -> "V", "Digit1" -> "1", "Space" -> "Space", "F4" -> "F4". */
+export function keyLabel(code: string): string {
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  return code.replace(/^(Numpad)/, 'Num ').replace(/(Left|Right)$/, ' $1');
+}
+
+/** 0 to 1 for each kind of sound (browsers cannot play louder than 1). */
+export interface Volumes {
+  voices: number;
+  share: number;
+}
+export const DEFAULT_VOLUMES: Volumes = { voices: 1, share: 1 };
+
+export function normalizeVolumes(v: unknown): Volumes {
+  const o = (v && typeof v === 'object' ? v : {}) as Partial<Volumes>;
+  const one = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : d);
+  return { voices: one(o.voices, 1), share: one(o.share, 1) };
+}

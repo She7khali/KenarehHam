@@ -1,7 +1,7 @@
 import { and, eq, or } from 'drizzle-orm';
 import { writeAudit } from '../audit';
 import type { AppContext } from '../context';
-import { channels, dmParticipants, friendships, messageMentions, messageReactions, messages, passwordResets, readStates, serverMembers, servers, userBlocks, users, type User } from '../db/schema';
+import { channels, dmParticipants, friendships, messageMentions, messageReactions, messages, passwordResets, pollVotes, readStates, serverMembers, servers, userBlocks, users, type User } from '../db/schema';
 import { badRequest, conflict, forbidden, unauthorized } from '../lib/errors';
 import { hit } from '../security/rate-limit';
 import { verifyTotp } from '../security/totp';
@@ -70,6 +70,7 @@ export async function deleteAccount(
     await tx.delete(passwordResets).where(eq(passwordResets.userId, user.id));
     await tx.delete(messageReactions).where(eq(messageReactions.userId, user.id));
     await tx.delete(messageMentions).where(eq(messageMentions.userId, user.id));
+    await tx.delete(pollVotes).where(eq(pollVotes.userId, user.id)); // a vote is a personal choice: it goes with the account
     await tx
       .update(users)
       .set({

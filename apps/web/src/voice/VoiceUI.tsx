@@ -6,7 +6,20 @@ import type { Track } from 'livekit-client';
 import { api } from '../api';
 import { Alert, Modal, useErrorText } from '../components/ui';
 import { useSocket } from '../socket';
-import { SHARE_FRAMERATES, SHARE_PRESETS, SHARE_RESOLUTIONS, normalizeShare, shareBitrate, type SharePreset, type ShareSettings } from './callTuning';
+import {
+  SHARE_FRAMERATES,
+  SHARE_PRESETS,
+  SHARE_RESOLUTIONS,
+  clampShare,
+  fpsAllowed,
+  keyLabel,
+  normalizeShare,
+  resolutionAllowed,
+  shareBitrate,
+  type SharePreset,
+  type ShareSettings,
+} from './callTuning';
+import { ring as startRing, readSounds } from '../sounds';
 import { preloadVoice, useVoice, type DeviceKind, type Tile, type VoiceTarget } from './VoiceProvider';
 
 /** Start loading the call library when a call looks likely (pointing at Join, opening a voice channel, ringing). */
@@ -82,6 +95,7 @@ function TrackVideo({ track, mirror }: { track: Track; mirror?: boolean }) {
 
 function TileView({ tile, extra, onMenu }: { tile: Tile; extra?: RoomPerson; onMenu?: () => void }) {
   const { t } = useTranslation();
+  const v = useVoice();
   const ref = useRef<HTMLDivElement>(null);
   const video = tile.screen ?? tile.camera;
   // full screen also makes LiveKit send the sharpest layer (it picks the layer by the size the video is shown at)
@@ -112,6 +126,12 @@ function TileView({ tile, extra, onMenu }: { tile: Tile; extra?: RoomPerson; onM
         {tile.name}
         {tile.isLocal && <span className="muted"> ({t('voice.you')})</span>}
       </div>
+      {tile.screen && !tile.isLocal && (
+        <label className="voice-tile-volume" title={t('voice.shareVolume')} onDoubleClick={(e) => e.stopPropagation()}>
+          <span aria-hidden>🔊</span>
+          <input type="range" min={0} max={100} value={Math.round(v.volumes.share * 100)} aria-label={t('voice.shareVolume')} onChange={(e) => v.setVolumes({ ...v.volumes, share: Number(e.target.value) / 100 })} />
+        </label>
+      )}
       {video && (
         <button className="voice-tile-full small ghost" onClick={fullscreen} aria-label={t('voice.fullscreen', { name: tile.name })} title={t('voice.fullscreen', { name: tile.name })}>
           ⛶
@@ -135,8 +155,11 @@ export function ShareModal({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const v = useVoice();
   const [s, setS] = useState<ShareSettings>(v.shareSettings);
+  const limit = v.shareLimit;
+  const limited = limit.resolution !== 'max' || limit.fps < 60;
   const pick = (preset: SharePreset) => setS((cur) => (preset === 'custom' ? { ...cur, preset } : { preset, ...SHARE_PRESETS[preset], audio: cur.audio }));
-  const mbps = (shareBitrate(s.resolution, s.fps) / 1_000_000).toFixed(1);
+  const used = clampShare(s, limit); // what will really be sent
+  const mbps = (shareBitrate(used.resolution, used.fps) / 1_000_000).toFixed(1);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     onClose();
@@ -152,7 +175,12 @@ export function ShareModal({ onClose }: { onClose: () => void }) {
               <input type="radio" name="share-preset" checked={s.preset === p} onChange={() => pick(p)} />
               <span>
                 {t(`voice.sharePreset.${p}`)}
-                {p !== 'custom' && <span className="muted small"> · {t('voice.shareSpec', { res: t(`voice.shareRes.${SHARE_PRESETS[p].resolution}`), fps: SHARE_PRESETS[p].fps })}</span>}
+                {p !== 'custom' && (
+                  <span className="muted small">
+                    {' '}
+                    · {t('voice.shareSpec', { res: t(`voice.shareRes.${clampShare({ ...s, ...SHARE_PRESETS[p] }, limit).resolution}`), fps: clampShare({ ...s, ...SHARE_PRESETS[p] }, limit).fps })}
+                  </span>
+                )}
               </span>
             </label>
           ))}
@@ -163,7 +191,7 @@ export function ShareModal({ onClose }: { onClose: () => void }) {
               <span>{t('voice.shareResolution')}</span>
               <select value={s.resolution} onChange={(e) => setS({ ...s, resolution: e.target.value as ShareSettings['resolution'] })}>
                 {SHARE_RESOLUTIONS.map((r) => (
-                  <option key={r} value={r}>
+                  <option key={r} value={r} disabled={!resolutionAllowed(r, limit)}>
                     {t(`voice.shareRes.${r}`)}
                   </option>
                 ))}
@@ -173,7 +201,7 @@ export function ShareModal({ onClose }: { onClose: () => void }) {
               <span>{t('voice.shareFps')}</span>
               <select value={s.fps} onChange={(e) => setS({ ...s, fps: Number(e.target.value) })}>
                 {SHARE_FRAMERATES.map((f) => (
-                  <option key={f} value={f}>
+                  <option key={f} value={f} disabled={!fpsAllowed(f, limit)}>
                     {t('voice.fps', { n: f })}
                   </option>
                 ))}
@@ -193,6 +221,11 @@ export function ShareModal({ onClose }: { onClose: () => void }) {
           <span>{t('voice.shareAudio')}</span>
         </label>
         {s.audio && <p className="muted small" style={{ margin: 0 }}>{t('voice.shareAudioHint')}</p>}
+        {limited && (
+          <p className="muted small" style={{ margin: 0 }}>
+            {t('voice.shareLimited', { res: t(`voice.shareRes.${limit.resolution}`), fps: limit.fps })}
+          </p>
+        )}
         <p className="muted small" style={{ margin: 0 }}>
           {t('voice.shareBandwidth', { mbps })}
         </p>
@@ -214,6 +247,24 @@ export function VoiceControls({ onDevices }: { onDevices: () => void }) {
       <button className={v.muted ? 'off' : ''} aria-pressed={v.muted} onClick={v.toggleMute} disabled={v.status !== 'connected' || (micBlocked && v.muted)} title={micBlocked ? (v.serverMuted ? t('voice.serverMuted') : t('voice.listenOnly')) : v.muted ? t('voice.unmute') : t('voice.mute')} aria-label={v.muted ? t('voice.unmute') : t('voice.mute')}>
         {v.muted ? '🔇' : '🎤'}
       </button>
+      {v.ptt.enabled && !v.muted && (
+        <button
+          className={`ptt${v.talking ? ' on' : ''}`}
+          aria-pressed={v.talking}
+          disabled={v.status !== 'connected' || micBlocked}
+          title={t('voice.pttHold', { key: keyLabel(v.ptt.key) })}
+          aria-label={t('voice.pttHold', { key: keyLabel(v.ptt.key) })}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            v.talk(true);
+          }}
+          onPointerUp={() => v.talk(false)}
+          onPointerCancel={() => v.talk(false)}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          🎙 {v.talking ? t('voice.pttTalking') : keyLabel(v.ptt.key)}
+        </button>
+      )}
       <button className={v.deafened ? 'off' : ''} aria-pressed={v.deafened} onClick={v.toggleDeafen} disabled={v.status !== 'connected'} title={v.deafened ? t('voice.undeafen') : t('voice.deafen')} aria-label={v.deafened ? t('voice.undeafen') : t('voice.deafen')}>
         🎧
       </button>
@@ -237,6 +288,27 @@ export function VoiceControls({ onDevices }: { onDevices: () => void }) {
 export function DeviceModal({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const v = useVoice();
+  const [capturing, setCapturing] = useState(false);
+  // choosing the push-to-talk key: the next key pressed (Escape cancels)
+  useEffect(() => {
+    if (!capturing) return;
+    const pick = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setCapturing(false);
+      if (e.code !== 'Escape') v.setPtt({ ...v.ptt, key: e.code });
+    };
+    window.addEventListener('keydown', pick, true);
+    return () => window.removeEventListener('keydown', pick, true);
+  }, [capturing]); // eslint-disable-line react-hooks/exhaustive-deps
+  const slider = (key: 'voices' | 'share', label: string) => (
+    <label className="field" key={key}>
+      <span>
+        {label} · {Math.round(v.volumes[key] * 100)}%
+      </span>
+      <input type="range" min={0} max={100} value={Math.round(v.volumes[key] * 100)} onChange={(e) => v.setVolumes({ ...v.volumes, [key]: Number(e.target.value) / 100 })} />
+    </label>
+  );
   useEffect(() => void v.refreshDevices(), []); // eslint-disable-line react-hooks/exhaustive-deps
   const row = (kind: DeviceKind, label: string) => (
     <label className="field" key={kind}>
@@ -257,6 +329,24 @@ export function DeviceModal({ onClose }: { onClose: () => void }) {
       {row('audioinput', t('voice.microphone'))}
       {row('audiooutput', t('voice.speakers'))}
       {row('videoinput', t('voice.cameraDevice'))}
+      <h3>{t('voice.volumeTitle')}</h3>
+      {slider('voices', t('voice.volumeVoices'))}
+      {slider('share', t('voice.volumeShare'))}
+      <p className="muted small">{t('voice.volumeHint')}</p>
+      <h3>{t('voice.pttTitle')}</h3>
+      <label className="switch">
+        <input type="checkbox" checked={v.ptt.enabled} onChange={(e) => v.setPtt({ ...v.ptt, enabled: e.target.checked })} />
+        <span>{t('voice.pttOn')}</span>
+      </label>
+      {v.ptt.enabled && (
+        <div className="row">
+          <span className="small">{t('voice.pttKey')}</span>
+          <button type="button" className="small" onClick={() => setCapturing(true)} aria-live="polite">
+            {capturing ? t('voice.pttPress') : keyLabel(v.ptt.key)}
+          </button>
+        </div>
+      )}
+      <p className="muted small">{t('voice.pttHint')}</p>
     </Modal>
   );
 }
@@ -320,8 +410,24 @@ export function VoiceStage({ channelId, canModerate, compact }: { channelId: str
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [devices, setDevices] = useState(false);
+  const [theater, setTheaterState] = useState(() => {
+    try {
+      return localStorage.getItem('kn-theater') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const setTheater = (on: boolean) => {
+    setTheaterState(on);
+    try {
+      localStorage.setItem('kn-theater', on ? 'on' : 'off');
+    } catch {
+      /* private mode */
+    }
+  };
   const extra = new Map((room.data?.participants ?? []).map((p) => [p.id, p]));
   const screens = v.tiles.filter((x) => x.screen);
+  const inTheater = theater && screens.length > 0 && !compact;
   const localId = v.tiles.find((x) => x.isLocal)?.id;
   const mineMuted = localId ? extra.get(localId)?.serverMuted : undefined;
   useEffect(() => {
@@ -341,8 +447,15 @@ export function VoiceStage({ channelId, canModerate, compact }: { channelId: str
   };
 
   return (
-    <div className={`voice-stage${compact ? ' compact' : ''}${screens.length ? ' has-screen' : ''}`}>
+    <div className={`voice-stage${compact ? ' compact' : ''}${screens.length ? ' has-screen' : ''}${inTheater ? ' theater' : ''}`}>
       {error && <Alert>{error}</Alert>}
+      {screens.length > 0 && !compact && (
+        <div className="row end">
+          <button className="small ghost" aria-pressed={theater} onClick={() => setTheater(!theater)}>
+            🎬 {theater ? t('voice.theaterOff') : t('voice.theaterOn')}
+          </button>
+        </div>
+      )}
       {v.status === 'connecting' && <p className="muted center">{t('voice.connecting')}…</p>}
       {v.reconnecting && (
         <p className="muted center" role="status">
@@ -428,6 +541,9 @@ export function IncomingCall() {
   const v = useVoice();
   const nav = useNavigate();
   const [ring, setRing] = useState<Ring | null>(null);
+  const [missed, setMissed] = useState<Ring[]>([]);
+  const answered = useRef(false);
+  const qc = useQueryClient();
 
   useEffect(() => {
     if (!socket) return;
@@ -438,19 +554,61 @@ export function IncomingCall() {
     socket.on('call.incoming', onRing);
     return () => void socket.off('call.incoming', onRing);
   }, [socket]);
+  // ringing: a sound (if wanted), and a missed call when nobody answered before it stopped
   useEffect(() => {
     if (!ring) return;
-    const id = setTimeout(() => setRing(null), 30_000);
-    return () => clearTimeout(id);
-  }, [ring]);
+    answered.current = false;
+    const stopSound = readSounds().calls ? startRing() : () => {};
+    const miss = () => {
+      if (!answered.current) setMissed((m) => [ring, ...m.filter((x) => x.channelId !== ring.channelId)].slice(0, 5));
+      setRing(null);
+    };
+    const id = setTimeout(miss, 30_000);
+    // the caller hung up before anybody answered
+    const onChanged = async (p: { channelId: string }) => {
+      if (p.channelId !== ring.channelId) return;
+      try {
+        const r = await qc.fetchQuery({ queryKey: ['voice', 'room', ring.channelId], queryFn: () => api.get<{ participants: RoomPerson[] }>(`/api/voice/rooms/${ring.channelId}`), staleTime: 0 });
+        if (r.participants.length === 0) miss();
+      } catch {
+        /* keep ringing until the timeout */
+      }
+    };
+    socket?.on('call.changed', onChanged);
+    return () => {
+      stopSound();
+      clearTimeout(id);
+      socket?.off('call.changed', onChanged);
+    };
+  }, [ring]); // eslint-disable-line react-hooks/exhaustive-deps
   // someone else (or I, on another device) picked up: stop ringing
   useEffect(() => {
     if (ring && v.current?.channelId === ring.channelId) setRing(null);
   }, [ring, v.current?.channelId]);
 
-  if (!ring) return null;
+  const callBack = (m: Ring) => {
+    setMissed((list) => list.filter((x) => x.channelId !== m.channelId));
+    nav(`/dm/${m.channelId}`);
+  };
+  if (!ring)
+    return missed.length > 0 ? (
+      <div className="incoming-call missed" role="status">
+        {missed.map((m) => (
+          <div key={m.channelId} className="row">
+            <span className="grow">📵 {t('voice.missed', { name: m.from.displayName })}</span>
+            <button className="small primary" onClick={() => callBack(m)}>
+              {t('voice.open')}
+            </button>
+            <button className="small ghost" aria-label={t('common.close')} onClick={() => setMissed((list) => list.filter((x) => x.channelId !== m.channelId))}>
+              ✕
+            </button>
+          </div>
+        ))}
+      </div>
+    ) : null;
   const accept = async () => {
     const r = ring;
+    answered.current = true;
     setRing(null);
     nav(`/dm/${r.channelId}`);
     await v.join({ channelId: r.channelId, title: r.from.displayName, serverId: null, kind: 'dm' });
@@ -462,7 +620,13 @@ export function IncomingCall() {
         <button className="primary small" onClick={() => void accept()}>
           {t('voice.accept')}
         </button>
-        <button className="small danger" onClick={() => setRing(null)}>
+        <button
+          className="small danger"
+          onClick={() => {
+            answered.current = true; // declined on purpose: not a missed call
+            setRing(null);
+          }}
+        >
           {t('voice.decline')}
         </button>
       </div>

@@ -53,7 +53,7 @@ const record = <T = any>(s: Socket, event: string): T[] => {
 describe('joining a voice channel', () => {
   it('reports that voice is available and the room size', async () => {
     const cfg = json(await w.bob.get('/api/voice/config'));
-    expect(cfg).toEqual({ enabled: true, maxParticipants: 25 });
+    expect(cfg).toEqual({ enabled: true, maxParticipants: 25, shareLimit: { resolution: 'max', fps: 60 } });
   });
 
   it('hands out a short-lived token that carries exactly the rights of the member', async () => {
@@ -174,6 +174,29 @@ describe('who is in a room', () => {
     expect((await join(w.bob)).statusCode).toBe(200); // already inside: refreshing the token is fine
     expect((await w.admin.put('/api/admin/settings', { voiceMaxParticipants: 1 })).statusCode).toBe(400);
     expect(json(await w.admin.get('/api/admin/settings'))).toMatchObject({ voiceMaxParticipants: 2, voiceAvailable: true });
+  });
+
+  it('screen sharing: administrators set the highest quality; the app learns it at config and at join', async () => {
+    expect((await w.bob.put('/api/admin/settings', { shareMaxResolution: '720' })).statusCode).toBe(403);
+    expect((await w.admin.put('/api/admin/settings', { shareMaxResolution: '8k' })).statusCode).toBe(400);
+    expect((await w.admin.put('/api/admin/settings', { shareMaxFps: 120 })).statusCode).toBe(400);
+    expect((await w.admin.put('/api/admin/settings', { shareMaxResolution: '1080', shareMaxFps: 30 })).statusCode).toBe(200);
+    expect(json(await w.admin.get('/api/admin/settings'))).toMatchObject({ shareMaxResolution: '1080', shareMaxFps: 30 });
+    expect(json(await w.bob.get('/api/voice/config')).shareLimit).toEqual({ resolution: '1080', fps: 30 });
+    expect(json(await join(w.bob)).shareLimit).toEqual({ resolution: '1080', fps: 30 });
+    expect((await w.admin.put('/api/admin/settings', { shareMaxResolution: 'max' })).statusCode).toBe(200);
+    expect(json(await w.bob.get('/api/voice/config')).shareLimit).toEqual({ resolution: 'max', fps: 30 });
+  });
+
+  it('screen sharing: the activity page estimates what the shares make the server send', async () => {
+    await join(w.bob);
+    await join(w.carol);
+    await join(w.alice);
+    await state(w.bob, { screen: true, shareKbps: 5000 });
+    await state(w.carol, { video: true, shareKbps: 9000 }); // not sharing: its number is ignored
+    const a = json(await w.admin.get('/api/admin/activity')).voice;
+    expect(a).toMatchObject({ rooms: 1, people: 3, screens: 1, cameras: 1, shareOutMbps: 10 }); // 5 Mbit/s to 2 viewers
+    expect((await state(w.bob, { screen: true, shareKbps: 50_000 })).statusCode).toBe(400);
   });
 
   it('is rate limited', async () => {

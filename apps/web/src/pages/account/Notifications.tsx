@@ -5,6 +5,7 @@ import { api } from '../../api';
 import { Alert, useErrorText } from '../../components/ui';
 import { useInstall } from '../../pwa/install';
 import { browserPushState, disablePush, enablePush, fetchPushConfig } from '../../pwa/push';
+import { chime, readSounds, ring, writeSounds, type SoundPrefs } from '../../sounds';
 
 interface Prefs {
   dm: boolean;
@@ -19,8 +20,50 @@ const KINDS = ['dm', 'mention', 'call', 'friend'] as const;
 export function NotificationsTab() {
   return (
     <div className="stack">
+      <SoundsCard />
       <PushCard />
       <InstallCard />
+    </div>
+  );
+}
+
+/** Sounds in this browser: message chime and the ring for calls (kept on this device only). */
+function SoundsCard() {
+  const { t } = useTranslation();
+  const [p, setP] = useState<SoundPrefs>(readSounds);
+  const save = (next: SoundPrefs) => {
+    setP(next);
+    writeSounds(next);
+  };
+  const tryRing = () => {
+    const stop = ring();
+    setTimeout(stop, 2000);
+  };
+  return (
+    <div className="card stack">
+      <h2>{t('sounds.title')}</h2>
+      <p className="muted small">{t('sounds.help')}</p>
+      <fieldset className="enc-choice">
+        <legend>{t('sounds.messages')}</legend>
+        {(['mentions', 'all', 'off'] as const).map((k) => (
+          <label key={k} className="switch">
+            <input type="radio" name="message-sounds" checked={p.messages === k} onChange={() => save({ ...p, messages: k })} />
+            <span>{t(`sounds.messages_${k}`)}</span>
+          </label>
+        ))}
+      </fieldset>
+      <label className="switch">
+        <input type="checkbox" checked={p.calls} onChange={(e) => save({ ...p, calls: e.target.checked })} />
+        <span>{t('sounds.calls')}</span>
+      </label>
+      <div className="row">
+        <button type="button" className="small" onClick={chime}>
+          {t('sounds.tryMessage')}
+        </button>
+        <button type="button" className="small" onClick={tryRing}>
+          {t('sounds.tryRing')}
+        </button>
+      </div>
     </div>
   );
 }

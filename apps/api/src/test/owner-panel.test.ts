@@ -87,7 +87,7 @@ describe('live activity', () => {
   it('counts people online and live voice rooms, and the days of the last two weeks', async () => {
     const before = json(await w.admin.get('/api/admin/activity'));
     expect(before.onlineNow).toBe(0);
-    expect(before.voice).toEqual({ rooms: 0, people: 0, calls: 0 });
+    expect(before.voice).toEqual({ rooms: 0, people: 0, calls: 0, screens: 0, cameras: 0, shareOutMbps: 0 });
     expect(before.days).toHaveLength(14);
 
     await connect(w.alice);
@@ -102,7 +102,7 @@ describe('live activity', () => {
 
     const now = json(await w.admin.get('/api/admin/activity'));
     expect(now.onlineNow).toBe(2);
-    expect(now.voice).toEqual({ rooms: 1, people: 1, calls: 0 });
+    expect(now.voice).toEqual({ rooms: 1, people: 1, calls: 0, screens: 0, cameras: 0, shareOutMbps: 0 });
     const today = now.days[now.days.length - 1];
     expect(today.messages).toBe(1);
     expect(today.newAccounts).toBeGreaterThanOrEqual(4); // owner, alice, bob, carol

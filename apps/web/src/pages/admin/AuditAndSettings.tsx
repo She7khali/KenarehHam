@@ -85,6 +85,8 @@ interface PlatformSettings {
   scanUploads: boolean;
   dmRequiresFriends: boolean;
   voiceMaxParticipants: number;
+  shareMaxResolution: '720' | '1080' | '1440' | 'max';
+  shareMaxFps: number;
   pushEnabled: boolean;
   voiceAvailable: boolean;
   retentionMaxDays: number | null;
@@ -161,6 +163,30 @@ export function SettingsPage() {
             {t('common.save')}
           </button>
         </div>
+        <h3>{t('admin.settings.shareTitle')}</h3>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <label className="small muted" htmlFor="share-res">
+            {t('admin.settings.shareRes')}
+          </label>
+          <select id="share-res" value={s?.shareMaxResolution ?? 'max'} disabled={!s || save.isPending} onChange={(e) => save.mutate({ shareMaxResolution: e.target.value as PlatformSettings['shareMaxResolution'] })}>
+            {(['720', '1080', '1440', 'max'] as const).map((r) => (
+              <option key={r} value={r}>
+                {t(`voice.shareRes.${r}`)}
+              </option>
+            ))}
+          </select>
+          <label className="small muted" htmlFor="share-fps">
+            {t('admin.settings.shareFps')}
+          </label>
+          <select id="share-fps" value={s?.shareMaxFps ?? 60} disabled={!s || save.isPending} onChange={(e) => save.mutate({ shareMaxFps: Number(e.target.value) })}>
+            {[5, 15, 24, 30, 60].map((f) => (
+              <option key={f} value={f}>
+                {t('voice.fps', { n: f })}
+              </option>
+            ))}
+          </select>
+        </div>
+        <p className="muted small">{t('admin.settings.shareHint')}</p>
       </div>
 
       <div className="card stack">

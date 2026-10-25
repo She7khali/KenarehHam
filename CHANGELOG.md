@@ -1,10 +1,28 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **1.4.0**.
+Newest first. Current version: **1.5.0**.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-10-25
+
+Movie nights, smoother calls, faster chat, polls and pins. Summary weight: Medium (new capabilities; one additive migration that runs by itself; nothing for the server owner to do except `./kenareham.sh update`). Tests: 547 (API 446, web 77, shared 24); 17 mutation checks of the new server rules (16 caught, the 17th showed a redundant check that was removed); a real-browser run of polls, pins, nicknames, the sounds card, the admin share limit, the activity figure, instant channel switching and phone width. The call changes (everything with LiveKit) are type-checked and unit-tested but **not yet run in a real call**.
+
+- [Medium] Added: **separate volume for the movie and for voices**, per person (⚙ in a call, or the 🔊 slider on a shared screen); kept in the browser (files: `apps/web/src/voice/VoiceProvider.tsx`, `VoiceUI.tsx`, `callTuning.ts`).
+- [Medium] Added: **theater view**: when someone shares a screen it fills the stage and the people become a strip of small tiles; a button switches back (remembered).
+- [Medium] Added: **a limit on screen-share quality** for the whole site (Admin, Settings, Screen sharing: highest resolution and frame rate); the share dialog offers nothing above it and says so (files: `apps/api/src/services/voice.ts`, `services/admin.ts`, `pages/admin/AuditAndSettings.tsx`; `GET /voice/config` and `POST /voice/join` return `shareLimit`).
+- [Medium] Added: **screen-share bandwidth on the admin page**: Admin, Overview shows an estimate of what screen shares make the server send right now, with how many people share and how many cameras are on (each sharer's app reports its bitrate in the heartbeat) (files: `services/voice.ts`, `services/insights.ts`, `pages/admin/Capacity.tsx`).
+- [Medium] Added: **instant channel switching**: the last 100 messages of up to 30 recently opened channels and conversations are kept in memory, shown at once when you come back and replaced by the server's answer a moment later; emptied on sign-out (files: `apps/web/src/chat/useMessages.ts`, `auth.tsx`).
+- [Medium] Added: **live updates through blocking networks**: when a network or proxy blocks WebSockets, the live connection falls back to ordinary requests; reconnecting after a drop starts sooner (files: `apps/web/src/socket.tsx`; the server already accepted it).
+- [Medium] Added: **ringtone for incoming calls** and **message sounds** (direct messages and @mentions by default; all messages while in the background, or none), made in the browser without sound files; Account, Notifications, Sounds (files: `apps/web/src/sounds.ts`, `chat/SoundEvents.tsx`, `pages/account/Notifications.tsx`).
+- [Medium] Added: **missed calls**: a call that rang until it stopped, or whose caller hung up first, leaves a "Missed call from …" notice with a button to open the conversation; the caller sees "Nobody has joined the call yet" after 45 seconds alone.
+- [Medium] Added: **push to talk** (⚙ in a call): the microphone sends only while a chosen key is held (not while typing in a text box; released when the window loses focus), or while the 🎙 button is held on a phone.
+- [Medium] Added: **pinned messages**: moderators pin in server channels, everybody pins in conversations (also private ones); 📌 in the chat header lists them with "Show in chat"; at most 50 per channel (files: `apps/api/src/services/message-extras.ts`, `apps/web/src/chat/ChatExtras.tsx`; `PUT/DELETE /messages/:id/pin`, `GET /channels/:id/pins`; migration `0008_pins_polls_nicknames.sql`).
+- [Medium] Added: **polls**: 📊 in the message box; a question with 2 to 10 answers, one or several choices, running until closed or for 1 hour to 7 days. Votes are anonymous: people see counts and their own choice only. The answers are sealed like message text. Not in private conversations (the server would see the answers); a poll cannot be edited (files: `apps/api/src/services/polls.ts`, `message-extras.ts`, `messages.ts`, `apps/web/src/chat/ChatExtras.tsx`, `MessageItem.tsx`; `PUT /messages/:id/vote`, `POST /messages/:id/poll/close`).
+- [Medium] Added: **nicknames**: "My nickname here" in the server menu sets the name people of that server see for you (`PUT /servers/:id/me/nickname`).
+- [Light] Changed: on phones the message box's buttons are more compact, so the text box keeps its room.
+- [Light] Changed: deleting an account also removes its poll votes.
 - [Medium] Added: **screen-share quality choice** (for watching a movie together): before sharing, pick what it is for (a movie or video: 1080p at 30 fps; a game or fast motion: 1080p at 60 fps; text, slides or code: 1080p at 15 fps kept sharp) or choose the resolution (720p, 1080p, 1440p, as sharp as the screen up to 4K) and frame rate (5, 15, 24, 30, 60) yourself, and whether to share the sound. The upload bitrate follows the choice (about 5 Mbit/s for 1080p at 30 fps, at most 12 Mbit/s); a smaller copy is sent along for viewers on weak connections. The choice is remembered in the browser. Before, sharing was always 1080p at 15 fps at 2.5 Mbit/s, too choppy for films (files: `apps/web/src/voice/callTuning.ts`, `VoiceProvider.tsx`, `VoiceUI.tsx`).
 - [Medium] Added: **film sound as it is**: the shared sound is sent as 128 kbit/s stereo without echo cancellation, noise suppression or volume levelling (those are for voices and spoil music and films).
 - [Medium] Added: **full screen** for a shared screen or camera (⛶ button or double-click); full screen also makes the viewer receive the sharpest version.
@@ -14,6 +32,7 @@ Newest first. Current version: **1.4.0**.
 - [Light] Changed: **phones send 540p camera video** instead of 720p (less upload on mobile data, less battery and heat); desktops keep 720p.
 - [Light] Added: the `client` log (kind `voice`) records when a call's connection dropped and came back (with how long it took) and, once per call, when someone's own connection became weak, so `./kenareham.sh report` shows network trouble.
 - [Light] Docs: the owner tested a real call on the VPS (2026-10-25) and it works; recorded in STATUS.
+
 ## [1.4.0] - 2026-10-25
 
 Private conversations: end-to-end encrypted direct messages. Summary weight: Medium (a new capability; one additive migration that runs by itself; nothing for the server owner to do except `./kenareham.sh update`). Tests: 522 (API 434, web 64, shared 24); 11 mutation checks of the server rules, all caught; a real-browser run (setup, private conversation, edit, report, a key reset by the other person, sign-out and unlock, phone width) against a second person whose browser logic ran from a script.

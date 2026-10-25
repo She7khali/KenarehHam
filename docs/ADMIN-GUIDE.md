@@ -121,6 +121,10 @@ Every unexpected error is written to the server's logs with a **reference** (8 c
 
 There is one log file per kind of event (`auth`, `security`, `error`, `voice`, `client`, ...): see [LOGGING.md](LOGGING.md). `doctor` counts the errors of the last 24 hours. For a member who has trouble with sound or notifications, tell them to open **Account, Help**: *Check microphone* says whether the browser allows it, and *Copy diagnostics* gives you a block with their browser, permissions and the latest problems (no messages, no names).
 
+## Movie nights and bandwidth
+
+Every person watching a screen share downloads it from your server. Admin, Settings, Screen sharing sets the highest resolution and frame rate people may share (the app offers nothing above it); Admin, Overview shows an estimate of what screen shares make the server send right now. As a rule of thumb, 1080p at 30 frames per second is about 5 Mbit/s for each viewer. Polls are anonymous to everybody, you included: you see counts, not who voted.
+
 ## When people leave
 
 A person can delete their own account (Account, Security): they leave all servers and groups, their name and sign-in are erased, and their messages either stay as "Deleted user" or are erased too. People who own a server must delete it first. If a member must be removed against their will, **disable** them (and, if needed, delete the messages through a report).

@@ -9,6 +9,7 @@ import { useSocket } from '../socket';
 import { Composer } from './Composer';
 import { MessageItem } from './MessageItem';
 import { ReportDialog } from './ReportDialog';
+import { PinsModal } from './ChatExtras';
 import { useMessageActions } from './useMessageActions';
 import { useChannelMessages } from './useMessages';
 
@@ -60,7 +61,12 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
     canReact: has(perms, Permission.AddReactions),
     canThread: has(perms, Permission.CreateThreads) && has(perms, Permission.SendMessages),
     canModerate: has(perms, Permission.ManageMessages),
+    // in a conversation everybody may pin; in a server, people who manage messages
+    canPin: dm ? true : has(perms, Permission.ManageMessages),
   };
+  const [pinsOpen, setPinsOpen] = useState(false);
+  const [ownJump, setOwnJump] = useState<JumpRequest | null>(null);
+  const jumpReq = ownJump ?? jump;
 
   const listRef = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -122,7 +128,8 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
   const latest = useRef({ items, hasMore, loadingOlder, loadOlder });
   latest.current = { items, hasMore, loadingOlder, loadOlder };
   useEffect(() => {
-    if (!jump) return;
+    if (!jumpReq) return;
+    const jump = jumpReq;
     let cancelled = false;
     (async () => {
       const find = () => listRef.current?.querySelector<HTMLElement>(`[data-mid="${jump.messageId}"]`);
@@ -142,12 +149,13 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
         el.scrollIntoView({ block: 'center' });
         flash(jump.messageId);
       } else setNotice(t('chat.jumpNotFound'));
-      onJumpDone();
+      setOwnJump(null);
+      if (jump !== ownJump) onJumpDone();
     })();
     return () => {
       cancelled = true;
     };
-  }, [jump?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [jumpReq?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- read tracking (also clears this channel's unread mentions) ----
   const lastReal = [...items].reverse().find((m) => !m.pending && !m.failed);
@@ -244,6 +252,9 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
         {channel.topic && <span className="topic grow">{channel.topic}</span>}
         <span style={{ marginInlineStart: 'auto' }} className="row">
           {headExtra}
+          <button className="small ghost" onClick={() => setPinsOpen(true)} aria-label={t('pins.title')} title={t('pins.title')}>
+            📌
+          </button>
           {onSearch && (
             <button className="small ghost" onClick={onSearch} aria-label={t('chat.search')} title={t('chat.search')}>
               🔍
@@ -342,9 +353,20 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
         announceTyping
         resetKey={channel.id}
         crypto={crypto}
+        canPoll={!encrypted}
       />
       )}
 
+      {pinsOpen && (
+        <PinsModal
+          channelId={channel.id}
+          canPin={!!flags.canPin}
+          crypto={crypto}
+          encrypted={encrypted}
+          onJump={(id) => setOwnJump({ messageId: id, nonce: Date.now() })}
+          onClose={() => setPinsOpen(false)}
+        />
+      )}
       {reporting && <ReportDialog subject={reporting} onClose={() => setReporting(null)} onDone={() => setNotice(t('chat.reportSent'))} />}
       {lightbox && (
         <div className="lightbox" role="dialog" aria-modal="true" aria-label={lightbox.name} onClick={() => setLightbox(null)}>

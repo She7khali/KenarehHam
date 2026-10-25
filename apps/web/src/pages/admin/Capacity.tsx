@@ -14,7 +14,7 @@ interface Storage {
 
 interface Activity {
   onlineNow: number;
-  voice: { rooms: number; people: number; calls: number };
+  voice: { rooms: number; people: number; calls: number; screens: number; cameras: number; shareOutMbps: number };
   days: Array<{ day: string; messages: number; newAccounts: number }>;
   totals: { messagesToday: number; messagesWeek: number; newAccountsWeek: number };
 }
@@ -112,6 +112,10 @@ export function ActivityCard() {
         <div className="stat">
           <div className="n">{fmtNumber(a.voice.rooms, i18n.language)}</div>
           <div className="l">{t('admin.activity.voice', { people: a.voice.people })}</div>
+        </div>
+        <div className="stat">
+          <div className="n">{fmtNumber(a.voice.shareOutMbps, i18n.language)}</div>
+          <div className="l">{t('admin.activity.shareOut', { screens: a.voice.screens, cameras: a.voice.cameras })}</div>
         </div>
         <div className="stat">
           <div className="n">{fmtNumber(a.totals.messagesToday, i18n.language)}</div>

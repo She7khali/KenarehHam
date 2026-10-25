@@ -524,6 +524,14 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
 .voice-tile video.mirror { transform: scaleX(-1); }
 .voice-avatar { width: 4rem; height: 4rem; border-radius: 50%; background: var(--gold-gradient); color: var(--accent-text); display: flex; align-items: center; justify-content: center; font-family: var(--font-heading, inherit); font-size: 1.6rem; font-weight: 700; }
 .voice-name { position: absolute; inset-inline-start: .5rem; bottom: .4rem; padding: .1rem .5rem; border-radius: 8px; background: rgba(0, 0, 0, .65); font-size: .8rem; max-width: calc(100% - 1rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-tile-volume { position: absolute; inset-block-start: .3rem; inset-inline-start: 2.6rem; display: flex; align-items: center; gap: .3rem; padding: .1rem .4rem; border-radius: 8px; background: rgba(0, 0, 0, .55); font-size: .8rem; }
+.voice-tile-volume input { width: 90px; }
+.voice-stage.theater .voice-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 150px)); justify-content: center; }
+.voice-stage.theater .voice-cell:has(.voice-tile.screen) .voice-tile { aspect-ratio: auto; height: min(68vh, 56vw); }
+.voice-stage.theater .voice-cell:not(:has(.voice-tile.screen)) .voice-name { font-size: .7rem; }
+.voice-controls .ptt { min-width: 4.5rem; touch-action: none; user-select: none; }
+.voice-controls .ptt.on { background: var(--ok, #4ade80); color: #000; }
+.incoming-call.missed { animation: none; }
 .voice-tile-full { position: absolute; inset-block-start: .3rem; inset-inline-start: .3rem; background: rgba(0, 0, 0, .55); opacity: .85; }
 .voice-tile:fullscreen { border: 0; border-radius: 0; background: #000; }
 .voice-tile:fullscreen video { object-fit: contain; }
@@ -671,3 +679,25 @@ td.num { text-align: end; font-variant-numeric: tabular-nums; }
 .chart-x { display: flex; justify-content: space-between; font-size: .7rem; color: var(--muted); padding-inline-start: 3rem; margin-block-start: .3rem; }
 details.card > summary { cursor: pointer; font-weight: 600; }
 
+
+/* polls and pins (1.5.0) */
+.poll { margin-block: .4rem; max-width: 520px; }
+.poll-options { list-style: none; margin: 0 0 .3rem; padding: 0; display: grid; gap: .3rem; }
+.poll-option { position: relative; width: 100%; display: flex; align-items: center; gap: .6rem; padding: .45rem .7rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); text-align: start; overflow: hidden; }
+.poll-option:disabled { cursor: default; opacity: 1; }
+.poll-option.mine { border-color: var(--accent); }
+.poll-bar { position: absolute; inset-block: 0; inset-inline-start: 0; background: color-mix(in srgb, var(--accent) 18%, transparent); pointer-events: none; }
+.poll-text { position: relative; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.poll-count { position: relative; font-size: .8rem; color: var(--muted); white-space: nowrap; }
+.poll-answer { display: flex; align-items: center; gap: .4rem; margin-block-end: .4rem; }
+.poll-answer input { flex: 1; min-width: 0; width: auto; }
+.pinned-mark { margin-inline-start: .3rem; font-size: .8rem; }
+.pins { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; max-height: 60vh; overflow-y: auto; }
+.pin { border: 1px solid var(--border); border-radius: 10px; padding: .5rem .7rem; }
+.pin .text { margin-block: .3rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* phones: compact composer buttons so the text box keeps its room */
+@media (max-width: 520px) {
+  .composer-box { gap: .2rem; }
+  .composer-box > button.ghost, .composer-box > span > button.ghost { padding-inline: .3rem; min-width: 32px; }
+  .composer-box > button.primary { padding-inline: .7rem; }
+}

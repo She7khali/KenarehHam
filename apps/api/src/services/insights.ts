@@ -100,7 +100,7 @@ async function loadStorage(ctx: AppContext): Promise<StorageInsight> {
 
 export interface ActivityInsight {
   onlineNow: number;
-  voice: { rooms: number; people: number; calls: number };
+  voice: { rooms: number; people: number; calls: number; screens: number; cameras: number; shareOutMbps: number };
   /** the last 14 days, oldest first, including days with zero */
   days: Array<{ day: string; messages: number; newAccounts: number }>;
   totals: { messagesToday: number; messagesWeek: number; newAccountsWeek: number };

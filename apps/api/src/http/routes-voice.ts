@@ -6,7 +6,13 @@ import { makeGuards } from './guards';
 
 const id = z.string().min(1).max(40);
 const sid = z.object({ id });
-const stateBody = z.object({ muted: z.boolean().default(false), deafened: z.boolean().default(false), video: z.boolean().default(false), screen: z.boolean().default(false) });
+const stateBody = z.object({
+  muted: z.boolean().default(false),
+  deafened: z.boolean().default(false),
+  video: z.boolean().default(false),
+  screen: z.boolean().default(false),
+  shareKbps: z.number().int().min(0).max(20_000).default(0),
+});
 
 export function voiceRoutes(ctx: AppContext) {
   const { requireAuth } = makeGuards(ctx);
@@ -14,7 +20,7 @@ export function voiceRoutes(ctx: AppContext) {
   return async (app: FastifyInstance) => {
     app.addHook('preHandler', requireAuth);
 
-    app.get('/voice/config', async () => ({ enabled: voice.voiceEnabled(ctx), maxParticipants: await voice.maxParticipants(ctx) }));
+    app.get('/voice/config', async () => ({ enabled: voice.voiceEnabled(ctx), maxParticipants: await voice.maxParticipants(ctx), shareLimit: await voice.shareLimit(ctx) }));
 
     /** Join a voice channel or a direct-message call: returns a short-lived LiveKit token. */
     app.post('/voice/join', async (req) => {
@@ -23,7 +29,7 @@ export function voiceRoutes(ctx: AppContext) {
     });
     app.post('/voice/heartbeat', async (req) => {
       const body = stateBody.extend({ channelId: id }).parse(req.body);
-      return voice.heartbeat(ctx, req.auth!.user.id, body.channelId, { muted: body.muted, deafened: body.deafened, video: body.video, screen: body.screen });
+      return voice.heartbeat(ctx, req.auth!.user.id, body.channelId, { muted: body.muted, deafened: body.deafened, video: body.video, screen: body.screen, shareKbps: body.shareKbps }); // only counted while `screen` is on (liveRoomStats)
     });
     app.post('/voice/leave', async (req, reply) => {
       await voice.leaveVoice(ctx, req.auth!.user.id);

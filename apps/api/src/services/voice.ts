@@ -28,6 +28,26 @@ export interface VoiceState {
   deafened: boolean;
   video: boolean;
   screen: boolean;
+  /** what the person's screen share sends, as their app chose it (kbit/s; 0 when not sharing); for the bandwidth estimate */
+  shareKbps?: number;
+}
+
+/** The most a screen share may use, set by the platform administrators (the app offers nothing above it). */
+export interface ShareLimit {
+  resolution: '720' | '1080' | '1440' | 'max';
+  fps: number;
+}
+export const SHARE_RESOLUTIONS = ['720', '1080', '1440', 'max'] as const;
+export const SHARE_FPS = [5, 15, 24, 30, 60] as const;
+
+export async function shareLimit(ctx: AppContext): Promise<ShareLimit> {
+  // stored as a number (picture height; 0 = no limit): a numeric-looking text would come back from JSON as a number
+  const r = String(await getSetting<number>(ctx.db, 'share_max_resolution', 0));
+  const f = await getSetting<number>(ctx.db, 'share_max_fps', 60);
+  return {
+    resolution: (SHARE_RESOLUTIONS as readonly string[]).includes(r) ? (r as ShareLimit['resolution']) : 'max',
+    fps: (SHARE_FPS as readonly number[]).includes(f) ? f : 60,
+  };
 }
 
 interface Presence extends VoiceState {
@@ -50,6 +70,7 @@ export interface VoiceParticipant extends VoiceState {
 }
 
 export interface JoinResult {
+  shareLimit: ShareLimit;
   token: string;
   url: string;
   room: string;
@@ -249,7 +270,7 @@ export async function joinVoice(ctx: AppContext, user: User, channelId: string):
     server_muted: serverMuted,
     livekit_url: lk.url,
   });
-  return { token: jwt, url: lk.url, room: acc.room, channelId: acc.channelId, canSpeak: acc.canSpeak, canVideo: acc.canVideo, serverMuted, maxParticipants: max };
+  return { token: jwt, url: lk.url, room: acc.room, channelId: acc.channelId, canSpeak: acc.canSpeak, canVideo: acc.canVideo, serverMuted, maxParticipants: max, shareLimit: await shareLimit(ctx) };
 }
 
 /** Starting a call in an empty conversation rings everyone else in it. */
@@ -272,6 +293,7 @@ export async function heartbeat(ctx: AppContext, userId: string, channelId: stri
     ctx.logs.voice.info('heartbeat_rejected', { user: userId, room_wanted: channelId, in_room: p?.channelId ?? 'none' });
     throw new HttpError(410, 'not_in_voice', 'You are not in this room any more. Join again.');
   }
+  // the bitrate is not shown to anybody in the room, so a change of it alone is not announced
   const changed = p.muted !== state.muted || p.deafened !== state.deafened || p.video !== state.video || p.screen !== state.screen;
   const next: Presence = { ...p, ...state };
   await savePresence(ctx, userId, next);
@@ -411,10 +433,18 @@ export async function closeChannels(ctx: AppContext, channelIds: string[], kind:
 }
 
 /** Rooms that have someone in them right now (for the admin overview). Rooms that emptied are dropped from the index. */
-export async function liveRoomStats(ctx: AppContext): Promise<{ rooms: number; people: number; calls: number }> {
+/**
+ * Live call figures for the administrators. `shareOutMbps` estimates what screen shares make the server send: each
+ * sharer's bitrate (as their app reports it) times the number of other people in that room. Cameras and voices are
+ * not counted (they adapt per viewer and are small next to a film).
+ */
+export async function liveRoomStats(ctx: AppContext): Promise<{ rooms: number; people: number; calls: number; screens: number; cameras: number; shareOutMbps: number }> {
   let rooms = 0;
   let people = 0;
   let calls = 0;
+  let screens = 0;
+  let cameras = 0;
+  let outKbps = 0;
   for (const room of await ctx.kv.smembers(ROOM_INDEX)) {
     const live = await members(ctx, room);
     if (live.length === 0) {
@@ -424,6 +454,12 @@ export async function liveRoomStats(ctx: AppContext): Promise<{ rooms: number; p
     rooms++;
     people += live.length;
     if (room.startsWith('dm:')) calls++;
+    for (const m of live) {
+      if (m.p.video) cameras++;
+      if (!m.p.screen) continue;
+      screens++;
+      outKbps += (m.p.shareKbps ?? 0) * (live.length - 1);
+    }
   }
-  return { rooms, people, calls };
+  return { rooms, people, calls, screens, cameras, shareOutMbps: Math.round(outKbps / 100) / 10 };
 }

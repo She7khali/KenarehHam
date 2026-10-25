@@ -159,7 +159,21 @@
     "e2ee_no_files": "Files cannot be sent in end-to-end encrypted conversations yet.",
     "e2ee_no_search": "Search is not available in end-to-end encrypted conversations.",
     "e2ee_report_needs_text": "The text of the message could not be added to the report.",
-    "not_e2ee": "This conversation is not end-to-end encrypted."
+    "not_e2ee": "This conversation is not end-to-end encrypted.",
+    "too_many_pins": "This channel already has 50 pinned messages. Unpin one first.",
+    "pin_thread_message": "Messages inside a thread cannot be pinned.",
+    "poll_closed": "This poll is closed.",
+    "poll_options": "A poll has 2 to 10 answers of up to 100 characters.",
+    "poll_options_duplicate": "Two answers are the same.",
+    "poll_question_too_long": "A poll question is at most 300 characters.",
+    "poll_hours": "A poll runs 1 hour to 7 days, or until it is closed.",
+    "poll_single": "Pick one answer in this poll.",
+    "poll_option": "That answer does not exist.",
+    "not_a_poll": "This message is not a poll.",
+    "poll_no_edit": "A poll cannot be edited. Close it and start a new one.",
+    "poll_no_files": "A poll cannot carry files.",
+    "e2ee_no_polls": "Polls are not available in end-to-end encrypted conversations.",
+    "nickname_too_long": "A nickname is at most 32 characters."
   },
   "login": {
     "title": "Welcome back",
@@ -421,7 +435,11 @@
       "voiceHint": "Voice channels and calls use the self-hosted LiveKit server. Ports and requirements are in the install guide.",
       "voiceMax": "Maximum people per room or call",
       "push": "Push notifications",
-      "pushHint": "Lets people get notifications while the app is closed. They pass through the browser makers' push services (Google, Mozilla, Apple), encrypted and without any names or message text."
+      "pushHint": "Lets people get notifications while the app is closed. They pass through the browser makers' push services (Google, Mozilla, Apple), encrypted and without any names or message text.",
+      "shareTitle": "Screen sharing",
+      "shareRes": "Highest resolution",
+      "shareFps": "Highest frame rate",
+      "shareHint": "Every person watching downloads a screen share from the server: 1080p at 30 frames per second is about 5 Mbit/s per viewer. Lower this if movie nights fill your server's bandwidth. The app enforces it; a modified app could ignore it."
     },
     "servers": {
       "privacy": "You can see that servers exist and suspend them. You cannot read their messages.",
@@ -509,7 +527,8 @@
       "week": "Messages, last 7 days",
       "newAccounts": "New accounts, last 7 days",
       "chart": "Messages per day over the last {{days}} days",
-      "chartCaption": "Messages per day, {{from}} to {{to}} (busiest day: {{max}})"
+      "chartCaption": "Messages per day, {{from}} to {{to}} (busiest day: {{max}})",
+      "shareOut": "Mbit/s sent for screen shares (estimate) · {{screens}} sharing, {{cameras}} cameras on"
     },
     "security": {
       "checklist": "What to look at first",
@@ -920,7 +939,24 @@
     "shareAudio": "Share the sound too",
     "shareAudioHint": "In the browser's window, pick a tab or the entire screen and tick its \"Share audio\" box. Browsers do not offer the sound of a single app window.",
     "shareBandwidth": "Your upload: up to about {{mbps}} Mbit/s. Everyone watching downloads about the same from the server; people on a weak connection get a smaller picture automatically.",
-    "shareStart": "Choose what to share"
+    "shareStart": "Choose what to share",
+    "shareVolume": "Volume of the shared sound",
+    "shareLimited": "The administrators allow screen sharing up to {{res}} at {{fps}} frames per second.",
+    "pttHold": "Push to talk: hold {{key}} (or this button)",
+    "pttTalking": "Talking",
+    "volumeTitle": "Volume",
+    "volumeVoices": "People's voices",
+    "volumeShare": "Shared sound (films, videos)",
+    "volumeHint": "Only for you, in this browser. Phones and iPads may ignore it and use the device volume.",
+    "pttTitle": "Push to talk",
+    "pttOn": "Send my voice only while I hold a key",
+    "pttKey": "Key:",
+    "pttPress": "Press a key… (Escape cancels)",
+    "pttHint": "The key does nothing while you type in a text box. On a phone, hold the 🎙 button.",
+    "theaterOn": "Theater view",
+    "theaterOff": "Normal view",
+    "missed": "Missed call from {{name}}",
+    "noAnswer": "Nobody has joined the call yet. You can stay and wait, or leave."
   },
   "notify": {
     "title": "Notifications on this device",
@@ -1143,5 +1179,60 @@
       "unverified": "not verified",
       "changed": "key changed"
     }
+  },
+  "sounds": {
+    "title": "Sounds",
+    "help": "Played by this browser while Kenareham is open (in a tab or the installed app). Kept on this device only.",
+    "messages": "Message sound",
+    "messages_mentions": "Direct messages and @mentions",
+    "messages_all": "Also every message in the open channel while the app is in the background",
+    "messages_off": "No message sound",
+    "calls": "Ring for incoming calls",
+    "tryMessage": "Play message sound",
+    "tryRing": "Play ring"
+  },
+  "poll": {
+    "label": "Poll",
+    "new": "Start a poll",
+    "question": "Question",
+    "answers": "Answers",
+    "answerN": "Answer {{n}}",
+    "removeAnswer": "Remove answer {{n}}",
+    "addAnswer": "Add an answer",
+    "allowMulti": "People may pick more than one answer",
+    "duration": "Voting ends",
+    "untilClosed": "When I close it",
+    "privacy": "Votes are anonymous: everybody sees how many chose each answer, nobody (not even administrators) sees who.",
+    "start": "Start the poll",
+    "multi": "several answers allowed",
+    "single": "one answer",
+    "anonymous": "anonymous",
+    "closed": "closed",
+    "ends": "ends {{when}}",
+    "close": "Close poll",
+    "confirmClose": "Close this poll? Nobody can vote any more.",
+    "voters": "Voters: {{count}}",
+    "after": {
+      "h1": "After 1 hour",
+      "h24": "After 1 day",
+      "h72": "After 3 days",
+      "h168": "After 7 days"
+    }
+  },
+  "pins": {
+    "title": "Pinned messages",
+    "none": "Nothing is pinned here yet. Pin a message from its ⋯ menu.",
+    "jump": "Show in chat",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "pinned": "Pinned.",
+    "unpinned": "Unpinned.",
+    "pinnedMark": "Pinned"
+  },
+  "nickname": {
+    "title": "My nickname here",
+    "help": "The name people in this server see for you instead of \"{{name}}\". Other servers are not affected.",
+    "label": "Nickname",
+    "reset": "Use my display name"
   }
 }

@@ -20,7 +20,8 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    const s = io({ path: '/socket.io', transports: ['websocket'], withCredentials: true, reconnectionDelayMax: 5000 });
+    // WebSocket first; if a network or proxy blocks it, the same connection runs over ordinary requests instead
+    const s = io({ path: '/socket.io', transports: ['websocket', 'polling'], tryAllTransports: true, withCredentials: true, reconnectionDelay: 500, reconnectionDelayMax: 4000 });
     setSocket(s);
     const reportVisibility = () => s.emit('visibility', { visible: document.visibilityState === 'visible' });
     s.on('connect', () => {

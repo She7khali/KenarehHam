@@ -5,7 +5,23 @@ import type { LocalTrackPublication, Participant, RemoteTrackPublication, Room, 
 import { api, ApiError } from '../api';
 import { useErrorText } from '../components/ui';
 import { reportProblem } from '../diagnostics';
-import { captureEnv, normalizeShare, shareOptions, signalOf, smallCapture, type ShareSettings, type Signal } from './callTuning';
+import {
+  NO_SHARE_LIMIT,
+  captureEnv,
+  clampShare,
+  normalizePtt,
+  normalizeShare,
+  normalizeVolumes,
+  shareBitrate,
+  shareOptions,
+  signalOf,
+  smallCapture,
+  type Ptt,
+  type ShareLimit,
+  type ShareSettings,
+  type Signal,
+  type Volumes,
+} from './callTuning';
 
 type LiveKit = typeof import('livekit-client');
 
@@ -26,6 +42,7 @@ interface JoinInfo {
   canVideo: boolean;
   serverMuted: boolean;
   maxParticipants: number;
+  shareLimit?: ShareLimit;
 }
 
 export interface Tile {
@@ -77,6 +94,17 @@ interface VoiceApi {
   toggleScreen: (settings?: ShareSettings) => void;
   /** the screen-share settings used last time (remembered in this browser) */
   shareSettings: ShareSettings;
+  /** the most a screen share may use (set by the platform administrators) */
+  shareLimit: ShareLimit;
+  /** push to talk: the microphone sends only while the key (or the hold button) is held */
+  ptt: Ptt;
+  setPtt: (p: Ptt) => void;
+  /** push to talk is held right now */
+  talking: boolean;
+  talk: (down: boolean) => void;
+  /** volume of people's voices and of shared sound (a film), 0 to 1, in this browser */
+  volumes: Volumes;
+  setVolumes: (v: Volumes) => void;
   startAudio: () => void;
   refreshDevices: () => Promise<void>;
   chooseDevice: (kind: DeviceKind, deviceId: string) => Promise<void>;
@@ -107,6 +135,27 @@ const HEARTBEAT_MS = 20_000;
 const CONNECT_TIMEOUT_MS = 25_000;
 const DEVICE_KEY = 'kn-voice-devices';
 const SHARE_KEY = 'kn-screen-share';
+const PTT_KEY = 'kn-ptt';
+const VOLUME_KEY = 'kn-volumes';
+/** a 1:1 or group call in which nobody else turned up after this long says so (the call stays open) */
+const NO_ANSWER_MS = 45_000;
+
+function readJson<T>(key: string, check: (v: unknown) => T): T {
+  try {
+    return check(JSON.parse(localStorage.getItem(key) ?? 'null'));
+  } catch {
+    return check(null);
+  }
+}
+function writeJson(key: string, v: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(v));
+  } catch {
+    /* private mode: kept for this visit only */
+  }
+}
+/** typing in a text field never counts as push to talk */
+const typingIn = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
 function savedShare(): ShareSettings {
   try {
@@ -135,7 +184,7 @@ function savedDevices(): Record<DeviceKind, string> {
 }
 
 /** One LiveKit room at a time, shared by the whole app so a call keeps running while you browse. */
-export function VoiceProvider({ children, enabled }: { children: ReactNode; enabled: boolean }) {
+export function VoiceProvider({ children, enabled, shareLimit: configLimit }: { children: ReactNode; enabled: boolean; shareLimit?: ShareLimit }) {
   const { t } = useTranslation();
   const errText = useErrorText();
   const qc = useQueryClient();
@@ -164,10 +213,19 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
   const [devices, setDevices] = useState(empty);
   const [selected, setSelected] = useState<Record<DeviceKind, string>>(savedDevices);
   const [shareSettings, setShareSettings] = useState<ShareSettings>(savedShare);
+  const [joinLimit, setJoinLimit] = useState<ShareLimit | null>(null);
+  const shareLimit = joinLimit ?? configLimit ?? NO_SHARE_LIMIT;
+  const [ptt, setPttState] = useState<Ptt>(() => readJson(PTT_KEY, normalizePtt));
+  const [talking, setTalking] = useState(false);
+  const [volumes, setVolumesState] = useState<Volumes>(() => readJson(VOLUME_KEY, normalizeVolumes));
+  /** which audio elements carry shared sound (a film) rather than a voice */
+  const shareAudioEls = useRef(new WeakSet<HTMLMediaElement>());
+  /** the share settings in use right now (for the bitrate the heartbeat reports) */
+  const activeShare = useRef<ShareSettings | null>(null);
 
   // the latest values, for timers and event handlers that must not capture stale state
-  const live = useRef({ current, muted, deafened, camera, screen, selected, shareSettings });
-  live.current = { current, muted, deafened, camera, screen, selected, shareSettings };
+  const live = useRef({ current, muted, deafened, camera, screen, selected, shareSettings, shareLimit, ptt, volumes, serverMuted });
+  live.current = { current, muted, deafened, camera, screen, selected, shareSettings, shareLimit, ptt, volumes, serverMuted };
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);
 
@@ -207,6 +265,8 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
     setScreen(false);
     setServerMuted(false);
     setNeedsAudioStart(false);
+    setTalking(false);
+    activeShare.current = null;
   }, []);
 
   const sendHeartbeat = useCallback(async () => {
@@ -219,6 +279,7 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
         deafened: live.current.deafened,
         video: live.current.camera,
         screen: live.current.screen,
+        shareKbps: live.current.screen && activeShare.current ? Math.round(shareBitrate(activeShare.current.resolution, activeShare.current.fps) / 1000) : 0,
       });
       setCanSpeak(r.canSpeak);
       setCanVideo(r.canVideo);
@@ -303,6 +364,9 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
             if (track.kind === lk.Track.Kind.Audio) {
               const el = track.attach();
               el.muted = live.current.deafened;
+              const isShare = track.source === lk.Track.Source.ScreenShareAudio;
+              if (isShare) shareAudioEls.current.add(el);
+              el.volume = isShare ? live.current.volumes.share : live.current.volumes.voices;
               host().appendChild(el);
               audioEls.current.add(el);
             }
@@ -360,11 +424,14 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
         setCanSpeak(info.canSpeak);
         setCanVideo(info.canVideo);
         setServerMuted(info.serverMuted);
+        if (info.shareLimit) setJoinLimit(info.shareLimit);
         const sel = live.current.selected;
         if (sel.audiooutput) await room.switchActiveDevice('audiooutput', sel.audiooutput).catch(() => {});
         if (info.canSpeak && !info.serverMuted) {
           try {
             await room.localParticipant.setMicrophoneEnabled(true, sel.audioinput ? { deviceId: sel.audioinput } : undefined);
+            // push to talk: the microphone is ready (permission asked now, not on the first press) but stays closed
+            if (live.current.ptt.enabled) await room.localParticipant.setMicrophoneEnabled(false);
             setMuted(false);
           } catch (e) {
             void reportProblem('voice', e, 'mic-on-join');
@@ -404,6 +471,10 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
         setNotice(t('voice.serverMuted'));
         return;
       }
+      if (live.current.ptt.enabled) {
+        setMuted(false); // push to talk opens the microphone while the key is held
+        return;
+      }
       room.localParticipant
         .setMicrophoneEnabled(true, live.current.selected.audioinput ? { deviceId: live.current.selected.audioinput } : undefined)
         .then(() => setMuted(false))
@@ -428,6 +499,8 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
     if (next) {
       micBeforeDeafen.current = !live.current.muted;
       if (!live.current.muted) void room.localParticipant.setMicrophoneEnabled(false).then(() => setMuted(true));
+    } else if (micBeforeDeafen.current && !serverMutedRef.current && live.current.ptt.enabled) {
+      setMuted(false);
     } else if (micBeforeDeafen.current && !serverMutedRef.current) {
       void room.localParticipant
         .setMicrophoneEnabled(true, live.current.selected.audioinput ? { deviceId: live.current.selected.audioinput } : undefined)
@@ -461,8 +534,10 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
     const next = !live.current.screen;
     let start: Promise<unknown>;
     if (next) {
-      const s = normalizeShare(settings ?? live.current.shareSettings);
-      setShareSettings(s);
+      const wanted = normalizeShare(settings ?? live.current.shareSettings);
+      setShareSettings(wanted);
+      const s = clampShare(wanted, live.current.shareLimit); // never above what the administrators allow
+      activeShare.current = s;
       try {
         localStorage.setItem(SHARE_KEY, JSON.stringify(s));
       } catch {
@@ -503,6 +578,83 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
     room.on(lk.RoomEvent.LocalTrackUnpublished, sync);
     return () => void room.off(lk.RoomEvent.LocalTrackUnpublished, sync);
   }, [status, bump]);
+
+  // ---- push to talk ----
+  const talk = useCallback((down: boolean) => {
+    const room = roomRef.current;
+    const l = live.current;
+    if (!room || !l.ptt.enabled) return;
+    if (down && (l.muted || l.deafened || l.serverMuted)) return;
+    setTalking(down);
+    room.localParticipant
+      .setMicrophoneEnabled(down, down && l.selected.audioinput ? { deviceId: l.selected.audioinput } : undefined)
+      .catch((e) => {
+        void reportProblem('voice', e, 'push-to-talk');
+        setNotice(deviceNotice(e, 'mic', t));
+      });
+  }, [t]);
+
+  const setPtt = useCallback((p: Ptt) => {
+    const next = normalizePtt(p);
+    setPttState(next);
+    writeJson(PTT_KEY, next);
+    const room = roomRef.current;
+    const l = live.current;
+    if (!room || l.muted || l.deafened || l.serverMuted) return;
+    setTalking(false);
+    // turning it on closes the open microphone; turning it off opens it again
+    void room.localParticipant.setMicrophoneEnabled(!next.enabled, !next.enabled && l.selected.audioinput ? { deviceId: l.selected.audioinput } : undefined).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (status !== 'connected' || !ptt.enabled) return;
+    let held = false;
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== ptt.key || e.repeat || held || typingIn(e.target)) return;
+      held = true;
+      talk(true);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== ptt.key || !held) return;
+      held = false;
+      talk(false);
+    };
+    // switching to another window while holding the key must not leave the microphone open
+    const release = () => {
+      if (!held) return;
+      held = false;
+      talk(false);
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', release);
+    };
+  }, [status, ptt, talk]);
+
+  // ---- volumes ----
+  const setVolumes = useCallback((v: Volumes) => {
+    const next = normalizeVolumes(v);
+    setVolumesState(next);
+    writeJson(VOLUME_KEY, next);
+    audioEls.current.forEach((el) => (el.volume = shareAudioEls.current.has(el) ? next.share : next.voices));
+  }, []);
+
+  // ---- a call nobody joined ----
+  const others = status === 'connected' ? (roomRef.current?.remoteParticipants.size ?? 0) : -1;
+  const someoneCame = useRef(false);
+  useEffect(() => {
+    someoneCame.current = false;
+  }, [current?.channelId]);
+  if (others > 0) someoneCame.current = true;
+  useEffect(() => {
+    if (current?.kind !== 'dm' || others !== 0 || someoneCame.current) return;
+    const id = setTimeout(() => setNotice(t('voice.noAnswer')), NO_ANSWER_MS);
+    return () => clearTimeout(id);
+  }, [current?.kind, current?.channelId, others, t]);
 
   const syncServerMute = useCallback((flag: boolean) => {
     setServerMuted(flag);
@@ -608,13 +760,20 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
       startAudio,
       refreshDevices,
       chooseDevice,
+      shareLimit,
+      ptt,
+      setPtt,
+      talking,
+      talk,
+      volumes,
+      setVolumes,
       clearNotice: () => {
         setNotice(null);
         setError(null);
       },
       syncServerMute,
     }),
-    [enabled, status, reconnecting, error, notice, current, tiles, muted, deafened, camera, screen, canSpeak, canVideo, serverMuted, needsAudioStart, devices, selected, join, leave, toggleMute, toggleDeafen, toggleCamera, toggleScreen, shareSettings, startAudio, refreshDevices, chooseDevice, syncServerMute],
+    [enabled, status, reconnecting, error, notice, current, tiles, muted, deafened, camera, screen, canSpeak, canVideo, serverMuted, needsAudioStart, devices, selected, join, leave, toggleMute, toggleDeafen, toggleCamera, toggleScreen, shareSettings, shareLimit, ptt, setPtt, talking, talk, volumes, setVolumes, startAudio, refreshDevices, chooseDevice, syncServerMute],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
