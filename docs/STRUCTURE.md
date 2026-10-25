@@ -7,7 +7,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 ├── README.md                  What Kenareham is, one-command install, links to the guides
 ├── CLAUDE.md                  Rules + maintenance protocol for Claude (auto-read)
 ├── CHANGELOG.md               Per-version change log with weight tags
-├── package.json               Root: workspace scripts, version source of truth (1.2.1)
+├── package.json               Root: workspace scripts, version source of truth (1.3.0)
 ├── pnpm-workspace.yaml        Workspaces: apps/*, packages/*
 ├── pnpm-lock.yaml             Lockfile
 ├── tsconfig.base.json         Shared strict TS config
@@ -38,6 +38,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │           ├── permissions.ts       Permission bitfield, computePermissions (owner/admin/roles/overwrites)
 │           ├── permissions.test.ts  13 tests: permissions + search normalization
 │           ├── search-normalize.ts  normalizeForSearch, tokenize (Persian/Arabic folding)
+│           ├── reports.ts           REPORT_CATEGORIES and the report target type (shared by the API and the app)
 │           └── index.ts             Re-exports
 ├── apps/
 │   ├── api/                   Backend: Fastify 5 + zod + Drizzle
@@ -46,7 +47,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │   ├── tsup.config.ts     Bundles to dist/main.js; bundles @kenareham/shared, keeps PGlite external
 │   │   ├── drizzle.config.ts  drizzle-kit config
 │   │   ├── vitest.config.ts   Test config (each file boots its own PGlite)
-│   │   ├── drizzle/           Generated SQL migrations (0000_init, 0001_servers_and_messages, 0002_rich_chat, 0003_direct_messages, 0004_friends, 0005_push + meta/). Commit them.
+│   │   ├── drizzle/           Generated SQL migrations (0000_init, 0001_servers_and_messages, 0002_rich_chat, 0003_direct_messages, 0004_friends, 0005_push, 0006_reporting_and_stats + meta/). Commit them.
 │   │   └── src/
 │   │       ├── main.ts              Entry: load config, start, print setup token, graceful shutdown
 │   │       ├── bootstrap.ts         createRuntime(): db + kv + keyring + sessions + hasher -> AppContext
@@ -79,7 +80,8 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── services/uploads.ts upload pipeline: sniff, scan policy, sharp re-encode, encrypt, download
 │   │       ├── services/attachments.ts attachment DTOs, claiming, blob cleanup
 │   │       ├── services/search.ts blind-index search + reindexAll
-│   │       ├── services/reports.ts report a message, admin queue, resolve (audited)
+│   │       ├── services/reports.ts report a message, a person or a server; my reports and withdrawing; moderator scope (message reports of their server only); admin queue with filters, history, per-kind actions (audited)
+│   │       ├── services/stats.ts   statistics: per-day counts computed on request, daily snapshots and 10-minute peaks in stat_days, CSV
 │   │       ├── services/dms.ts     direct messages: open/create, groups, hide, blocks, people search, send hooks
 │   │       ├── services/friends.ts friend requests, friendships, block and shared-server helpers
 │   │       ├── services/voice.ts   voice/video: join + token, presence, heartbeat, moderation, revocation, DM call ring
@@ -105,7 +107,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── services/backup-status.ts  reads deploy/status/backup.json for the admin Overview
 │   │       ├── push.ts              PushSender interface, WebPushSender (web-push), isAllowedPushEndpoint (allow-list), VAPID key generation
 │   │       ├── services/push.ts     VAPID identity (sealed), subscribe/unsubscribe, preferences, notify()/deliver() with throttle and active-user skip
-│   │       └── test/                logging.test.ts (what is and is never logged); helpers.ts (+makeWorld), fakes.ts (multipart helper, fake clamd) + register, auth, admin, servers, messages, realtime, rich, uploads, search, reports, jobs, activity, dms, friends, voice, push, account, owner-panel, proxy tests (fakes.ts has FakeVoiceAdmin; the test KV has a movable clock) (PGlite + real sockets). Unit tests sit beside source: crypto, lib, totp, access
+│   │       └── test/                reporting.test.ts (people, servers, my reports, filters, moderator scope), stats.test.ts (statistics, snapshots, CSV), logging.test.ts (what is and is never logged); helpers.ts (+makeWorld), fakes.ts (multipart helper, fake clamd) + register, auth, admin, servers, messages, realtime, rich, uploads, search, reports, jobs, activity, dms, friends, voice, push, account, owner-panel, proxy tests (fakes.ts has FakeVoiceAdmin; the test KV has a movable clock) (PGlite + real sockets). Unit tests sit beside source: crypto, lib, totp, access
 │   ├── web/                   React 19 + Vite SPA (public/: manifest.webmanifest, sw.js, icons, generated by scripts/make-icons.mjs)
 │   │   ├── index.html, vite.config.ts (dev proxy /api and /socket.io -> :3000, /rtc -> LiveKit :7880), tsconfig.json
 │   │   └── src/
@@ -114,6 +116,12 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 │   │       ├── auth.tsx             AuthProvider/useAuth (me + public-config queries, logout)
 │   │       ├── i18n.ts, theme.ts    i18next (en/fa, RTL), dark/light
 │   │       ├── diagnostics.ts       browser-side memory of recent trouble, problem reports to /api/client-log, global error handlers, the diagnostics text, microphone/camera check; diagnostics.test.ts
+│   │       ├── chat/MessageMenu.tsx  the "⋯" menu of a message (every action; keyboard, long press, bottom sheet on phones)
+│   │       ├── chat/ReportDialog.tsx one report dialog for a message, a person or a server (category list, details, who sees it)
+│   │       ├── components/ReportView.tsx  report status/kind labels and the reported content (shared by the admin queue and moderators)
+│   │       ├── components/ColumnChart.tsx single-series column chart (hairline grid, hover and arrow-key readout)
+│   │       ├── pages/account/MyReports.tsx  Account, My reports (status of what I reported, withdraw)
+│   │       ├── pages/admin/Statistics.tsx, statsSlots.ts (+test)  Admin, Statistics (tiles, charts, busiest servers, table, CSV)
 │   │       ├── components/ErrorBoundary.tsx  the screen shown instead of a blank page when a page crashes (reference + copy diagnostics)
 │   │       ├── pages/account/Support.tsx     Account, Help: diagnostics block to copy, microphone and camera check
 │   │       ├── i18n.test.ts         Locale key/placeholder parity tests
@@ -173,6 +181,7 @@ Only files that exist today are listed as present. Planned items are marked *(pl
 | Friends (requests, rules, UI) | `services/friends.ts`, `apps/web/src/chat/FriendsPanel.tsx`, `useFriends.ts` |
 | Chat UI pieces (message, composer, thread, search, rich text) | `apps/web/src/chat/` (`MessageItem`, `Composer`, `ThreadPanel`, `SearchPanel`, `rich.ts`, `useMessages.ts`) |
 | Colours / theme | `apps/web/src/styles.css` (CSS variables at the top) |
+| Reports (people, servers, messages) and statistics | `apps/api/src/services/reports.ts`, `services/stats.ts`, `apps/web/src/chat/ReportDialog.tsx`, `MessageMenu.tsx`, `pages/admin/Reports.tsx`, `Statistics.tsx`, `pages/account/MyReports.tsx` |
 | Audit hash chain | `apps/api/src/audit.ts` |
 | Logs, request references, bug reports (server side) | `apps/api/src/logging.ts`, `app.ts` (request hooks, error handler), `kenareham.sh` (`log`, `report`), docs/LOGGING.md |
 | Browser-side error reporting and the Help tab | `apps/web/src/diagnostics.ts`, `components/ErrorBoundary.tsx`, `pages/account/Support.tsx` |

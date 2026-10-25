@@ -27,7 +27,8 @@ services:
       - "443:443/udp" # HTTP/3 (Caddy advertises it; the firewall rule for 443/udp is opened by setup-server.sh)
     environment:
       KENAREHAM_DOMAIN: ${KENAREHAM_DOMAIN}
-      KENAREHAM_TLS: ${KENAREHAM_TLS:-}
+      # LAN mode (.env has KENAREHAM_TLS=internal) -> Caddy's own certificate authority; public mode -> empty -> Let's Encrypt
+      KENAREHAM_LOCAL_CERTS: ${KENAREHAM_TLS:+local_certs}
     volumes:
       - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

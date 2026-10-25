@@ -3,10 +3,9 @@ import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { Permission, has } from '@kenareham/shared';
-import { api, type Invite, type Member, type Msg, type ServerDetail, type ServerSummary, type User } from '../api';
+import { api, type Invite, type Member, type ServerDetail, type ServerSummary, type User } from '../api';
 import { useAuth } from '../auth';
 import { Alert, CopyButton, Field, Modal, TextField, useErrorText } from '../components/ui';
-import { parseRich, plainText } from './rich';
 import { useFriends } from './useFriends';
 
 export const inviteLink = (code: string) => `${location.origin}/join/${code}`;
@@ -234,7 +233,7 @@ export function CreateChannelModal({ serverId, detail, parentId, onClose }: { se
 
 // ---------------------------------------------------------------------------
 
-export function MemberModal({ serverId, detail, member, me, onClose }: { serverId: string; detail: ServerDetail; member: Member; me: User; onClose: () => void }) {
+export function MemberModal({ serverId, detail, member, me, onClose, onReport }: { serverId: string; detail: ServerDetail; member: Member; me: User; onClose: () => void; onReport: (m: Member) => void }) {
   const { t } = useTranslation();
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -270,6 +269,13 @@ export function MemberModal({ serverId, detail, member, me, onClose }: { serverI
     <Modal title={member.nickname ?? member.displayName} onClose={onClose}>
       {error && <Alert>{error}</Alert>}
       <p className="muted small ltr">@{member.username}</p>
+      {!isMe && (
+        <div className="row end" style={{ marginBlockEnd: '.5rem' }}>
+          <button className="small danger-text ghost" onClick={() => onReport(member)}>
+            ⚑&#xFE0E; {t('chat.reportPerson', { name: member.nickname ?? member.displayName })}
+          </button>
+        </div>
+      )}
       {!isMe && !canMessage && friendsQ.data && (
         <div className="row">
           {rel === 'pending_out' ? (
@@ -358,48 +364,4 @@ export function MemberModal({ serverId, detail, member, me, onClose }: { serverI
 
 export function useInvites(serverId: string, enabled: boolean) {
   return useQuery({ queryKey: ['invites', serverId], queryFn: () => api.get<{ invites: Invite[] }>(`/api/servers/${serverId}/invites`), enabled });
-}
-
-// ---------------------------------------------------------------------------
-
-/** Report a message: only that message (and your reason) goes to the platform administrators. */
-export function ReportModal({ message, onClose, onDone }: { message: Msg; onClose: () => void; onDone: () => void }) {
-  const { t } = useTranslation();
-  const errText = useErrorText();
-  const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await api.post(`/api/messages/${message.id}/report`, { reason });
-      onDone();
-      onClose();
-    } catch (err) {
-      setError(errText(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal title={t('report.title')} onClose={onClose}>
-      <form onSubmit={submit}>
-        {error && <Alert>{error}</Alert>}
-        <p className="muted small">{t('report.privacy')}</p>
-        <blockquote className="reply-quote" style={{ display: 'block', margin: '.5rem 0 1rem' }}>
-          <strong>{message.author.displayName}</strong>: <span className="muted">{plainText(parseRich(message.content)).slice(0, 200) || t('chat.attachment')}</span>
-        </blockquote>
-        <Field label={t('report.reason')}>
-          {(id) => <textarea id={id} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder={t('report.reasonHint')} autoFocus />}
-        </Field>
-        <button className="danger" disabled={busy}>
-          {t('report.submit')}
-        </button>
-      </form>
-    </Modal>
-  );
 }

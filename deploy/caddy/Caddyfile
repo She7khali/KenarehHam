@@ -1,5 +1,8 @@
 {
-	# Public mode: Let's Encrypt (automatic). LAN mode: KENAREHAM_TLS="internal" -> Caddy's own CA.
+	# Public mode: Let's Encrypt (automatic, nothing to configure). LAN mode: compose sets KENAREHAM_LOCAL_CERTS=local_certs,
+	# so Caddy signs with its own CA. In public mode the line below is empty, which is a blank line.
+	# (Never give the tls directive an empty value in the site block: Caddy refuses it and then restarts forever.)
+	{$KENAREHAM_LOCAL_CERTS:}
 	# Clients that connect to an IP address send no server name (SNI), and inside Docker Caddy cannot match the
 	# address either: answer with the configured name's certificate (needed for LAN mode on an IP address).
 	default_sni {$KENAREHAM_DOMAIN:localhost}
@@ -9,8 +12,6 @@
 }
 
 {$KENAREHAM_DOMAIN:localhost} {
-	tls {$KENAREHAM_TLS:}
-
 	encode zstd gzip
 
 	header {

@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { api, type Attachment, type Msg, type User } from '../api';
 import { useErrorText } from '../components/ui';
 import type { MessageActions } from './MessageItem';
+import type { ReportSubject } from './ReportDialog';
+import { parseRich, plainText } from './rich';
 import type { Action } from './useMessages';
 
 interface Options {
@@ -12,15 +14,17 @@ interface Options {
   getRoot: () => HTMLElement | null;
   /** open (and create if needed) the thread of a message; omit inside a thread */
   onOpenThread?: (threadId: string) => void;
+  /** the server this list belongs to (null in direct messages): a person report keeps it for context */
+  serverId: string | null;
 }
 
 /** Everything a message list can do to a message, shared by the channel view and the thread panel. */
-export function useMessageActions({ dispatch, me, getRoot, onOpenThread }: Options) {
+export function useMessageActions({ dispatch, me, getRoot, onOpenThread, serverId }: Options) {
   const { t } = useTranslation();
   const errText = useErrorText();
   const [editing, setEditing] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<Msg | null>(null);
-  const [reporting, setReporting] = useState<Msg | null>(null);
+  const [reporting, setReporting] = useState<ReportSubject | null>(null);
   const [lightbox, setLightbox] = useState<Attachment | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -71,7 +75,16 @@ export function useMessageActions({ dispatch, me, getRoot, onOpenThread }: Optio
         setNotice(errText(e));
       }
     },
-    onReport: setReporting,
+    onReport: (m) => setReporting({ type: 'message', message: m, authorName: m.author.displayName, inServer: !!serverId }),
+    onReportAuthor: (m) => setReporting({ type: 'user', user: { id: m.author.id, displayName: m.author.displayName, username: m.author.username }, serverId }),
+    onCopy: async (m) => {
+      try {
+        await navigator.clipboard.writeText(plainText(parseRich(m.content)));
+        setNotice(t('chat.textCopied'));
+      } catch {
+        setNotice(t('chat.copyFailed'));
+      }
+    },
     onJump: (id) => {
       const el = getRoot()?.querySelector<HTMLElement>(`[data-mid="${id}"]`);
       if (el) {

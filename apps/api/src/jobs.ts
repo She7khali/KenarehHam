@@ -6,6 +6,7 @@ import { errFields } from './logging';
 import { getSetting } from './services/common';
 import { purgeMessages } from './services/messages';
 import { removeBlobs } from './services/attachments';
+import { recordSnapshot, samplePeaks } from './services/stats';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -112,12 +113,16 @@ export interface MaintenanceResult {
   retention?: { messages: number; servers: number };
   uploads?: { abandoned: number; orphans: number };
   reports?: number;
+  stats?: boolean;
 }
 
 /** All periodic jobs. The KV counter acts as a lock so two API processes never run them at once. */
 export async function runMaintenance(ctx: AppContext): Promise<MaintenanceResult> {
   if ((await ctx.kv.incr('job:maintenance', 1800)) !== 1) return { skipped: true };
-  return { retention: await runRetention(ctx), uploads: await gcUploads(ctx), reports: await purgeOldReports(ctx) };
+  const result: MaintenanceResult = { retention: await runRetention(ctx), uploads: await gcUploads(ctx), reports: await purgeOldReports(ctx) };
+  await recordSnapshot(ctx); // today's sizes and peaks for the statistics
+  result.stats = true;
+  return result;
 }
 
 export function startJobs(ctx: AppContext): () => void {
@@ -140,11 +145,15 @@ export function startJobs(ctx: AppContext): () => void {
   };
   const first = setTimeout(tick, 60_000);
   const every = setInterval(tick, HOUR);
+  // how many people are online or in voice, sampled every 10 minutes for the statistics' daily peaks
+  const peaks = setInterval(() => void samplePeaks(ctx).catch((err) => ctx.logs.jobs.warn('peaks_failed', errFields(err))), 10 * 60_000);
   first.unref();
   every.unref();
+  peaks.unref();
   ctx.logs.jobs.info('scheduled', { first_run_in_s: 60, every_min: 60 });
   return () => {
     clearTimeout(first);
     clearInterval(every);
+    clearInterval(peaks);
   };
 }

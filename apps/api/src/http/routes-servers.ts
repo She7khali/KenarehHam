@@ -14,6 +14,7 @@ import { makeGuards } from './guards';
 const id = z.string().min(1).max(40);
 const sid = z.object({ id });
 const permStr = z.string().min(1).max(20);
+const reportBody = z.object({ category: z.enum(reports.REPORT_CATEGORIES).default('other'), reason: z.string().max(300).default('') });
 
 export function serverRoutes(ctx: AppContext) {
   const { requireAuth } = makeGuards(ctx);
@@ -142,7 +143,7 @@ export function serverRoutes(ctx: AppContext) {
       const serverId = sid.parse(req.params).id;
       await reports.requireModerator(ctx, uid(req), serverId);
       const q = z.object({ status: z.enum(['open', 'resolved', 'all']).default('open'), before: id.optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).parse(req.query);
-      return reports.listReports(ctx, { ...q, serverId });
+      return reports.listReports(ctx, q, { serverId });
     });
     app.get('/servers/:id/reports/:reportId', async (req) => {
       const p = z.object({ id, reportId: id }).parse(req.params);
@@ -258,9 +259,26 @@ export function serverRoutes(ctx: AppContext) {
       return threads.listThreadMessages(ctx, uid(req), sid.parse(req.params).id, q);
     });
 
+    // ---- reporting: a message, a person, a server; and my own reports ----
     app.post('/messages/:id/report', async (req, reply) => {
-      const body = z.object({ reason: z.string().max(300).default('') }).parse(req.body ?? {});
-      return reply.code(201).send(await reports.reportMessage(ctx, uid(req), sid.parse(req.params).id, body.reason));
+      const body = reportBody.parse(req.body ?? {});
+      return reply.code(201).send(await reports.reportMessage(ctx, uid(req), sid.parse(req.params).id, body));
+    });
+    app.post('/users/:id/report', async (req, reply) => {
+      const body = reportBody.extend({ serverId: id.optional() }).parse(req.body ?? {});
+      return reply.code(201).send(await reports.reportUser(ctx, uid(req), sid.parse(req.params).id, body));
+    });
+    app.post('/servers/:id/report', async (req, reply) => {
+      const body = reportBody.parse(req.body ?? {});
+      return reply.code(201).send(await reports.reportServer(ctx, uid(req), sid.parse(req.params).id, body));
+    });
+    app.get('/me/reports', async (req) => {
+      const q = z.object({ before: id.optional(), limit: z.coerce.number().int().min(1).max(100).default(30) }).parse(req.query);
+      return reports.listMyReports(ctx, uid(req), q);
+    });
+    app.delete('/me/reports/:id', async (req, reply) => {
+      await reports.withdrawReport(ctx, uid(req), sid.parse(req.params).id);
+      return reply.code(204).send();
     });
     app.patch('/messages/:id', async (req) => {
       const body = z.object({ content: z.string().max(20000) }).parse(req.body);

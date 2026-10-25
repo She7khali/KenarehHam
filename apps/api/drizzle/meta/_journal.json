@@ -43,6 +43,13 @@
       "when": 1791716705101,
       "tag": "0005_push",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1792919270410,
+      "tag": "0006_reporting_and_stats",
+      "breakpoints": true
     }
   ]
 }

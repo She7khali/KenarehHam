@@ -5,7 +5,7 @@ import { Permission, has } from '@kenareham/shared';
 import { api, type Channel, type Member, type Msg, type User } from '../api';
 import { Composer } from './Composer';
 import { MessageItem } from './MessageItem';
-import { ReportModal } from './Modals';
+import { ReportDialog } from './ReportDialog';
 import { useMessageActions } from './useMessageActions';
 import { useThreadMessages } from './useMessages';
 
@@ -24,6 +24,7 @@ export function ThreadPanel({ threadId, channel, serverId, me, members, onClose 
     dispatch,
     me,
     getRoot: () => listRef.current,
+    serverId,
   });
 
   const perms = BigInt(channel.permissions);
@@ -115,7 +116,7 @@ export function ThreadPanel({ threadId, channel, serverId, me, members, onClose 
         announceTyping={false}
         resetKey={threadId}
       />
-      {reporting && <ReportModal message={reporting} onClose={() => setReporting(null)} onDone={() => setNotice(t('chat.reportSent'))} />}
+      {reporting && <ReportDialog subject={reporting} onClose={() => setReporting(null)} onDone={() => setNotice(t('chat.reportSent'))} />}
       {lightbox && (
         <div className="lightbox" role="dialog" aria-modal="true" aria-label={lightbox.name} onClick={() => setLightbox(null)}>
           <img src={`/api/attachments/${lightbox.id}`} alt={lightbox.name} />

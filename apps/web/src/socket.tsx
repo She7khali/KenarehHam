@@ -55,6 +55,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     s.on('announcement.changed', () => void qc.invalidateQueries({ queryKey: ['announcement'] }));
     // admins: a new report arrived
     s.on('report.new', () => void qc.invalidateQueries({ queryKey: ['admin'] }));
+    s.on('report.resolved', () => void qc.invalidateQueries({ queryKey: ['admin'] }));
     // something changed inside a server I am in: refresh its structure and member list
     s.on('server.changed', (p: { serverId: string }) => {
       void qc.invalidateQueries({ queryKey: ['server', p.serverId] });

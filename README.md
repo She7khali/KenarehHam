@@ -42,4 +42,4 @@ corepack pnpm@9.15.4 -r build
 
 ## Status
 
-Version 1.2.1. Verified: automated tests, real-browser runs, a real Ubuntu VM install (LAN mode). Before relying on it for something important, finish the checks listed in [docs/STATUS.md](docs/STATUS.md) (a real restore drill, real-device voice and notifications).
+Version 1.3.0. Verified: automated tests, real-browser runs, a real Ubuntu VM install (LAN mode). Before relying on it for something important, finish the checks listed in [docs/STATUS.md](docs/STATUS.md) (a real restore drill, real-device voice and notifications).

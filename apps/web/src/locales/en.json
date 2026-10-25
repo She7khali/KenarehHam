@@ -99,7 +99,7 @@
     "no_file": "No file was sent.",
     "attachment_not_found": "File not found.",
     "attachment_forbidden": "You cannot download this file.",
-    "cannot_report_self": "You cannot report your own message.",
+    "cannot_report_self": "You cannot report yourself or your own message.",
     "already_reported": "You already reported this message.",
     "retention_exceeds_platform": "The administrator limits how long messages may be kept.",
     "report_not_found": "Report not found.",
@@ -140,7 +140,12 @@
     "moderator_action": "Moderators can dismiss a report or delete the message.",
     "own_report": "Another moderator or an administrator has to handle this report.",
     "internal": "Something went wrong on the server.",
-    "reference": "Reference"
+    "reference": "Reference",
+    "already_reported_user": "You already reported this person. The administrators will look at it.",
+    "already_reported_server": "You already reported this server. The administrators will look at it.",
+    "cannot_report_own_server": "You cannot report your own server.",
+    "invalid_action": "That action does not fit this kind of report.",
+    "server_gone": "The server no longer exists."
   },
   "login": {
     "title": "Welcome back",
@@ -253,7 +258,8 @@
       "typeName": "Type your username ({{name}}) to confirm",
       "submit": "Delete my account"
     },
-    "support": "Help"
+    "support": "Help",
+    "reports": "My reports"
   },
   "admin": {
     "title": "Administration",
@@ -266,7 +272,8 @@
       "servers": "Servers",
       "reports": "Reports",
       "security": "Security",
-      "site": "Site"
+      "site": "Site",
+      "statistics": "Statistics"
     },
     "overview": {
       "users": "Users",
@@ -364,7 +371,9 @@
       "bulkConfirm": "Disable {{count}} accounts? They are signed out at once.",
       "selectAll": "Select all people on this page",
       "select": "Select",
-      "clearSelection": "Clear selection"
+      "clearSelection": "Clear selection",
+      "noReports": "Nobody has reported this person.",
+      "reportsAbout": "Reported {{total}} times ({{open}} open, action taken {{actioned}} times)."
     },
     "audit": {
       "action": "Action",
@@ -416,7 +425,7 @@
       "transfer": "Hand over"
     },
     "reports": {
-      "privacy": "Only messages that members report appear here. You never see anything else, and every time you open a report it is written to the audit log.",
+      "privacy": "Only what members report appears here: a message, a person or a server. You never see anything else, and every time you open a report it is written to the audit log.",
       "open": "Open",
       "resolved": "Handled",
       "all": "All",
@@ -441,7 +450,27 @@
       "both": "Delete and suspend",
       "confirm": "Do this now?",
       "dm": "Direct message",
-      "groupDm": "Group conversation"
+      "groupDm": "Group conversation",
+      "category": "Category",
+      "filterTarget": "Kind",
+      "any": "Any",
+      "aboutPerson": "About {{name}}",
+      "clearPerson": "Show reports about everyone",
+      "type": "Kind",
+      "about": "About",
+      "ownerIs": "owner @{{name}}",
+      "title_message": "Reported message",
+      "title_user": "Reported person",
+      "title_server": "Reported server",
+      "history": "@{{name}} was reported {{total}} times; action was taken {{actioned}} times.",
+      "seeAll": "See all reports about this person",
+      "suspendServer": "Suspend the server",
+      "openCount": "Open reports: {{count}}",
+      "accountSince": "Account since {{date}}",
+      "reportedIn": "Reported from the server {{server}}",
+      "personNote": "A person report carries no messages. If a message shows the problem, the member can report that message too.",
+      "serverFacts": "Owner: {{owner}} · {{members}} members · created {{date}}",
+      "suspendPerson": "Suspend this account"
     },
     "capacity": {
       "title": "Storage and capacity",
@@ -615,10 +644,20 @@
     "searchHelp": "Finds whole words (all of them) in the channels you can read. Partial words are not matched.",
     "noResults": "No messages found.",
     "report": "Report",
-    "reportSent": "Thank you. The administrators will review the message.",
+    "reportSent": "Thank you. Your report was sent.",
     "download": "Download",
     "mentionsCount": "{{count}} unread mentions",
-    "messages": "Messages"
+    "messages": "Messages",
+    "more": "More actions",
+    "moreFor": "More actions for the message from {{name}}",
+    "openThread": "Open thread",
+    "copyText": "Copy text",
+    "textCopied": "Text copied.",
+    "copyFailed": "Could not copy the text.",
+    "reportMessage": "Report message",
+    "reportPerson": "Report {{name}}",
+    "reportServer": "Report server",
+    "moreReactions": "More reactions"
   },
   "settings": {
     "tab": {
@@ -702,9 +741,16 @@
   "report": {
     "title": "Report message",
     "privacy": "Only this message and your reason are sent: to the platform administrators and, for a message in a server, to that server's moderators. They cannot read the rest of the conversation.",
-    "reason": "What is wrong? (optional)",
-    "reasonHint": "For example: harassment, spam, threats…",
-    "submit": "Send report"
+    "reason": "Details (optional)",
+    "reasonHint": "Anything that helps the moderators understand it",
+    "submit": "Send report",
+    "titleUser": "Report {{name}}",
+    "titleServer": "Report server {{name}}",
+    "category": "What is wrong?",
+    "pickCategory": "Choose what is wrong first.",
+    "privacyDm": "Only this message and what you write here go to the platform administrators. They cannot read the rest of the conversation.",
+    "privacyUser": "Only your report and the person’s name go to the platform administrators, not their messages. To show a message, report that message.",
+    "privacyServer": "Your report and the server’s name go to the platform administrators. The server’s own moderators do not see it."
   },
   "dm": {
     "title": "Direct messages",
@@ -874,5 +920,107 @@
     "reload": "Reload",
     "copy": "Copy diagnostics",
     "reference": "Reference"
+  },
+  "reportCat": {
+    "spam": "Spam",
+    "harassment": "Harassment or bullying",
+    "hate": "Hate",
+    "sexual": "Sexual content",
+    "violence": "Violence or threats",
+    "impersonation": "Pretending to be someone",
+    "illegal": "Illegal",
+    "other": "Something else"
+  },
+  "reportCatHint": {
+    "spam": "Ads, scams, the same thing again and again",
+    "harassment": "Insults, targeting someone, unwanted contact",
+    "hate": "Attacks on a group of people",
+    "sexual": "Unwanted or explicit material",
+    "violence": "Threats, glorifying harm",
+    "impersonation": "A fake account or a stolen name",
+    "illegal": "Selling illegal things, sharing stolen data",
+    "other": "Explain it in the details"
+  },
+  "reportTarget": {
+    "message": "Message",
+    "user": "Person",
+    "server": "Server"
+  },
+  "reportStatus": {
+    "open": "Open",
+    "dismissed": "No action",
+    "actioned": "Action taken",
+    "withdrawn": "Withdrawn"
+  },
+  "userStatus": {
+    "active": "Active",
+    "disabled": "Disabled",
+    "deleted": "Deleted"
+  },
+  "myReports": {
+    "title": "My reports",
+    "intro": "What you reported and what became of it. Moderators’ notes are not shown.",
+    "empty": "You have not reported anything.",
+    "confirmWithdraw": "Take back this report? The moderators will no longer see it.",
+    "withdraw": "Withdraw",
+    "goneServer": "A server that no longer exists",
+    "gonePerson": "A deleted account",
+    "messageBy": "A message by {{name}} in {{where}}",
+    "handledOn": "handled {{date}}",
+    "meaning_open": "Waiting for a moderator",
+    "meaning_dismissed": "Looked at; no rule was broken",
+    "meaning_actioned": "Looked at; action was taken",
+    "meaning_withdrawn": "You took it back"
+  },
+  "chart": {
+    "summary": "{{title}}, from {{from}} to {{to}}. Highest: {{max}} on {{at}}. Use the arrow keys to read each column; every value is also in the table below.",
+    "noData": "{{title}}: no data yet.",
+    "none": "no data"
+  },
+  "stats": {
+    "intro": "How the server is used over time. Only counts and sizes: no names of people and no message text. Days are UTC days.",
+    "range": "Period",
+    "range_7": "7 days",
+    "range_30": "30 days",
+    "range_90": "90 days",
+    "range_365": "1 year",
+    "download": "Download as spreadsheet (CSV)",
+    "period": "{{from}} to {{to}} ({{days}} days)",
+    "noChange": "no change",
+    "newSince": "up from 0",
+    "tile_messages": "Messages sent",
+    "tile_activePeople": "People who wrote",
+    "tile_newAccounts": "New accounts",
+    "tile_newServers": "New servers",
+    "tile_reports": "Reports",
+    "vsPrevious": "compared with the {{days}} days before",
+    "vsPreviousShort": "vs the period before",
+    "accountsNow": "Accounts now",
+    "onlineNow": "Online now",
+    "serversNow": "Servers now",
+    "storageNow": "Storage now (files {{files}}, database {{db}})",
+    "chart_messages": "Messages per day",
+    "chart_messages_w": "Messages per week",
+    "chart_active": "People who wrote, per day",
+    "chart_active_w": "People who wrote (busiest day of the week)",
+    "chart_accounts": "New accounts per day",
+    "chart_accounts_w": "New accounts per week",
+    "chart_online": "Most people online at once, per day",
+    "chart_online_w": "Most people online at once, per week",
+    "chart_storage": "Storage used (files and database)",
+    "chart_reports": "Reports per day",
+    "chart_reports_w": "Reports per week",
+    "peaksNote": "\"Online at once\" and storage are recorded by the server from the day this version was installed; earlier days are empty.",
+    "retentionNote": "Messages older than {{days}} days are deleted by the retention setting, so older days show fewer messages than were sent.",
+    "topServers": "Busiest servers in this period",
+    "col_day": "Day",
+    "col_messages": "Messages",
+    "col_active": "People who wrote",
+    "col_accounts": "New accounts",
+    "col_servers": "New servers",
+    "col_reports": "Reports",
+    "col_online": "Online at once",
+    "col_storage": "Storage",
+    "showTable": "Show every day as a table"
   }
 }

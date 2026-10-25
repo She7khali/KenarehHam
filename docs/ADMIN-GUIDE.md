@@ -38,7 +38,21 @@ Admin, **Servers**: every server with its owner, size and retention; **suspend**
 
 ## Reports
 
-Members can report a message. Members who can manage messages in a server also see that server's reports (Server settings, Reports) and can dismiss them or delete the message; suspending an account stays with administrators, and nobody judges a report about their own message. It appears under **Reports** with a copy of the text and who wrote and reported it. Resolve it with a note, and optionally delete the message or suspend its author. Every action is audited.
+Members can report three things, from any device (the **⋯** button on a message, or a long press on a phone):
+
+- **a message** (also its author, from the same menu). Members who can manage messages in a server see that server's message reports too (Server settings, Reports) and can dismiss them or delete the message; suspending an account stays with administrators, and nobody judges a report about their own message.
+- **a person** (from their profile, from a 1:1 conversation, or from the message menu). Only names are sent, no messages. Administrators only.
+- **a server** (server menu, "Report server"). Administrators only, never the server's own moderators.
+
+Each report has a reason from a short list (spam, harassment, hate, sexual content, violence or threats, pretending to be someone, illegal, something else) and optional details.
+
+Admin, **Reports**: the queue, with filters for kind, reason and person; the number of open reports also shows on your account button and in its menu. Opening a report shows what was reported (and is audited), how often that person was reported before, and the actions that fit: for a message dismiss, delete it, suspend its author or both; for a person dismiss or suspend the account; for a server dismiss or suspend the server. Every open report about the same thing is closed together. The Users page shows how often a person was reported, with a link to those reports.
+
+Members see their own reports under **Account, My reports**: what they reported, when, and whether action was taken (not your note, not who handled it). They can withdraw an open report.
+
+## Statistics
+
+Admin, **Statistics**: for 7 days, 30 days, 90 days or a year, how many messages were sent, how many people wrote, new accounts and servers, reports, the most people online at once and the storage used, each compared with the period before, as charts (point at a column or use the arrow keys for its value) and as a table of every day. **Download as spreadsheet** gives the same as a CSV file. Only counts and sizes, never names of people or text. "Online at once" and storage start on the day you installed 1.3.0.
 
 ## Overview: capacity and activity
 

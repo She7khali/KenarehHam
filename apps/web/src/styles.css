@@ -23,6 +23,9 @@
   --danger: #ff7b7b;
   --ok: #6fd6a2;
   --warn: #e9bb4f;
+  /* chart marks: one gold, a step darker than the accent so it sits inside the dark chart band (validated) */
+  --chart-1: #b38d26;
+  --chart-grid: #2a2a31;
   --radius: 12px;
   --font: "Inter Variable", "Vazirmatn Variable", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
   --font-display: "Cinzel", "Vazirmatn Variable", Georgia, serif;
@@ -47,6 +50,8 @@
   --danger: #c22b3c;
   --ok: #12805a;
   --warn: #a8670a;
+  --chart-1: #8a6500;
+  --chart-grid: #ece4cc;
   color-scheme: light;
 }
 
@@ -306,7 +311,8 @@ tbody tr.clickable:hover { background: var(--surface-2); }
 .members h2 { margin: .9rem .6rem .35rem; font-size: .68rem; text-transform: uppercase; letter-spacing: .14em; color: var(--accent); font-weight: 600; }
 .member { display: flex; align-items: center; gap: .6rem; padding: .3rem .6rem; border-radius: 9px; }
 .member:hover { background: var(--surface-2); }
-.member.offline { opacity: .5; }
+.member.offline .nm { color: var(--muted); } /* dimmed, but still readable (opacity made the name fail contrast in the light theme) */
+.member.offline .avatar { opacity: .5; }
 .member .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .empty { display: grid; place-items: center; text-align: center; padding: 3rem 1.5rem; color: var(--muted); flex: 1; }
@@ -564,3 +570,90 @@ textarea.diag { width: 100%; resize: vertical; font-family: ui-monospace, SFMono
 .crash { max-width: 34rem; margin: 12vh auto 0; padding: 0 var(--gutter, 1rem); text-align: center; }
 .crash .row { justify-content: center; margin-top: 1rem; }
 .crash code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+/* ---- message menu: every action on phones (no hover) and from the keyboard ---- */
+.msg:focus-within .tools { display: flex; }
+.msg .msg-more {
+  position: absolute; inset-inline-end: .6rem; top: .25rem; min-height: 28px; min-width: 32px; padding: 0 .4rem;
+  border: 1px solid var(--border); background: var(--surface-2); border-radius: 8px; font-size: 1rem; line-height: 1; color: var(--muted);
+}
+@media (hover: hover) {
+  /* with a mouse the hover toolbar has the button; this one is for the keyboard only */
+  .msg .msg-more:not(:focus-visible) { opacity: 0; pointer-events: none; }
+}
+@media (hover: none) {
+  .msg .tools, .msg:hover .tools, .msg:focus-within .tools { display: none; }
+  .msg .msg-more { opacity: .75; border-color: transparent; background: transparent; }
+  .msg .time-hover { visibility: visible; }
+}
+.danger-text, .menu button.danger-text { color: var(--danger); }
+.msg-menu { min-width: 230px; max-width: min(92vw, 340px); z-index: 130; }
+.msg-menu .menu-reactions { display: flex; gap: .15rem; padding: .15rem .1rem .3rem; border-block-end: 1px solid var(--border); margin-block-end: .25rem; }
+.msg-menu .menu-reactions button { width: auto; flex: 1; padding: .3rem 0; text-align: center; font-size: 1.15rem; min-height: 38px; }
+.msg-menu.sheet {
+  position: fixed; inset-inline: 0; bottom: 0; top: auto; max-width: none; border-radius: 16px 16px 0 0;
+  padding: .5rem .5rem calc(.75rem + env(safe-area-inset-bottom)); max-height: 75vh; overflow-y: auto;
+}
+.msg-menu.sheet button { min-height: 46px; font-size: 1rem; }
+.menu-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 125; }
+
+/* ---- report dialog ---- */
+.report-cats { border: none; margin: 0; padding: 0; display: grid; gap: .35rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.report-cats legend { font-weight: 600; margin-block-end: .4rem; padding: 0; }
+.report-cat { display: flex; gap: .55rem; align-items: flex-start; padding: .45rem .6rem; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.report-cat input { margin-block-start: .2rem; accent-color: var(--accent); }
+.report-cat > span { display: flex; flex-direction: column; }
+.report-cat-name { font-weight: 600; }
+.report-cat.picked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+
+/* ---- my reports ---- */
+.report-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.report-row { display: flex; gap: 1rem; justify-content: space-between; align-items: flex-start; padding: .7rem .8rem; border: 1px solid var(--border); border-radius: 10px; }
+.report-row-main { min-width: 0; display: grid; gap: .15rem; }
+.report-row-side { display: grid; gap: .3rem; justify-items: end; text-align: end; flex: none; max-width: 45%; }
+@media (max-width: 560px) {
+  .report-row { flex-direction: column; }
+  .report-row-side { justify-items: start; text-align: start; max-width: none; }
+}
+.nowrap { white-space: nowrap; }
+
+/* ---- filters row (admin) ---- */
+.filters { margin-block-end: 1rem; }
+.inline-field { display: inline-flex; align-items: center; gap: .45rem; font-size: .85rem; color: var(--muted); }
+.inline-field select { width: auto; min-height: 34px; }
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.segmented button { border: none; border-radius: 0; background: none; min-height: 34px; color: var(--muted); }
+.segmented button + button { border-inline-start: 1px solid var(--border); }
+.segmented button.active { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); font-weight: 600; }
+.btn:hover { text-decoration: none; }
+td.num { text-align: end; font-variant-numeric: tabular-nums; }
+.refetching { opacity: .6; transition: opacity .2s; }
+
+/* ---- charts (admin statistics): single series columns, hairline grid, hover/keyboard readout ---- */
+.charts { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.chart { margin: 0; }
+.chart-title { font-weight: 600; margin-block-end: .5rem; }
+.chart-body { display: flex; gap: .4rem; height: 140px; }
+.chart-axis { display: flex; flex-direction: column; justify-content: space-between; font-size: .7rem; color: var(--muted); text-align: end; min-width: 2.6rem; font-variant-numeric: tabular-nums; }
+.chart-axis span { line-height: 1; }
+.chart-plot {
+  position: relative; flex: 1; min-width: 0;
+  border-block-end: 1px solid var(--chart-grid);
+  background: linear-gradient(to bottom, var(--chart-grid) 0 1px, transparent 1px calc(50% - .5px), var(--chart-grid) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px));
+}
+.chart-plot:focus-visible { outline-offset: 4px; }
+.chart-cols { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 2px; }
+.chart-col { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
+.chart-bar { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--chart-1); min-height: 2px; }
+.chart-col.active .chart-bar { filter: brightness(1.25); }
+.chart-col.active { background: color-mix(in srgb, var(--chart-1) 10%, transparent); }
+.chart-tip {
+  position: absolute; top: -.4rem; transform: translate(-50%, -100%); pointer-events: none; z-index: 5;
+  background: var(--surface-3); border: 1px solid var(--border-strong); border-radius: 8px; padding: .3rem .55rem;
+  display: flex; flex-direction: column; align-items: center; white-space: nowrap; font-size: .78rem; color: var(--muted);
+}
+[dir="rtl"] .chart-tip { transform: translate(50%, -100%); }
+.chart-tip strong { color: var(--text); font-size: .95rem; }
+.chart-x { display: flex; justify-content: space-between; font-size: .7rem; color: var(--muted); padding-inline-start: 3rem; margin-block-start: .3rem; }
+details.card > summary { cursor: pointer; font-weight: 600; }
+

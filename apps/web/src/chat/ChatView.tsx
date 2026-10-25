@@ -6,7 +6,7 @@ import { api, type Channel, type Dm, type Member, type Msg, type ServerDetail, t
 import { useSocket } from '../socket';
 import { Composer } from './Composer';
 import { MessageItem } from './MessageItem';
-import { ReportModal } from './Modals';
+import { ReportDialog } from './ReportDialog';
 import { useMessageActions } from './useMessageActions';
 import { useChannelMessages } from './useMessages';
 
@@ -63,6 +63,7 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
     me,
     getRoot: () => listRef.current,
     onOpenThread,
+    serverId,
   });
 
   const names = useMemo(() => new Map(members.map((m) => [m.userId, m.nickname ?? m.displayName])), [members]);
@@ -326,7 +327,7 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
         resetKey={channel.id}
       />
 
-      {reporting && <ReportModal message={reporting} onClose={() => setReporting(null)} onDone={() => setNotice(t('chat.reportSent'))} />}
+      {reporting && <ReportDialog subject={reporting} onClose={() => setReporting(null)} onDone={() => setNotice(t('chat.reportSent'))} />}
       {lightbox && (
         <div className="lightbox" role="dialog" aria-modal="true" aria-label={lightbox.name} onClick={() => setLightbox(null)}>
           <img src={`/api/attachments/${lightbox.id}`} alt={lightbox.name} />

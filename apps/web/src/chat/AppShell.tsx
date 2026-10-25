@@ -65,6 +65,9 @@ function Shell() {
   });
   const servers = serversQ.data?.servers ?? [];
   const dmUnread = totalUnread(useDms().data?.dms ?? []) + (useFriends().data?.incoming.length ?? 0);
+  // administrators: open reports, on the account button and the Admin entry (refreshed live by report.new / report.resolved)
+  const reportsQ = useQuery({ queryKey: ['admin', 'reports-count'], queryFn: () => api.get<{ open: number }>('/api/admin/reports/count'), enabled: isAdmin(user), refetchInterval: 60_000 });
+  const openReports = isAdmin(user) ? (reportsQ.data?.open ?? 0) : 0;
   useAppBadge(dmUnread + servers.reduce((n, s) => n + (s.mentions ?? 0), 0));
   // a notification was tapped while the app is open: the service worker asks us to go there
   useEffect(() => {
@@ -142,6 +145,11 @@ function Shell() {
             <button ref={menuBtnRef} className="rail-btn" onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu} title={user?.displayName} aria-label={t('nav.account')}>
               {(user?.displayName[0] ?? '?').toUpperCase()}
               <span className="avatar" style={{ display: 'none' }} />
+              {openReports > 0 && (
+                <span className="rail-badge" aria-label={t('admin.reports.openCount', { count: openReports })}>
+                  {openReports}
+                </span>
+              )}
             </button>
             {menu &&
               menuPos &&
@@ -155,9 +163,17 @@ function Shell() {
                 <button role="menuitem" onClick={() => { nav('/account'); setMenu(false); }}>
                   {t('nav.account')}
                 </button>
+                <button role="menuitem" onClick={() => { nav('/account?tab=reports'); setMenu(false); }}>
+                  {t('myReports.title')}
+                </button>
                 {isAdmin(user) && (
                   <button role="menuitem" onClick={() => { nav('/admin'); setMenu(false); }}>
                     {t('nav.admin')}
+                  </button>
+                )}
+                {isAdmin(user) && openReports > 0 && (
+                  <button role="menuitem" onClick={() => { nav('/admin/reports'); setMenu(false); }}>
+                    {t('admin.reports.openCount', { count: openReports })} <span className="badge-count">{openReports}</span>
                   </button>
                 )}
                 <hr />

@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatBytes, type Attachment, type Msg } from '../api';
 import { EmojiPicker } from './EmojiPicker';
+import { MessageMenu, useLongPress, type MenuAnchor, type MenuItem } from './MessageMenu';
 import { QUICK_REACTIONS } from './emoji';
 import { RichText } from './RichText';
 import { parseRich, plainText } from './rich';
@@ -24,6 +25,9 @@ export interface MessageActions {
   onSaveEdit: (m: Msg, text: string) => void;
   onDelete: (m: Msg) => void;
   onReport: (m: Msg) => void;
+  /** report the person who wrote it (not only this message) */
+  onReportAuthor: (m: Msg) => void;
+  onCopy: (m: Msg) => void;
   onJump: (messageId: string) => void;
   onImage: (a: Attachment) => void;
   onRetry: (m: Msg) => void;
@@ -103,15 +107,38 @@ function EditBox({ initialValue, onSave, onCancel }: { initialValue: string; onS
 export function MessageItem({ m, compact, meId, meUsername, authorName, knownUsers, flags, actions, editing, flash, highlight, time }: Props) {
   const { t } = useTranslation();
   const [picker, setPicker] = useState(false);
+  const [menu, setMenu] = useState<MenuAnchor | null>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const mine = m.author.id === meId;
   const mentionsMe = m.mentions.userIds.includes(meId) || (m.mentions.everyone && !mine);
   const settled = !m.pending && !m.failed;
+  const canMenu = settled && !editing;
+  const openMenu = (el: HTMLElement | null) => {
+    if (el) setMenu({ el });
+  };
+  const longPress = useLongPress(() => {
+    if (canMenu) openMenu(moreRef.current);
+  });
+
+  // every action, also on phones (no hover) and from the keyboard
+  const items: MenuItem[] = [];
+  if (flags.canSend) items.push({ key: 'reply', label: t('chat.reply'), onSelect: () => actions.onReply(m) });
+  if (flags.canThread && !flags.inThread && !m.thread) items.push({ key: 'thread', label: t('chat.startThread'), onSelect: () => actions.onOpenThread(m) });
+  if (m.thread && !flags.inThread) items.push({ key: 'open-thread', label: t('chat.openThread'), onSelect: () => actions.onOpenThread(m) });
+  if (mine && flags.canSend) items.push({ key: 'edit', label: t('chat.edit'), onSelect: () => actions.onStartEdit(m) });
+  if (m.content) items.push({ key: 'copy', label: t('chat.copyText'), onSelect: () => actions.onCopy(m) });
+  if (mine || flags.canModerate) items.push({ key: 'delete', label: t('chat.delete'), onSelect: () => actions.onDelete(m), danger: true });
+  if (!mine) {
+    items.push({ key: 'report', label: t('chat.reportMessage'), onSelect: () => actions.onReport(m), separator: true, danger: true });
+    items.push({ key: 'report-author', label: t('chat.reportPerson', { name: authorName }), onSelect: () => actions.onReportAuthor(m), danger: true });
+  }
 
   return (
     <div
       className={`msg${compact ? ' compact' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mentionsMe ? ' mentioned' : ''}${flash ? ' flash' : ''}`}
       data-testid="message"
       data-mid={m.id}
+      {...longPress}
     >
       {compact ? (
         <div className="gutter time-hover">{time}</div>
@@ -221,8 +248,17 @@ export function MessageItem({ m, compact, meId, meUsername, authorName, knownUse
           {mine && flags.canSend && <button onClick={() => actions.onStartEdit(m)}>{t('chat.edit')}</button>}
           {(mine || flags.canModerate) && <button onClick={() => actions.onDelete(m)}>{t('chat.delete')}</button>}
           {!mine && <button onClick={() => actions.onReport(m)}>{t('chat.report')}</button>}
+          <button onClick={(e) => openMenu(e.currentTarget)} aria-label={t('chat.more')} title={t('chat.more')} aria-haspopup="menu">
+            ⋯
+          </button>
         </div>
       )}
+      {canMenu && (
+        <button ref={moreRef} className="msg-more" onClick={(e) => openMenu(e.currentTarget)} aria-label={t('chat.moreFor', { name: authorName })} aria-haspopup="menu" aria-expanded={!!menu}>
+          ⋯
+        </button>
+      )}
+      {menu && <MessageMenu anchor={menu} items={items} onReact={flags.canReact ? (e) => actions.onReact(m, e) : undefined} onClose={() => setMenu(null)} />}
     </div>
   );
 }

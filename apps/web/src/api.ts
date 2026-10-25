@@ -211,27 +211,119 @@ export interface SearchHit extends Msg {
   channelName: string;
 }
 
+export type { ReportCategory, ReportTarget } from '@kenareham/shared';
+import type { ReportCategory, ReportTarget } from '@kenareham/shared';
+
+export type ReportStatus = 'open' | 'dismissed' | 'actioned' | 'withdrawn';
+export type ReportAction = 'dismiss' | 'delete_message' | 'suspend_author' | 'delete_and_suspend' | 'suspend_server';
+export interface ReportPerson {
+  id: string;
+  username: string;
+  displayName: string;
+  status: string;
+}
+
 export interface ReportItem {
   id: string;
-  status: 'open' | 'dismissed' | 'actioned';
+  /** what is reported: a message, a person or a server */
+  target: ReportTarget;
+  category: ReportCategory;
+  status: ReportStatus;
   reason: string;
   createdAt: string;
-  /** null for reports about direct messages */
+  /** message: its server (null in a direct message); person: the server it came from; server: the reported server */
   serverId: string | null;
   serverName: string | null;
-  kind: 'channel' | 'dm' | 'group_dm';
-  channelName: string;
-  reporter: { id: string; username: string; displayName: string };
-  author: { id: string; username: string; displayName: string };
+  serverSuspended: boolean;
+  /** message reports: where the message was */
+  kind: 'channel' | 'dm' | 'group_dm' | null;
+  channelName: string | null;
+  reporter: ReportPerson;
+  /** the person the report is about (for a server report: its owner) */
+  author: ReportPerson;
   messageExists: boolean;
-  resolvedBy: { id: string; username: string; displayName: string } | null;
+  resolvedBy: ReportPerson | null;
   resolvedAt: string | null;
   note: string;
 }
 
+export interface MessageSnapshot {
+  content: string;
+  attachments: string[];
+  authorName: string;
+  channelName: string;
+  serverName: string;
+  messageCreatedAt: string;
+}
+export interface UserSnapshot {
+  displayName: string;
+  username: string;
+  accountCreatedAt: string;
+  serverName: string;
+}
+export interface ServerSnapshot {
+  serverName: string;
+  ownerName: string;
+  members: number;
+  serverCreatedAt: string;
+}
+
 export interface ReportDetail extends ReportItem {
-  snapshot: { content: string; attachments: string[]; authorName: string; channelName: string; serverName: string; messageCreatedAt: string };
+  snapshot: MessageSnapshot | UserSnapshot | ServerSnapshot;
   otherReports: number;
+  /** how often this person was reported (platform administrators only) */
+  history: { total: number; open: number; actioned: number } | null;
+  /** what may be done about this report */
+  actions: ReportAction[];
+}
+
+/** One of my own reports, as I see it in Account, My reports. */
+export interface MyReport {
+  id: string;
+  target: ReportTarget;
+  category: ReportCategory;
+  reason: string;
+  status: ReportStatus;
+  createdAt: string;
+  resolvedAt: string | null;
+  person: string | null;
+  username: string | null;
+  serverName: string | null;
+  place: 'channel' | 'dm' | 'group_dm' | null;
+  channelName: string | null;
+}
+
+export interface StatsDay {
+  day: string;
+  messages: number;
+  activePeople: number;
+  newAccounts: number;
+  newServers: number;
+  reports: number;
+  accounts: number | null;
+  peakOnline: number | null;
+  peakVoice: number | null;
+  dbBytes: number | null;
+  fileBytes: number | null;
+}
+export interface PeriodTotals {
+  messages: number;
+  activePeople: number;
+  newAccounts: number;
+  newServers: number;
+  reports: number;
+}
+export interface StatsReport {
+  range: 7 | 30 | 90 | 365;
+  from: string;
+  to: string;
+  retentionDays: number | null;
+  days: StatsDay[];
+  totals: PeriodTotals & { reportsActioned: number };
+  previous: PeriodTotals;
+  now: { accounts: number; servers: number; onlineNow: number; files: number; fileBytes: number; dbBytes: number | null };
+  topServers: Array<{ id: string; name: string; messages: number; activePeople: number }>;
+  directMessages: { messages: number; activePeople: number };
 }
 
 export interface Invite {

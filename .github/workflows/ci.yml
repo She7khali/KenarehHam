@@ -52,6 +52,12 @@ jobs:
           for s in db_password redis_password master_key livekit_api_key livekit_api_secret; do echo x > deploy/secrets/$s; done
           touch deploy/livekit/livekit.yaml
           KENAREHAM_DOMAIN=chat.example.com docker compose config -q
+      - name: Caddyfile is valid in public mode and in LAN mode
+        run: |
+          # Caddy refuses some things that look fine (an empty "tls" directive made it restart forever on a real server)
+          for certs in "" local_certs; do
+            docker run --rm -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro"               -e KENAREHAM_DOMAIN=chat.example.com -e KENAREHAM_LOCAL_CERTS="$certs"               caddy:2.8-alpine caddy validate --config /etc/caddy/Caddyfile
+          done
 
   images:
     name: Build and scan the Docker images

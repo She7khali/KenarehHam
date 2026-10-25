@@ -149,8 +149,9 @@ diagnose_logs() {
         hit redis 'Can.t open the append only file|Bad file format' "the Redis data file is damaged. Safe to reset (sessions only): ./kenareham.sh down, docker volume rm kenareham_redis_data, then ./kenareham.sh up."
         ;;
       caddy)
+        hit caddy 'adapting config|parsing caddyfile|Caddyfile:[0-9]+' "Caddy rejected its configuration file (deploy/caddy/Caddyfile) and keeps restarting, so the website does not answer. The line is in the Caddy log: ./kenareham.sh logs caddy. Send it with ./kenareham.sh report."
         hit caddy 'address already in use' "Caddy cannot use port 80/443: another program holds it. Find it with: sudo ss -ltnp | grep -E ':(80|443) '"
-        hit caddy '(ERROR|"level":"error").*(acme|obtain|certificate)|rateLimited|too many certificates' "no HTTPS certificate yet. Public mode needs the domain's A record to point at this server and ports 80 and 443 reachable from the internet (also in your provider's firewall)."
+        hit caddy '(ERROR|"level":"error").*(acme|obtain|certificate)|rateLimited|too many certificates' "no HTTPS certificate yet. Public mode needs the domain's A record to point at THIS server (check: nslookup <domain> must show this server's address, not a CDN's) and ports 80 and 443 reachable from the internet (also in your provider's firewall). If the DNS provider has a proxy or CDN switch (Cloudflare orange cloud, ArvanCloud), turn it OFF for this record."
         hit caddy 'unable to open database|(ERROR|"level":"error").*permission denied' "Caddy's data volume is not writable. Reset it (it only holds certificates): ./kenareham.sh down, docker volume rm kenareham_caddy_data, then ./kenareham.sh up."
         ;;
       livekit)

@@ -1,6 +1,17 @@
 # Status
 
-Last updated: 2026-10-18 · Version: **1.2.1** (safer first installation) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+Last updated: 2026-10-25 · Version: **1.3.0** (reporting for everybody, statistics) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+
+## 1.3.0 summary: reporting and statistics (decisions are ADR-081 to ADR-083)
+
+The owner found no reporting on phones and asked for reports about people and servers, a "my reports" page, a better queue and statistics. Built: a "⋯" menu on every message (touch, long press, keyboard), reports about people and servers (administrators only), report reasons, My reports with withdraw, a filtered queue with each person's history and per-kind actions, an open-report badge on the account button, and Admin, Statistics with charts, a table and a CSV export. Full list in CHANGELOG [1.3.0].
+
+**Verified:** 26 new tests (API 23, web 3; 490 in total, all green); 11 mutation checks of the rules (strangers cannot be reported, moderators never see person or server reports, actions must fit, my reports never show notes, only the reporter withdraws, the context server only when both are in it, withdrawn reports do not count, nobody reports their own server, statistics and peaks); a real-browser run with seeded people: keyboard menu and report dialog (category required, duplicate refused), report from a profile and from the server menu, My reports, the admin queue with filters and history, suspending a reported person (badge went from 4 to 3), the Statistics page and its charts' keyboard readout, phone width (button visible, long press opens the bottom sheet, no sideways scroll), Persian; axe-core clean on every new screen and dialog in both themes and Persian (and it found an older light-theme contrast problem, fixed).
+**Not verified:** a long press on a real phone (simulated with a touch pointer event), statistics over weeks of real use (snapshots and peaks begin on the install day), the new migration on the real PostgreSQL (PGlite in tests).
+
+## 1.2.2 summary: the first real VPS install
+
+The first install on the owner's VPS (public mode, `kenareham.3moho.ir`, Ubuntu, as root) came up healthy except for Caddy, which crashed in a loop on an empty `tls` directive in the Caddyfile (the first time the Caddyfile ran in public mode). Fixed in 1.2.2 (CHANGELOG). **Verified:** the simulation (62 checks) and the text Caddy sees in both modes; the real Caddy image was **not** run here (no Docker on the dev PC): the owner validates on the VPS with the command in INSTALL.md before restarting. Everything else in `doctor` was green on the real server: Postgres, Redis, API, LiveKit, firewall rules, log files, first backup.
 
 ## 1.2.1 summary: a safer first installation
 
@@ -60,7 +71,7 @@ Replies, threads, mentions (+ rail badges), reactions, encrypted uploads (image 
 | Server scripts: `setup-server.sh`, `install.sh`, `kenareham.sh` (guide: `docs/INSTALL.md`) | Written and tested: `bash -n`, shellcheck, dry-runs on simulated Ubuntu/Debian/Mint/Rocky, simulation with a fake `docker` (healthy, unhealthy, failed build, slow HTTPS, idempotent re-run, doctor/status/token), `install.sh` run for real. **Not yet run on a real server with real Docker.** |
 | Real Postgres (node-postgres) and real Redis (`RedisKV`) | **Unverified:** only PGlite and MemoryKV were exercised. |
 | CI (lint, test, audit, Trivy) | Written (`.github/workflows/ci.yml`, Dependabot). **Not yet run on a real runner.** |
-| Test totals (1.2.0) | API 396, web 55, shared 13 = **464**; `-r lint`, `-r test`, `-r build` clean. |
+| Test totals (1.3.0) | API 419, web 58, shared 13 = **490**; `-r lint`, `-r test`, `-r build` clean. |
 | M4 direct messages (API + web) | Done. **Verified:** 35 new API tests (privacy, blocking, groups, reports, retention, live events; the stranger-access and block checks were mutation-tested), 6 web tests, and a browser run with scripted users: start from a member profile, live messages and rail badge, group creation, owner controls, block/unblock with retry, report -> admin queue (labelled "Direct message"), Persian RTL, phone layout. |
 | M3 rich chat (API): replies, threads, reactions, mentions, uploads, ClamAV client, search, reports, retention jobs | Done. **Verified:** 208 API tests (PGlite, fake clamd, real WebSocket clients). `apps/worker` is not needed yet: jobs run inside the API (ADR-046). |
 | M3 rich chat (web) | Done. **Verified:** 27 web tests, type-check, production build (174 kB gzip), manual browser run with a second scripted user (rich text, reply quote, reactions, mention badges, threads, encrypted image upload + lightbox, search + jump, report + admin queue, Persian RTL). |
@@ -70,6 +81,8 @@ Replies, threads, mentions (+ rail badges), reactions, encrypted uploads (image 
 | M7 backups, account deletion, hardening, CI, load test, docs | Done, see the M7 summary above for what was and was not verified. |
 | 1.2.0 logs, request references, `report`, Help tab | Done, see the 1.2.0 summary above. |
 | 1.2.1 setup review | Done, see the 1.2.1 summary above. |
+| 1.2.2 Caddy fix | Done, see the 1.2.2 summary above. |
+| 1.3.0 reporting and statistics | Done, see the 1.3.0 summary above. |
 
 Manual browser run that passed (M2, embedded DB): setup -> create server through the UI -> send message -> second user (script: register with referral code, join by invite, WebSocket) -> live member list + presence -> live message, edit ("(edited)") and delete -> typing indicator -> create channel through the UI -> unread dot while viewing another channel, cleared on open -> role created and a channel made read-only for @everyone through the settings UI, then confirmed enforced by the API (403 for the member, read access kept) -> Persian RTL layout -> light theme -> phone layout with drawer. Bugs found this way and fixed: presence set caused an infinite render loop; mobile drawer left a strip over the chat.
 
@@ -108,6 +121,8 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 
 ## Known issues / unverified
 
+- Reports: person and server reports go to platform administrators only; a server owner who wants to deal with a troublemaker in their own server uses their own moderation (kick, ban) or a message report. Reporting a person needs a shared server, a shared conversation or a friendship. "My reports" tells whether action was taken, not which. Statistics: "online at once" is sampled every 10 minutes (a short spike between samples is missed); peaks and storage start on the day 1.3.0 was installed.
+
 - Installation: Docker Hub refuses connections from some countries (sanctions); a server there needs a registry mirror or another region (the setup says so before installing). Public-mode voice depends on a STUN server unless `--node-ip` is given (INSTALL.md). A domain under `.ir` works with Let's Encrypt, but that is untested here.
 
 - Logs: Caddy, Postgres, Redis and LiveKit keep their own container logs (`./kenareham.sh logs <service>`), not files in `deploy/logs`; `report` includes the tail of each. The `http` log holds visitors' addresses (documented in SECURITY.md); a very busy server rotates it quickly (10 MB x 5), raise `LOG_MAX_MB` if you want a longer history. Browser reports are limited to 10 per page load, so a page stuck in an error loop is only partly visible (the first ones are).
@@ -137,7 +152,6 @@ Git: commits `025dd79` (M0), `4e3f3dc` (memory docs), `ab3b0b3` (M1), `a4fb8f5` 
 - DM unread badges refresh live (`dm.activity`) and every 60 s / on focus as a safety net.
 - Rail unread dot for servers you are not viewing refreshes every 60 s and on window focus; mention counts are live (`mention` event).
 - Edits to a thread's parent message are not live in an open thread panel.
-- Reports are visible to platform admins only (not server moderators).
 - Search is whole-word only (blind index, ADR-006); attachment names are not searchable.
 - Messages: 4000 chars, 10 per 10 s per user; reactions max 20 distinct emoji per message.
 - Optional ClamAV: scan-required uploads are refused (503) while the scanner is down.

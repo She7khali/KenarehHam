@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import { useEffect, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api, type Person, type SessionInfo } from '../api';
 import { useAuth } from '../auth';
@@ -8,16 +9,20 @@ import { Prefs } from '../components/Prefs';
 import { Alert, CopyButton, TextField, fmtDate, useErrorText } from '../components/ui';
 import { DeleteAccountCard } from './account/DeleteAccount';
 import { NotificationsTab } from './account/Notifications';
+import { MyReportsTab } from './account/MyReports';
 import { SupportTab } from './account/Support';
 
 export function AccountPage() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<'profile' | 'security' | 'appearance' | 'notifications' | 'support'>('profile');
+  type Tab = 'profile' | 'security' | 'appearance' | 'notifications' | 'reports' | 'support';
+  const [params] = useSearchParams();
+  const wanted = params.get('tab');
+  const [tab, setTab] = useState<Tab>(wanted === 'reports' || wanted === 'support' || wanted === 'notifications' ? wanted : 'profile');
   return (
     <div className="stack">
       <h1>{t('account.title')}</h1>
       <div className="tabs" role="tablist">
-        {(['profile', 'security', 'appearance', 'notifications', 'support'] as const).map((k) => (
+        {(['profile', 'security', 'appearance', 'notifications', 'reports', 'support'] as const).map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
             {t(`account.${k}`)}
           </button>
@@ -34,6 +39,7 @@ export function AccountPage() {
         </div>
       )}
       {tab === 'notifications' && <NotificationsTab />}
+      {tab === 'reports' && <MyReportsTab />}
       {tab === 'support' && <SupportTab />}
       {tab === 'appearance' && (
         <div className="card">

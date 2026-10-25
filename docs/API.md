@@ -1,4 +1,4 @@
-# HTTP API reference (v1.2.1)
+# HTTP API reference (v1.3.0)
 
 Base path `/api`. JSON in, JSON out. Errors: `{ "error": { "code": "snake_case", "message": "...", "issues"?: [{path,message}] } }`.
 Authentication: session cookie (`__Host-kn_session` over HTTPS, `kn_session` in dev), `HttpOnly; Secure; SameSite=Strict`.
@@ -80,7 +80,11 @@ Non-members get 404 for everything below; `403 server_suspended` while a server 
 | POST | `/channels/:id/attachments` | multipart `file`; sniffed, scanned if required, re-encoded if image; max `uploadMaxMb` (platform, default 25); 10 pending per user; returns the attachment (attach it via `attachmentIds`) |
 | GET | `/attachments/:id`, `/attachments/:id/thumb` | permission-checked download / thumbnail |
 | DELETE | `/attachments/:id` | uploader discards an unattached upload |
-| POST | `/messages/:id/report` | `{reason?}` max 300; 201; 5/hour per user; one report per (message, reporter); not your own message |
+| POST | `/messages/:id/report` | `{category, reason?}` (category: `spam harassment hate sexual violence impersonation illegal other`, default `other`; reason max 300); 201; 5/hour per user; one report per (message, reporter); not your own message |
+| POST | `/users/:id/report` | `{category, reason?, serverId?}`; report a **person**: only someone you share a server or a conversation with, or a friend (everybody else: 404 `user_not_found`, the same as an unknown id); not yourself (400 `cannot_report_self`); `serverId` is kept for context only when both of you are in it; one open report per person (409 `already_reported_user`, possible again once handled); 5/hour. Only the names are copied (sealed), no messages. Goes to platform administrators only |
+| POST | `/servers/:id/report` | `{category, reason?}`; report a **server** you are a member of (404 otherwise); not your own (400 `cannot_report_own_server`); one open report each (409 `already_reported_server`); 3/hour. Goes to platform administrators only, never to the server's moderators |
+| GET | `/me/reports?before&limit` | my reports: `{items:[{id,target,category,reason,status,createdAt,resolvedAt,person,username,serverName,place,channelName}], nextCursor}`; status `open|dismissed|actioned|withdrawn`; never the moderator's note, who handled it, or the reported text |
+| DELETE | `/me/reports/:id` | withdraw my own open report (204); 404 for someone else's, 409 when already handled; audited `report.withdraw` |
 
 ### Direct messages (any signed-in user; you must be a participant, otherwise 404)
 
@@ -125,7 +129,7 @@ A conversation is also a channel: message, reaction, attachment, read and report
 
 ### Reports of one server (members with ManageMessages; 403 otherwise, 404 for strangers)
 
-`GET /servers/:id/reports?status&before&limit` (metadata only), `GET /servers/:id/reports/:rid` (decrypts that one message; audited `report.view`), `POST /servers/:id/reports/:rid/resolve` `{action: dismiss|delete_message, note?}` (400 `moderator_action` for anything else, 403 `own_report` for a report about your own message or one you filed, 404 for a report of another server).
+`GET /servers/:id/reports?status&before&limit` (metadata only; **message reports from this server only**: person and server reports never reach a server's moderators, also not when the person was reported from this server), `GET /servers/:id/reports/:rid` (decrypts that one message; audited `report.view`), `POST /servers/:id/reports/:rid/resolve` `{action: dismiss|delete_message, note?}` (400 `moderator_action` for anything else, 403 `own_report` for a report about your own message or one you filed, 404 for a report of another server).
 
 ### Account deletion (any signed-in user)
 
@@ -183,13 +187,17 @@ More than 40 client events per 10 s disconnects the socket.
 | GET | `/admin/audit/verify` | `{ok, checked, brokenAtSeq?}` |
 | POST | `/admin/users/:id/force-scan` | `{value:boolean}`; every upload by that user is scanned; 204 |
 | POST | `/admin/servers/:id/scan` | `{value:boolean}`; require scans for that server's uploads; 204 |
-| GET | `/admin/reports?status=open|resolved|all&before&limit` | metadata only (no message text); each item has `kind` ("channel", "dm", "group_dm"); for DMs `serverId`/`serverName` are null |
-| GET | `/admin/reports/:id` | decrypts that one reported message; **audited** (`report.view`) |
-| POST | `/admin/reports/:id/resolve` | `{action: dismiss|delete_message|suspend_author|delete_and_suspend, note?}`; 204; audited |
+| GET | `/admin/reports?status=open|resolved|all&target=message|user|server&category&serverId&personId&before&limit` | metadata only (no message text); each item has `target`, `category`, `status`, `author` (the person the report is about; for a server report its owner), and for message reports `kind` ("channel", "dm", "group_dm") and `channelName`. `personId` = every report about that person |
+| GET | `/admin/reports/count` | `{open}` (all kinds), for the menu badge |
+| GET | `/admin/reports/:id` | the sealed snapshot (message: text, attachments, place; person: names, account date, server; server: name, owner, members), `otherReports` (about the same thing), `history {total,open,actioned}` (about the same person), `actions` (what fits this report); **audited** (`report.view`) |
+| POST | `/admin/reports/:id/resolve` | `{action, note?}`; message: `dismiss|delete_message|suspend_author|delete_and_suspend`; person: `dismiss|suspend_author`; server: `dismiss|suspend_server` (400 `invalid_action` otherwise); every open report about the same message, person or server is closed together; 204; audited |
+| GET | `/admin/users/:id/reports` | `{total, open, actioned}`: how often this person was reported (withdrawn reports not counted) |
+| GET | `/admin/stats?days=7|30|90|365` | statistics (counts and sizes only): `days[]` per UTC day (`messages`, `activePeople`, `newAccounts`, `newServers`, `reports`, and from the daily snapshot `accounts`, `peakOnline`, `peakVoice`, `dbBytes`, `fileBytes` or null), `totals`, `previous` (the period before), `now`, `topServers`, `directMessages`, `retentionDays`; cached 60 s; 400 for other ranges |
+| GET | `/admin/stats.csv?days=…` | the same per day as a CSV download (`kenareham-statistics-<from>-to-<to>.csv`) |
 | GET/PUT | `/admin/settings` | `{registrationEnabled, uploadMaxMb (default 25), scanUploads, dmRequiresFriends (default true), voiceMaxParticipants (2-100, default 25), retentionMaxDays (null = no ceiling), scannerAvailable and voiceAvailable (read-only)}`; PUT takes any subset, `null` clears `retentionMaxDays` |
 
 Role rules: nobody can act on themselves destructively or on the owner; admins manage only normal users; only the owner manages admins/roles.
 
 ## Audit actions currently written
 
-`setup.owner_created`, `user.register`, `auth.login`, `auth.password_changed`, `auth.password_reset_used`, `auth.2fa_enabled`, `auth.2fa_disabled`, `auth.recovery_code_used`, `referral.create`, `referral.revoke`, `user.disable`, `user.enable`, `user.force_logout`, `user.password_reset_issued`, `user.2fa_reset`, `user.role_change`, `user.can_create_servers`, `user.force_scan`, `server.create`, `server.delete`, `server.suspend`, `server.unsuspend`, `server.scan_policy`, `settings.update`, `report.create`, `report.view`, `report.resolve`, `voice.mute`, `voice.unmute`, `voice.disconnect`, `upload.blocked` (infected file or scanner outage on a required scan), `retention.purge`. Failed logins are deliberately not audited (log noise under attack); no secrets or IPs are stored.
+`setup.owner_created`, `user.register`, `auth.login`, `auth.password_changed`, `auth.password_reset_used`, `auth.2fa_enabled`, `auth.2fa_disabled`, `auth.recovery_code_used`, `referral.create`, `referral.revoke`, `user.disable`, `user.enable`, `user.force_logout`, `user.password_reset_issued`, `user.2fa_reset`, `user.role_change`, `user.can_create_servers`, `user.force_scan`, `server.create`, `server.delete`, `server.suspend`, `server.unsuspend`, `server.scan_policy`, `settings.update`, `report.create` (meta: target, category), `report.view`, `report.resolve` (meta: action, target), `report.withdraw`, `voice.mute`, `voice.unmute`, `voice.disconnect`, `upload.blocked` (infected file or scanner outage on a required scan), `retention.purge`. Failed logins are deliberately not audited (log noise under attack); no secrets or IPs are stored.

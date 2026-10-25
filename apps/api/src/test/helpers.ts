@@ -77,7 +77,7 @@ export async function makeTestApp(): Promise<TestApp> {
     },
     async reset() {
       await rt.ctx.db.execute(
-        sql`truncate table reports, search_tokens, attachments, message_reactions, message_mentions, threads, messages, read_states, channel_overwrites, member_roles, channels, roles, server_bans, server_invites, server_members, servers, audit_log, password_resets, referral_uses, referral_codes, settings, users restart identity cascade`,
+        sql`truncate table stat_days, reports, search_tokens, attachments, message_reactions, message_mentions, threads, messages, read_states, channel_overwrites, member_roles, channels, roles, server_bans, server_invites, server_members, servers, audit_log, password_resets, referral_uses, referral_codes, settings, users restart identity cascade`,
       );
       kv.flush();
       lines.length = 0;

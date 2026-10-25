@@ -4,6 +4,7 @@ import type { AppContext } from '../context';
 import * as admin from '../services/admin';
 import * as insights from '../services/insights';
 import * as site from '../services/site';
+import * as stats from '../services/stats';
 import { readBackupStatus } from '../services/backup-status';
 import { getSetting } from '../services/common';
 import { forbidden, HttpError } from '../lib/errors';
@@ -26,6 +27,18 @@ export function adminRoutes(ctx: AppContext) {
     // capacity, activity and account security (counts and sizes only)
     app.get('/admin/storage', async () => insights.storage(ctx));
     app.get('/admin/activity', async () => insights.activity(ctx));
+
+    // statistics over time (counts and sizes only) and the same as a spreadsheet
+    const range = z.object({ days: z.coerce.number().pipe(z.union([z.literal(7), z.literal(30), z.literal(90), z.literal(365)])).default(30) });
+    app.get('/admin/stats', async (req) => stats.getStats(ctx, range.parse(req.query).days));
+    app.get('/admin/stats.csv', async (req, reply) => {
+      const days = range.parse(req.query).days;
+      const report = await stats.getStats(ctx, days);
+      return reply
+        .header('Content-Type', 'text/csv; charset=utf-8')
+        .header('Content-Disposition', `attachment; filename="kenareham-statistics-${report.from}-to-${report.to}.csv"`)
+        .send(stats.statsCsv(report));
+    });
     app.get('/admin/security', async () => {
       const b = await readBackupStatus(ctx);
       return insights.security(ctx, { known: b.known, ok: b.ok, ageHours: b.ageHours }, await getSetting(ctx.db, 'registration_enabled', true));
@@ -111,6 +124,8 @@ export function adminRoutes(ctx: AppContext) {
       return admin.listUsers(ctx, q);
     });
     app.get('/admin/users/:id', async (req) => admin.getUserDetail(ctx, idParam.parse(req.params).id));
+    /** how often a person was reported (counts; the reports themselves are in the queue, filtered by person) */
+    app.get('/admin/users/:id/reports', async (req) => reports.personReportCounts(ctx, idParam.parse(req.params).id));
     app.post('/admin/users/:id/disable', async (req, reply) => {
       await admin.setUserStatus(ctx, actor(req), idParam.parse(req.params).id, 'disabled');
       return reply.code(204).send();
@@ -159,14 +174,26 @@ export function adminRoutes(ctx: AppContext) {
       return reply.code(204).send();
     });
 
-    // reports (only reported messages are ever shown to admins; opening one is audited)
+    // reports (only what members report is ever shown to admins; opening one is audited)
     app.get('/admin/reports', async (req) => {
-      const q = z.object({ status: z.enum(['open', 'resolved', 'all']).default('open'), before: z.string().max(40).optional(), limit: limitQ }).parse(req.query);
+      const q = z
+        .object({
+          status: z.enum(['open', 'resolved', 'all']).default('open'),
+          target: z.enum(['message', 'user', 'server']).optional(),
+          category: z.enum(reports.REPORT_CATEGORIES).optional(),
+          serverId: z.string().min(1).max(40).optional(),
+          personId: z.string().min(1).max(40).optional(),
+          before: z.string().max(40).optional(),
+          limit: limitQ,
+        })
+        .parse(req.query);
       return reports.listReports(ctx, q);
     });
+    /** for the badge in the main menu (cheap) */
+    app.get('/admin/reports/count', async () => ({ open: await reports.openReportCount(ctx) }));
     app.get('/admin/reports/:id', async (req) => reports.getReport(ctx, actor(req), idParam.parse(req.params).id));
     app.post('/admin/reports/:id/resolve', async (req, reply) => {
-      const body = z.object({ action: z.enum(['dismiss', 'delete_message', 'suspend_author', 'delete_and_suspend']), note: z.string().max(500).default('') }).parse(req.body);
+      const body = z.object({ action: z.enum(['dismiss', 'delete_message', 'suspend_author', 'delete_and_suspend', 'suspend_server']), note: z.string().max(500).default('') }).parse(req.body);
       await reports.resolveReport(ctx, actor(req), idParam.parse(req.params).id, body.action, body.note);
       return reply.code(204).send();
     });

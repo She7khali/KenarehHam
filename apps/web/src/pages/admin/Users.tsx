@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { api, type Page, type SessionInfo, type User } from '../../api';
 import { useAuth } from '../../auth';
 import { Alert, CopyButton, Modal, fmtDate, useErrorText } from '../../components/ui';
@@ -137,6 +138,7 @@ function UserModal({ id, onClose }: { id: string; onClose: () => void }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [resetCode, setResetCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const detail = useQuery({ queryKey: ['admin', 'user', id], queryFn: () => api.get<{ user: User; sessions: SessionInfo[] }>(`/api/admin/users/${id}`) });
+  const reportsAbout = useQuery({ queryKey: ['admin', 'user', id, 'reports'], queryFn: () => api.get<{ total: number; open: number; actioned: number }>(`/api/admin/users/${id}/reports`) });
   const u = detail.data?.user;
 
   const act = async (fn: () => Promise<unknown>) => {
@@ -164,6 +166,20 @@ function UserModal({ id, onClose }: { id: string; onClose: () => void }) {
             <br />
             {t('admin.users.joined')}: {fmtDate(u.createdAt, i18n.language)}
           </p>
+          {reportsAbout.data && (
+            <p className="small">
+              {reportsAbout.data.total === 0 ? (
+                <span className="muted">{t('admin.users.noReports')}</span>
+              ) : (
+                <>
+                  {t('admin.users.reportsAbout', { total: reportsAbout.data.total, open: reportsAbout.data.open, actioned: reportsAbout.data.actioned })}{' '}
+                  <Link to={`/admin/reports?status=all&person=${u.id}&name=${encodeURIComponent(u.username)}`} onClick={onClose}>
+                    {t('admin.reports.seeAll')}
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
 
           {resetCode && (
             <Alert kind="ok">

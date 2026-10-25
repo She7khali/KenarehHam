@@ -394,28 +394,62 @@ export const reports = pgTable(
   'reports',
   {
     id: text('id').primaryKey(),
-    /** null when the message was in a direct message */
+    /** what is reported: message | user | server */
+    targetType: text('target_type').notNull().default('message'),
+    /** spam | harassment | hate | sexual | violence | impersonation | illegal | other */
+    category: text('category').notNull().default('other'),
+    /** message: the message's server (null in a direct message); user: the server it was reported from (optional); server: the reported server */
     serverId: text('server_id'),
-    channelId: text('channel_id').notNull(),
-    messageId: text('message_id').notNull(),
+    /** message reports only */
+    channelId: text('channel_id'),
+    /** message reports only */
+    messageId: text('message_id'),
     reporterId: text('reporter_id')
       .notNull()
       .references(() => users.id),
+    /** the person the report is about: the message's author, the reported person, or the reported server's owner */
     authorId: text('author_id')
       .notNull()
       .references(() => users.id),
     reason: text('reason').notNull().default(''),
-    /** sealed JSON {content, attachments:[names]} (purpose messages, AAD report:<id>) */
+    /** sealed JSON snapshot of what was reported at that moment (purpose messages, AAD report:<id>) */
     snapshotEnc: text('snapshot_enc').notNull(),
-    /** open | dismissed | actioned */
+    /** open | dismissed | actioned | withdrawn (by the person who reported) */
     status: text('status').notNull().default('open'),
     resolvedBy: text('resolved_by'),
     resolvedAt: ts('resolved_at'),
     note: text('note').notNull().default(''),
     createdAt: ts('created_at').notNull().defaultNow(),
   },
-  (t) => [index('reports_status_idx').on(t.status, t.id), uniqueIndex('reports_one_per_reporter').on(t.messageId, t.reporterId)],
+  (t) => [
+    index('reports_status_idx').on(t.status, t.id),
+    uniqueIndex('reports_one_per_reporter').on(t.messageId, t.reporterId),
+    // one open report per reporter and reported person / server (a new one is possible once the first was handled)
+    uniqueIndex('reports_one_open_user').on(t.reporterId, t.authorId).where(sql`${t.targetType} = 'user' and ${t.status} = 'open'`),
+    uniqueIndex('reports_one_open_server').on(t.reporterId, t.serverId).where(sql`${t.targetType} = 'server' and ${t.status} = 'open'`),
+    index('reports_author_idx').on(t.authorId, t.id),
+    index('reports_reporter_idx').on(t.reporterId, t.id),
+  ],
 );
+
+/**
+ * One row per day (UTC) of figures that cannot be recomputed later: sizes and peaks. Counts that can be derived from
+ * the data itself (messages, new accounts, reports) are not stored here. Counts and sizes only, never names or text.
+ */
+export const statDays = pgTable('stat_days', {
+  /** YYYY-MM-DD (UTC) */
+  day: text('day').primaryKey(),
+  accounts: integer('accounts').notNull().default(0),
+  servers: integer('servers').notNull().default(0),
+  dbBytes: bigint('db_bytes', { mode: 'number' }),
+  fileBytes: bigint('file_bytes', { mode: 'number' }).notNull().default(0),
+  files: integer('files').notNull().default(0),
+  /** the most people online at one sampled moment that day */
+  peakOnline: integer('peak_online').notNull().default(0),
+  /** the most people in voice rooms and calls at one sampled moment that day */
+  peakVoice: integer('peak_voice').notNull().default(0),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
 
 export type Attachment = typeof attachments.$inferSelect;
 export type Report = typeof reports.$inferSelect;

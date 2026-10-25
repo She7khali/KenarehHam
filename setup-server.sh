@@ -621,7 +621,7 @@ check_dns() {
     warn "$DOMAIN does not resolve yet. Point its A record at ${want:-the public IP of this server}; HTTPS certificates are issued once it does."
   elif [[ -n "$want" && "$have" != "$want" ]]; then
     warn "$DOMAIN points to $have but the public address of this server looks like $want."
-    warn "Let's Encrypt will fail until the A record matches. (Behind NAT or a proxy? Use --skip-dns-check.)"
+    warn "Let's Encrypt will fail until the A record matches. If the record goes through a proxy or CDN (an orange cloud at Cloudflare, the CDN switch at ArvanCloud), turn the proxy OFF: the record must be 'DNS only' and show this server's own address; a CDN answers instead of this server, so no certificate can be issued and voice and video cannot pass through it. (Really behind NAT? Use --skip-dns-check.)"
     confirm "Continue anyway?" y || die "Cancelled: fix the DNS record and run again."
   else
     ok "$DOMAIN resolves to this server (${have})"
@@ -711,6 +711,20 @@ wait_until_ready() {
   done
   [[ "$(service_health api)" == healthy ]] || { docker compose logs --tail 40 api || true; bash ./kenareham.sh diagnose || true; die "The API did not become healthy within 3 minutes."; }
   ok "API is healthy                       "
+
+  # Caddy has no health check: a crash loop (for example a configuration error) only shows as "restarting".
+  local cs=""
+  for _ in 1 2 3 4 5 6 7 8; do
+    cs="$(service_health caddy)"
+    if [[ "$cs" == running || "$cs" == healthy ]]; then sleep 3; cs="$(service_health caddy)"; fi # still up after a moment?
+    [[ "$cs" == running || "$cs" == healthy ]] && break
+    sleep 3
+  done
+  if [[ "$cs" != running && "$cs" != healthy ]]; then
+    warn "Caddy (the web server) is $cs, so https://$DOMAIN cannot answer. Its log:"
+    docker compose logs --tail 15 caddy 2>&1 | sed 's/^/      /' || true
+    bash ./kenareham.sh diagnose || true
+  fi
 
   # Through the reverse proxy, as a browser would reach it (certificate checks skipped: it may still be being issued).
   local body

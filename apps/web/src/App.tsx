@@ -20,6 +20,7 @@ const ServersPage = lazyRoute(() => import('./pages/admin/Servers').then((m) => 
 const AuditPage = lazyRoute(() => import('./pages/admin/AuditAndSettings').then((m) => ({ default: m.AuditPage })));
 const SettingsPage = lazyRoute(() => import('./pages/admin/AuditAndSettings').then((m) => ({ default: m.SettingsPage })));
 const SecurityPage = lazyRoute(() => import('./pages/admin/SecurityPage').then((m) => ({ default: m.SecurityPage })));
+const StatisticsPage = lazyRoute(() => import('./pages/admin/Statistics').then((m) => ({ default: m.StatisticsPage })));
 const SitePage = lazyRoute(() => import('./pages/admin/SitePage').then((m) => ({ default: m.SitePage })));
 const AccountPage = lazyRoute(() => import('./pages/Account').then((m) => ({ default: m.AccountPage })));
 
@@ -59,6 +60,7 @@ export function App() {
             <Route path="referrals" element={<ReferralsPage />} />
             <Route path="users" element={<UsersPage />} />
             <Route path="reports" element={<ReportsPage />} />
+            <Route path="statistics" element={<StatisticsPage />} />
             <Route path="servers" element={<ServersPage />} />
             <Route path="security" element={<SecurityPage />} />
             <Route path="site" element={<SitePage />} />

@@ -9,6 +9,7 @@ import { useSocket } from '../socket';
 import { useNav } from './AppShell';
 import { ChatView, type JumpRequest } from './ChatView';
 import { CreateChannelModal, InviteModal, MemberModal } from './Modals';
+import { ReportDialog, type ReportSubject } from './ReportDialog';
 import { SearchPanel } from './SearchPanel';
 
 const ServerSettings = lazy(() => import('./ServerSettings').then((m) => ({ default: m.ServerSettings })));
@@ -95,6 +96,13 @@ export function ServerView() {
   const [modal, setModal] = useState<null | 'invite' | 'channel' | 'settings'>(null);
   const [channelParent, setChannelParent] = useState<string | null>(null);
   const [member, setMember] = useState<Member | null>(null);
+  const [reporting, setReporting] = useState<ReportSubject | null>(null);
+  const [reported, setReported] = useState(false);
+  useEffect(() => {
+    if (!reported) return;
+    const id = setTimeout(() => setReported(false), 5000);
+    return () => clearTimeout(id);
+  }, [reported]);
   const [membersOpen, setMembersOpen] = useState(false);
   const [panel, setPanel] = useState<null | { kind: 'thread'; id: string; channelId: string } | { kind: 'search' }>(null);
   const [jump, setJump] = useState<JumpRequest | null>(null);
@@ -226,6 +234,16 @@ export function ServerView() {
                   <hr />
                   <button
                     role="menuitem"
+                    className="danger-text"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setReporting({ type: 'server', server: { id: serverId, name: detail.server.name } });
+                    }}
+                  >
+                    {t('chat.reportServer')}
+                  </button>
+                  <button
+                    role="menuitem"
                     className="danger"
                     onClick={async () => {
                       setMenuOpen(false);
@@ -339,7 +357,27 @@ export function ServerView() {
           <ServerSettings serverId={serverId} detail={detail} members={members} onClose={() => setModal(null)} />
         </Suspense>
       )}
-      {member && <MemberModal serverId={serverId} detail={detail} member={member} me={user} onClose={() => setMember(null)} />}
+      {member && (
+        <MemberModal
+          serverId={serverId}
+          detail={detail}
+          member={member}
+          me={user}
+          onClose={() => setMember(null)}
+          onReport={(m) => {
+            setMember(null);
+            setReporting({ type: 'user', user: { id: m.userId, displayName: m.nickname ?? m.displayName, username: m.username }, serverId });
+          }}
+        />
+      )}
+      {reporting && <ReportDialog subject={reporting} onClose={() => setReporting(null)} onDone={() => setReported(true)} />}
+      {reported && (
+        <div className="toast-wrap">
+          <div className="toast" role="status">
+            {t('chat.reportSent')}
+          </div>
+        </div>
+      )}
     </>
   );
 }

@@ -8,6 +8,7 @@ import { Alert, Field, Modal, TextField, useErrorText } from '../components/ui';
 import { useSocket } from '../socket';
 import { useNav } from './AppShell';
 import { ChatView, type JumpRequest } from './ChatView';
+import { ReportDialog, type ReportSubject } from './ReportDialog';
 import { dmChannel, dmMembers, dmTitle } from './dm';
 import { FriendsPanel } from './FriendsPanel';
 import { useFriends, usePeopleSearch } from './useFriends';
@@ -195,6 +196,8 @@ function InfoPanel({ dm, meId, open, hidden, onClosed }: { dm: Dm; meId: string;
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState(dm.name ?? '');
   const [error, setError] = useState<string | null>(null);
+  const [reporting, setReporting] = useState<ReportSubject | null>(null);
+  const [reported, setReported] = useState(false);
   const isGroup = dm.type === 'group_dm';
   const isOwner = dm.ownerId === meId;
   const other = dm.participants.find((p) => p.id !== meId);
@@ -296,6 +299,11 @@ function InfoPanel({ dm, meId, open, hidden, onClosed }: { dm: Dm; meId: string;
                   {t('dm.block', { name: other.displayName })}
                 </button>
               ))}
+            {other && (
+              <button className="small danger-text ghost" onClick={() => setReporting({ type: 'user', user: { id: other.id, displayName: other.displayName, username: other.username }, serverId: null })}>
+                ⚑&#xFE0E; {t('chat.reportPerson', { name: other.displayName })}
+              </button>
+            )}
           </>
         )}
       </div>
@@ -303,6 +311,8 @@ function InfoPanel({ dm, meId, open, hidden, onClosed }: { dm: Dm; meId: string;
         🔒 {t('dm.encryptionServer')}
       </p>
       {adding && <AddPeopleModal dm={dm} onClose={() => setAdding(false)} />}
+      {reported && <Alert kind="ok">{t('chat.reportSent')}</Alert>}
+      {reporting && <ReportDialog subject={reporting} onClose={() => setReporting(null)} onDone={() => setReported(true)} />}
     </aside>
   );
 }

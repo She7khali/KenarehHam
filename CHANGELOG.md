@@ -1,11 +1,33 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **1.2.1**.
+Newest first. Current version: **1.3.0**.
 
 ## [Unreleased]
 
 Nothing yet.
+
+## [1.3.0] - 2026-10-25
+
+Reporting for everybody, on every device, and statistics for the administrators. Summary weight: Medium (new capabilities; one additive migration that runs by itself; nothing for the server owner to do except `./kenareham.sh update`). Tests: 490 (API 419, web 58, shared 13); 11 mutation checks of the new rules, all caught; real-browser runs on desktop and phone width, both themes and Persian; axe-core clean on every new screen and dialog.
+
+- [Medium] Added: **report from any device**: every message has a "⋯" menu with every action (reactions, reply, thread, edit, copy text, delete, report the message, report its author). On phones the button is always visible, a long press opens the menu too, and it opens as a sheet at the bottom of the screen; with a keyboard it follows the menu pattern (arrow keys, Escape). The Report button used to be only in a toolbar that appears on mouse hover, so phones could not reach it (files: `apps/web/src/chat/MessageMenu.tsx`, `MessageItem.tsx`, `useMessageActions.ts`, `styles.css`).
+- [Medium] Added: **report a person** (from their profile, a 1:1 conversation or the message menu) and **report a server** (server menu). Only people you share a server or a conversation with, or a friend, can be reported (everybody else looks like an unknown id); only names are sent, no messages; both go to platform administrators only. One open report per person or server; again once handled (files: `apps/api/src/services/reports.ts`, `http/routes-servers.ts`, `drizzle/0006_reporting_and_stats.sql`; `POST /users/:id/report`, `POST /servers/:id/report`).
+- [Medium] Added: **reasons for reports**: one dialog for all three kinds with a reason from a short list (spam, harassment, hate, sexual content, violence or threats, pretending to be someone, illegal, something else), optional details and a sentence about who will see it (files: `apps/web/src/chat/ReportDialog.tsx`, `packages/shared/src/reports.ts`).
+- [Medium] Added: **My reports** (Account, My reports, also in the account menu): what I reported, when, and whether action was taken, never the moderator's note or name; an open report can be withdrawn (files: `pages/account/MyReports.tsx`; `GET /me/reports`, `DELETE /me/reports/:id`).
+- [Medium] Added: **a better report queue**: messages, people and servers together, filters for kind, reason and person (kept in the address, so "all reports about this person" is a link), the person's report history in each report and on the Users page, actions that fit each kind (suspend an account, suspend a server), every open report about the same thing closed together, and the number of open reports on the administrator's account button and menu, updated live (files: `pages/admin/Reports.tsx`, `Users.tsx`, `AdminLayout.tsx`, `chat/AppShell.tsx`, `components/ReportView.tsx`; `GET /admin/reports` filters, `GET /admin/reports/count`, `GET /admin/users/:id/reports`, action `suspend_server`).
+- [Medium] Added: **Statistics** (Admin, Statistics): messages, people who wrote, new accounts and servers, reports, most people online at once and storage for 7 days, 30 days, 90 days or a year, compared with the period before, as charts (hover or arrow keys for each value) and a table of every day, the busiest servers, and a CSV download. Counts and sizes only. Daily snapshots and 10-minute peaks are kept in the new `stat_days` table by the maintenance job (files: `apps/api/src/services/stats.ts`, `jobs.ts`, `pages/admin/Statistics.tsx`, `statsSlots.ts`, `components/ColumnChart.tsx`; `GET /admin/stats`, `GET /admin/stats.csv`).
+- [Light] Changed: server moderators see only message reports of their server (person and server reports never reach them); `openReportCount` lost its unused server filter.
+- [Light] Fixed: offline members' names in the member list failed the colour-contrast check in the light theme (the whole row was half transparent); the name now uses the muted text colour and only the avatar is dimmed.
+- [Light] Docs: the DNS warning of the setup, `diagnose` and INSTALL now say that a proxy or CDN in front of the domain (Cloudflare orange cloud, ArvanCloud CDN) prevents the certificate and voice (found on the first VPS install: the certificate check reached a CDN and got a 502) (files: `setup-server.sh`, `kenareham.sh`, `docs/INSTALL.md`).
+
+## [1.2.2] - 2026-10-18
+
+Found on the first real VPS install. Summary weight: Light (a fix; nothing to do except copy the new files and `./kenareham.sh up`).
+
+- [Light] Fixed: **Caddy restarted forever in public mode** and the site never answered: the Caddyfile had `tls {$KENAREHAM_TLS:}`, which is an empty `tls` directive when there is a real domain, and Caddy refuses that (`wrong argument count ... after 'tls'`). LAN mode (value `internal`) hid it on the VM. Now there is no `tls` line: public mode needs none (Let's Encrypt is the default), and LAN mode uses the global option `local_certs`, fed by compose from the existing `KENAREHAM_TLS` (`KENAREHAM_LOCAL_CERTS: ${KENAREHAM_TLS:+local_certs}`), so existing LAN installations keep working without any change to `.env` (files: `deploy/caddy/Caddyfile`, `docker-compose.yml`).
+- [Light] Added: the setup **notices a Caddy that keeps restarting**, prints its log and names the cause; `diagnose` and `doctor` recognize a rejected Caddyfile (files: `setup-server.sh`, `kenareham.sh`).
+- [Light] Added: CI validates the Caddyfile with the real Caddy image in public and in LAN mode (files: `.github/workflows/ci.yml`; not yet run on a runner). The setup simulation grew to 62 checks, including the restarting Caddy and the text Caddy sees in both modes.
 
 ## [1.2.1] - 2026-10-18
 

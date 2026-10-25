@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, type Page, type ReportDetail, type ReportItem } from '../api';
+import { ReportedContent, StatusBadge } from '../components/ReportView';
 import { Alert, Modal, fmtDate, useErrorText } from '../components/ui';
 
 type Status = 'open' | 'resolved' | 'all';
@@ -36,6 +37,7 @@ export function ModReportsTab({ serverId }: { serverId: string }) {
               <th>{t('admin.audit.time')}</th>
               <th>{t('admin.reports.where')}</th>
               <th>{t('admin.reports.author')}</th>
+              <th>{t('admin.reports.category')}</th>
               <th>{t('admin.reports.reason')}</th>
               <th>{t('admin.referrals.status')}</th>
             </tr>
@@ -46,15 +48,16 @@ export function ModReportsTab({ serverId }: { serverId: string }) {
                 <td className="small">{fmtDate(r.createdAt, i18n.language)}</td>
                 <td>#{r.channelName}</td>
                 <td className="ltr">@{r.author.username}</td>
+                <td className="small">{t(`reportCat.${r.category}`)}</td>
                 <td className="small">{r.reason || '—'}</td>
                 <td>
-                  <span className={`badge ${r.status === 'open' ? 'warn' : r.status === 'actioned' ? 'bad' : ''}`}>{t(`admin.reports.s_${r.status}`)}</span>
+                  <StatusBadge status={r.status} />
                 </td>
               </tr>
             ))}
             {items.length === 0 && !list.isLoading && (
               <tr>
-                <td colSpan={5} className="muted">
+                <td colSpan={6} className="muted">
                   {t('admin.reports.empty')}
                 </td>
               </tr>
@@ -95,25 +98,11 @@ function ModReportDialog({ serverId, id, onClose }: { serverId: string; id: stri
       {r && (
         <div className="stack">
           <Alert kind="ok">{t('admin.reports.audited')}</Alert>
-          <p className="small muted">
-            #{r.snapshot.channelName} · {fmtDate(r.snapshot.messageCreatedAt, i18n.language)}
-          </p>
-          <div className="card" style={{ borderColor: 'var(--border-strong)' }}>
-            <div className="small">
-              <strong>{r.snapshot.authorName}</strong> <span className="muted ltr">@{r.author.username}</span>
-            </div>
-            <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', marginTop: '.4rem' }}>{r.snapshot.content || '—'}</div>
-            {r.snapshot.attachments.length > 0 && (
-              <div className="small muted" style={{ marginTop: '.5rem' }}>
-                📎 {r.snapshot.attachments.join(', ')}
-              </div>
-            )}
-          </div>
+          <ReportedContent r={r} />
           <p className="small">
-            {t('admin.reports.reportedBy')}: <span className="ltr">@{r.reporter.username}</span>
+            <span className="badge">{t(`reportCat.${r.category}`)}</span> {t('admin.reports.reportedBy')}: <span className="ltr">@{r.reporter.username}</span>
             {r.reason && <> — “{r.reason}”</>}
           </p>
-          <p className="small muted">{r.messageExists ? t('admin.reports.stillThere') : t('admin.reports.alreadyGone')}</p>
           {r.status === 'open' ? (
             <>
               <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('admin.reports.note')} aria-label={t('admin.reports.note')} maxLength={500} />
@@ -127,7 +116,7 @@ function ModReportDialog({ serverId, id, onClose }: { serverId: string; id: stri
             </>
           ) : (
             <p className="small">
-              <span className="badge">{t(`admin.reports.s_${r.status}`)}</span> {r.resolvedBy && <>@{r.resolvedBy.username} · </>}
+              <StatusBadge status={r.status} /> {r.resolvedBy && <>@{r.resolvedBy.username} · </>}
               {r.resolvedAt && fmtDate(r.resolvedAt, i18n.language)} {r.note && <>— {r.note}</>}
             </p>
           )}
