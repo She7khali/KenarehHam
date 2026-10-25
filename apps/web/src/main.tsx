@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { AuthProvider } from './auth';
+import { E2eeProvider } from './e2ee/E2eeProvider';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { installGlobalHandlers } from './diagnostics';
 import { initI18n } from './i18n';
@@ -30,7 +31,9 @@ void initI18n().then(() => {
         <QueryClientProvider client={queryClient}>
           <BrowserRouter>
             <AuthProvider>
-              <App />
+              <E2eeProvider>
+                <App />
+              </E2eeProvider>
             </AuthProvider>
           </BrowserRouter>
         </QueryClientProvider>

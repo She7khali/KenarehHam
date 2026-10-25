@@ -12,6 +12,8 @@ For the people who run a Kenareham server. (Installing it is in [INSTALL.md](INS
 
 Administrators **cannot read messages or files**. The one exception is a message a member *reported*: its text is copied into the report queue so an administrator (and, for a message in a server, that server's moderators) can judge it.
 
+Members can also start **private conversations** (end-to-end encrypted, Account, Security first). Nobody on the server can read those, including you with root access. What that means for you: you cannot help someone who lost their recovery key get their messages back (they reset their keys and lose access to earlier private messages); a report of a private message shows the text the reporter's app sent, marked as unverifiable, because the server cannot check it; and private conversations have no files and no search.
+
 ## First day
 
 1. Open `https://your-domain/setup`, enter the one-time token that setup printed (`./kenareham.sh token` shows it again while no owner exists), choose the owner's name and password. Turn on two-step sign-in (Account, Security).

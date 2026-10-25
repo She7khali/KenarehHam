@@ -38,6 +38,8 @@ export const ACTIONS: Record<ReportTarget, readonly ReportAction[]> = {
 
 interface MessageSnapshot {
   content: string;
+  /** end-to-end encrypted message: the text was supplied by the reporter's app and cannot be checked by the server */
+  supplied?: boolean;
   attachments: string[];
   authorName: string;
   channelName: string;
@@ -86,7 +88,7 @@ async function file(ctx: AppContext, row: Omit<typeof reports.$inferInsert, 'id'
 }
 
 /** A member reports a message they can read. Only this one message (sealed) reaches the queue. */
-export async function reportMessage(ctx: AppContext, reporterId: string, messageId: string, input: ReportInput): Promise<{ id: string }> {
+export async function reportMessage(ctx: AppContext, reporterId: string, messageId: string, input: ReportInput & { content?: string }): Promise<{ id: string }> {
   const [msg] = await ctx.db.select().from(messages).where(eq(messages.id, messageId));
   if (!msg) throw notFound('message_not_found');
   const access = await requireTextChannel(ctx, reporterId, msg.channelId).catch(() => {
@@ -98,8 +100,12 @@ export async function reportMessage(ctx: AppContext, reporterId: string, message
   const [author] = await ctx.db.select({ displayName: users.displayName }).from(users).where(eq(users.id, msg.authorId));
   const serverId = access.channel.serverId;
   const [srv] = serverId ? await ctx.db.select({ name: servers.name }).from(servers).where(eq(servers.id, serverId)) : [];
+  const encrypted = msg.e2eeEpoch !== null;
+  if (encrypted && !(input.content ?? '').trim()) throw badRequest('e2ee_report_needs_text', 'Your app has to include the text of an end-to-end encrypted message in the report.');
   const snapshot: MessageSnapshot = {
-    content: decryptMessage(ctx, msg),
+    // end-to-end encrypted: only what the reporter's app shows them (the server has no way to read or check it)
+    content: encrypted ? (input.content ?? '').trim().slice(0, 4000) : decryptMessage(ctx, msg),
+    ...(encrypted ? { supplied: true } : {}),
     attachments: await attachmentNames(ctx, msg.id),
     authorName: author?.displayName ?? 'Unknown',
     channelName: serverId ? access.channel.name : '',

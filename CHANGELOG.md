@@ -1,10 +1,22 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **1.3.0**.
+Newest first. Current version: **1.4.0**.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-10-25
+
+Private conversations: end-to-end encrypted direct messages. Summary weight: Medium (a new capability; one additive migration that runs by itself; nothing for the server owner to do except `./kenareham.sh update`). Tests: 522 (API 434, web 64, shared 24); 11 mutation checks of the server rules, all caught; a real-browser run (setup, private conversation, edit, report, a key reset by the other person, sign-out and unlock, phone width) against a second person whose browser logic ran from a script.
+
+- [Medium] Added: **private conversations (end-to-end encrypted)** for 1:1 and group direct messages, chosen when the conversation is started. Only the browsers of the people in it can read it: not the administrators, and not someone who controls the server. Text only (no files, no search, @mentions are plain text); calls and server channels are unchanged (ADR-084 to ADR-087) (files: `packages/shared/src/e2ee.ts`, `apps/api/src/services/e2ee.ts`, `services/messages.ts`, `services/dms.ts`, `apps/web/src/e2ee/`, `chat/DmView.tsx`, `ChatView.tsx`, `Composer.tsx`, `MessageItem.tsx`, `useMessageActions.ts`; migration `drizzle/0007_end_to_end_encryption.sql`).
+- [Medium] Added: **Account, Security, End-to-end encryption**: turn it on (the browser makes the keys; the private key is backed up on the server locked with a generated recovery key or an own passphrase of at least 12 characters), unlock on a new device or after signing out, remove the key from this device, and reset with the password when the recovery key is lost (`GET/POST /me/e2ee`, `POST /me/e2ee/reset`).
+- [Medium] Added: **a new key whenever the people change**: when someone joins, leaves or resets their keys, the next browser that opens the conversation makes a new key for exactly the current people; a newcomer cannot read what came before, someone who left cannot read what comes after (`GET /dms/:id/e2ee`, `POST /dms/:id/e2ee/rotate`, `GET /e2ee/keys`; socket event `e2ee.changed`).
+- [Medium] Added: **safety numbers** (60 digits, the same on both sides) in the conversation's details, a "verified" mark kept in the browser, and a warning in the conversation when someone's key changed since this browser last saw it.
+- [Medium] Added: **reports of private messages** carry the text the reporter's app shows, marked as supplied by the reporter, because the server cannot read or check it; the admin queue says so (`POST /messages/:id/report` takes `content`).
+- [Light] Changed: signing out removes the end-to-end key from the browser (it is unlocked again with the recovery key).
+- [Light] Changed: the standard conversation's note in the details panel says plainly what "encrypted on the server" protects against and what it does not.
+- [Light] Removed: the 501 `e2ee_not_available` answer and the "coming later" option.
 - [Light] Fixed: the sign-in, registration, password-reset and setup pages had no `main` landmark, so screen-reader users could not jump to the form (found by a check of every screen after 1.3.0; the signed-in screens were already fine) (files: `apps/web/src/pages/AuthPages.tsx`).
 - [Light] Changed: the `kenareham-preview` entry in `.claude/launch.json` listens on 127.0.0.1 (it was IPv6-only, like the dev server before).
 

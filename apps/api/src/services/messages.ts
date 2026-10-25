@@ -3,7 +3,7 @@ import { Permission, has } from '@kenareham/shared';
 import type { AppContext } from '../context';
 import type { Db } from '../db/client';
 import { messageMentions, messageReactions, messages, readStates, searchTokens, serverMembers, threads, users, type Message } from '../db/schema';
-import { badRequest, forbidden, notFound } from '../lib/errors';
+import { HttpError, badRequest, forbidden, notFound } from '../lib/errors';
 import { MAX_MESSAGE_CHARS, extractMentions, searchWords, snippet } from '../lib/content';
 import { newId } from '../lib/ids';
 import { hit } from '../security/rate-limit';
@@ -11,6 +11,7 @@ import { channelAccess, channelPermsFor, isDmType, loadEffectiveOverwrites, load
 import * as push from './push';
 import { afterDmMessage, assertDmWritable } from './dms';
 import { attachmentIdsOf, attachmentsByMessage, claimAttachments, removeBlobs, type AttachmentDto } from './attachments';
+import { isSealed } from './e2ee';
 
 export { MAX_MESSAGE_CHARS };
 
@@ -22,8 +23,10 @@ export interface MessageDto {
   content: string;
   createdAt: string;
   editedAt: string | null;
-  /** quote of the message this one answers; `deleted` when the target no longer exists */
-  replyTo: { id: string; author: string; snippet: string; deleted: boolean } | null;
+  /** quote of the message this one answers; `deleted` when the target no longer exists; `e2ee`: the browser makes the snippet */
+  replyTo: { id: string; author: string; snippet: string; deleted: boolean; e2ee?: boolean } | null;
+  /** end-to-end encrypted messages: `content` is empty and this holds what only the participants' browsers can open */
+  e2ee?: { epoch: number; ciphertext: string };
   attachments: AttachmentDto[];
   /** aggregated reactions; `me` is only filled for the viewer a DTO was built for (empty in broadcasts) */
   reactions: Array<{ emoji: string; count: number; me: boolean }>;
@@ -32,8 +35,16 @@ export interface MessageDto {
   thread: { id: string; name: string; replyCount: number; lastReplyAt: string | null } | null;
 }
 
+/** what a browser sends in an end-to-end encrypted conversation instead of `content` */
+export interface E2eePayload {
+  epoch: number;
+  /** "iv.ciphertext" (base64), AES-GCM with the conversation key of that epoch */
+  ciphertext: string;
+}
+
 export interface SendInput {
   content?: string;
+  e2ee?: E2eePayload;
   replyToId?: string | null;
   threadId?: string | null;
   attachmentIds?: string[];
@@ -46,7 +57,9 @@ function cleanContent(raw: string | undefined, hasAttachments: boolean): string 
   return v;
 }
 
-export function decryptMessage(ctx: AppContext, row: Pick<Message, 'id' | 'contentEnc'>): string {
+export function decryptMessage(ctx: AppContext, row: Pick<Message, 'id' | 'contentEnc'> & { e2eeEpoch?: number | null }): string {
+  // end-to-end encrypted: the server cannot read it, by design
+  if (row.e2eeEpoch !== null && row.e2eeEpoch !== undefined) return '';
   try {
     return ctx.keyring.openText(row.contentEnc, 'messages', `msg:${row.id}`);
   } catch {
@@ -107,11 +120,14 @@ export async function toDtos(ctx: AppContext, rows: Message[], viewerId: string 
       threadId: r.threadId,
       author: authorById.get(r.authorId) ?? { id: r.authorId, username: 'unknown', displayName: 'Unknown' },
       content: decryptMessage(ctx, r),
+      ...(r.e2eeEpoch !== null ? { e2ee: { epoch: r.e2eeEpoch, ciphertext: r.contentEnc } } : {}),
       createdAt: r.createdAt.toISOString(),
       editedAt: r.editedAt?.toISOString() ?? null,
       replyTo: r.replyToId
         ? reply
-          ? { id: reply.id, author: authorById.get(reply.authorId)?.displayName ?? 'Unknown', snippet: snippet(decryptMessage(ctx, reply)), deleted: false }
+          ? reply.e2eeEpoch !== null
+            ? { id: reply.id, author: authorById.get(reply.authorId)?.displayName ?? 'Unknown', snippet: '', deleted: false, e2ee: true }
+            : { id: reply.id, author: authorById.get(reply.authorId)?.displayName ?? 'Unknown', snippet: snippet(decryptMessage(ctx, reply)), deleted: false }
           : { id: r.replyToId, author: '', snippet: '', deleted: true }
         : null,
       attachments: atts.get(r.id) ?? [],
@@ -152,6 +168,24 @@ export async function bumpRead(ctx: AppContext, userId: string, channelId: strin
 // ---------------------------------------------------------------------------
 // indexing and mentions
 // ---------------------------------------------------------------------------
+
+/**
+ * End-to-end encrypted conversations take only ciphertext, made with the current key generation; other channels take only
+ * plain text (which the server then seals). Files are not offered in encrypted conversations yet (ADR-084).
+ */
+function checkE2ee(access: ChannelAccess, payload: E2eePayload | undefined, content: string | undefined, files: number): E2eePayload | null {
+  const encrypted = access.channel.encryptionMode === 'e2ee';
+  if (!encrypted) {
+    if (payload) throw badRequest('not_e2ee', 'This conversation is not end-to-end encrypted.');
+    return null;
+  }
+  if (!payload || (content ?? '').trim()) throw badRequest('e2ee_required', 'This conversation is end-to-end encrypted: messages must be encrypted in the app.');
+  if (files > 0) throw badRequest('e2ee_no_files', 'Files cannot be sent in end-to-end encrypted conversations yet.');
+  if (!Number.isInteger(payload.epoch) || !isSealed(payload.ciphertext)) throw badRequest('e2ee_bad_message', 'The encrypted message is not in a known format.');
+  if (access.channel.e2eeRotate) throw new HttpError(409, 'e2ee_rotate_needed', 'The people or keys in this conversation changed: a new key is needed first.');
+  if (payload.epoch !== access.channel.e2eeEpoch) throw new HttpError(409, 'e2ee_epoch_moved', 'This conversation has a newer key. Load it again.');
+  return { epoch: payload.epoch, ciphertext: payload.ciphertext };
+}
 
 /** Replace the blind-index rows of a message. */
 async function indexMessage(ctx: AppContext, db: Db, channelId: string, messageId: string, content: string) {
@@ -204,7 +238,8 @@ export async function sendMessage(ctx: AppContext, userId: string, channelId: st
   const attachmentIds = [...new Set(input.attachmentIds ?? [])];
   if (attachmentIds.length > 10) throw badRequest('too_many_attachments', 'At most 10 files per message.');
   if (attachmentIds.length > 0) requirePerm(access.perms, Permission.AttachFiles);
-  const content = cleanContent(input.content, attachmentIds.length > 0);
+  const sealed = checkE2ee(access, input.e2ee, input.content, attachmentIds.length);
+  const content = sealed ? '' : cleanContent(input.content, attachmentIds.length > 0);
   await hit(ctx.kv, `msg:${userId}`, 10, 10); // 10 messages / 10 s per user
 
   let threadId: string | null = null;
@@ -230,14 +265,16 @@ export async function sendMessage(ctx: AppContext, userId: string, channelId: st
         id,
         channelId,
         authorId: userId,
-        contentEnc: ctx.keyring.seal(content, 'messages', `msg:${id}`),
+        // end-to-end encrypted: stored exactly as the browser sent it (and never searchable on the server)
+        contentEnc: sealed ? sealed.ciphertext : ctx.keyring.seal(content, 'messages', `msg:${id}`),
+        e2eeEpoch: sealed ? sealed.epoch : null,
         createdAt: new Date(ctx.now()),
         replyToId: input.replyToId ?? null,
         threadId,
         mentionEveryone: everyone,
       })
       .returning();
-    await indexMessage(ctx, tx as unknown as Db, channelId, id, content);
+    if (!sealed) await indexMessage(ctx, tx as unknown as Db, channelId, id, content);
     if (mentioned.length) await tx.insert(messageMentions).values(mentioned.map((uid) => ({ messageId: id, userId: uid })));
     await claimAttachments(tx as unknown as Db, userId, channelId, attachmentIds, id);
     return r;
@@ -260,7 +297,7 @@ async function loadMessage(ctx: AppContext, id: string) {
   return row;
 }
 
-export async function editMessage(ctx: AppContext, userId: string, messageId: string, rawContent: string): Promise<MessageDto> {
+export async function editMessage(ctx: AppContext, userId: string, messageId: string, rawContent: string | undefined, e2eePayload?: E2eePayload): Promise<MessageDto> {
   const row = await loadMessage(ctx, messageId);
   const access = await requireTextChannel(ctx, userId, row.channelId).catch(() => {
     throw notFound('message_not_found');
@@ -268,7 +305,8 @@ export async function editMessage(ctx: AppContext, userId: string, messageId: st
   if (row.authorId !== userId) throw forbidden('not_author', 'You can only edit your own messages.');
   requirePerm(access.perms, Permission.SendMessages);
   const hasFiles = (await attachmentIdsOf(ctx, [messageId])).length > 0;
-  const content = cleanContent(rawContent, hasFiles);
+  const sealed = checkE2ee(access, e2eePayload, rawContent, 0);
+  const content = sealed ? '' : cleanContent(rawContent, hasFiles);
 
   const parsed = extractMentions(content);
   const everyone = parsed.everyone && has(access.perms, Permission.MentionEveryone);
@@ -278,10 +316,16 @@ export async function editMessage(ctx: AppContext, userId: string, messageId: st
   const updated = await ctx.db.transaction(async (tx) => {
     const [u] = await tx
       .update(messages)
-      .set({ contentEnc: ctx.keyring.seal(content, 'messages', `msg:${messageId}`), editedAt: new Date(ctx.now()), mentionEveryone: everyone })
+      .set({
+        contentEnc: sealed ? sealed.ciphertext : ctx.keyring.seal(content, 'messages', `msg:${messageId}`),
+        e2eeEpoch: sealed ? sealed.epoch : null,
+        editedAt: new Date(ctx.now()),
+        mentionEveryone: everyone,
+      })
       .where(eq(messages.id, messageId))
       .returning();
-    await indexMessage(ctx, tx as unknown as Db, row.channelId, messageId, content);
+    if (sealed) await tx.delete(searchTokens).where(eq(searchTokens.messageId, messageId));
+    else await indexMessage(ctx, tx as unknown as Db, row.channelId, messageId, content);
     await tx.delete(messageMentions).where(eq(messageMentions.messageId, messageId));
     if (mentioned.length) await tx.insert(messageMentions).values(mentioned.map((uid) => ({ messageId, userId: uid })));
     return u;

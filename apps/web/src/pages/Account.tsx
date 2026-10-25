@@ -7,6 +7,7 @@ import { api, type Person, type SessionInfo } from '../api';
 import { useAuth } from '../auth';
 import { Prefs } from '../components/Prefs';
 import { Alert, CopyButton, TextField, fmtDate, useErrorText } from '../components/ui';
+import { E2eeCard } from '../e2ee/E2eeUI';
 import { DeleteAccountCard } from './account/DeleteAccount';
 import { NotificationsTab } from './account/Notifications';
 import { MyReportsTab } from './account/MyReports';
@@ -17,7 +18,7 @@ export function AccountPage() {
   type Tab = 'profile' | 'security' | 'appearance' | 'notifications' | 'reports' | 'support';
   const [params] = useSearchParams();
   const wanted = params.get('tab');
-  const [tab, setTab] = useState<Tab>(wanted === 'reports' || wanted === 'support' || wanted === 'notifications' ? wanted : 'profile');
+  const [tab, setTab] = useState<Tab>(wanted === 'reports' || wanted === 'support' || wanted === 'notifications' || wanted === 'security' ? wanted : 'profile');
   return (
     <div className="stack">
       <h1>{t('account.title')}</h1>
@@ -33,6 +34,7 @@ export function AccountPage() {
         <div className="stack">
           <PasswordCard />
           <TwoFactorCard />
+          <E2eeCard />
           <SessionsCard />
           <BlockedCard />
           <DeleteAccountCard />

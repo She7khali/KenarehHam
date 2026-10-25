@@ -2,6 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context';
 import * as dms from '../services/dms';
+import * as e2ee from '../services/e2ee';
+import { channelAccess, isDmType } from '../services/access';
+import { notFound } from '../lib/errors';
 import * as friends from '../services/friends';
 import * as search from '../services/search';
 import * as voice from '../services/voice';
@@ -9,6 +12,7 @@ import { makeGuards } from './guards';
 
 const id = z.string().min(1).max(40);
 const sid = z.object({ id });
+const wrappedKey = z.object({ recipientId: id, recipientKeyVersion: z.number().int().min(1), wrapped: z.string().max(200) });
 
 export function dmRoutes(ctx: AppContext) {
   const { requireAuth } = makeGuards(ctx);
@@ -34,6 +38,28 @@ export function dmRoutes(ctx: AppContext) {
         .parse(req.body);
       const dto = body.userId ? await dms.openDm(ctx, uid(req), body.userId, body.encryption) : await dms.createGroup(ctx, uid(req), { memberIds: body.memberIds!, name: body.name, encryption: body.encryption });
       return reply.code(201).send(dto);
+    });
+
+    // ---- end-to-end encryption ----
+    /** public keys of people I know (others are left out) */
+    app.get('/e2ee/keys', async (req) => {
+      const q = z.object({ ids: z.string().max(1000) }).parse(req.query);
+      return { keys: await e2ee.publicKeys(ctx, uid(req), q.ids.split(',').filter(Boolean)) };
+    });
+    const e2eeConversation = async (me: string, channelId: string) => {
+      const access = await channelAccess(ctx, me, channelId);
+      if (!isDmType(access.channel.type)) throw notFound('channel_not_found');
+      return access;
+    };
+    /** my wrapped keys of this conversation, everyone's current public key, and whether a new key is needed */
+    app.get('/dms/:id/e2ee', async (req) => {
+      const access = await e2eeConversation(uid(req), sid.parse(req.params).id);
+      return e2ee.conversationKeys(ctx, uid(req), access.channel, access.participantIds ?? []);
+    });
+    app.post('/dms/:id/e2ee/rotate', async (req) => {
+      const body = z.object({ epoch: z.number().int().min(1), keys: z.array(wrappedKey).min(1).max(10) }).parse(req.body);
+      const access = await e2eeConversation(uid(req), sid.parse(req.params).id);
+      return e2ee.rotate(ctx, uid(req), access.channel, access.participantIds ?? [], body);
     });
 
     app.patch('/dms/:id', async (req) => {

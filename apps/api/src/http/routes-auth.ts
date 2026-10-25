@@ -5,6 +5,7 @@ import type { AppContext } from '../context';
 import { users } from '../db/schema';
 import { notFound } from '../lib/errors';
 import { deleteAccount } from '../services/account';
+import * as e2ee from '../services/e2ee';
 import * as auth from '../services/auth';
 import { hit } from '../security/rate-limit';
 import { displayNameSchema, passwordSchema, toUserDto, usernameSchema } from '../services/common';
@@ -113,6 +114,26 @@ export function authRoutes(ctx: AppContext) {
         if (Object.keys(set).length) await ctx.db.update(users).set(set).where(eq(users.id, req.auth!.user.id));
         const [u] = await ctx.db.select().from(users).where(eq(users.id, req.auth!.user.id));
         return { user: toUserDto(u) };
+      });
+
+      // ---- end-to-end encryption: my key pair (made in the browser) and its locked backup ----
+      const backupBody = z.object({
+        v: z.literal(1),
+        kdf: z.literal('PBKDF2-SHA256'),
+        iterations: z.number().int(),
+        salt: z.string().max(100),
+        iv: z.string().max(40),
+        ciphertext: z.string().max(4000),
+        kind: z.enum(['recovery-key', 'passphrase']),
+      });
+      priv.get('/me/e2ee', async (req) => ({ identity: await e2ee.getMine(ctx, req.auth!.user.id) }));
+      priv.post('/me/e2ee', async (req, reply) => {
+        const body = z.object({ publicKey: z.string().max(200), backup: backupBody }).parse(req.body);
+        return reply.code(201).send({ identity: await e2ee.setup(ctx, req.auth!.user, body) });
+      });
+      priv.post('/me/e2ee/reset', async (req) => {
+        const body = z.object({ password: passwordSchema.min(1), publicKey: z.string().max(200), backup: backupBody }).parse(req.body);
+        return { identity: await e2ee.reset(ctx, req.auth!.user, body) };
       });
 
       priv.post('/auth/2fa/setup', async (req) => {

@@ -184,8 +184,12 @@ export const channels = pgTable(
     type: text('type').notNull(),
     /** channel name; for group DMs it is sealed (purpose messages, AAD dmname:<id>) or '' */
     name: text('name').notNull(),
-    /** DMs only: 'server' (sealed with the server key, ADR-006) now; 'e2ee' is reserved for after v1 (ADR-030) */
+    /** DMs only: 'server' (sealed with the server key, ADR-006) or 'e2ee' (end-to-end, the server never has the key; ADR-030, ADR-084) */
     encryptionMode: text('encryption_mode').notNull().default('server'),
+    /** e2ee conversations: the current key generation (a new one after every change of people or of someone's key) */
+    e2eeEpoch: integer('e2ee_epoch').notNull().default(0),
+    /** e2ee conversations: the people or someone's key changed; the next sender must make a new key first */
+    e2eeRotate: boolean('e2ee_rotate').notNull().default(false),
     /** group DMs only: the member who manages the participant list */
     ownerId: text('owner_id'),
     /** 1:1 DMs only: sorted "<idA>:<idB>"; unique, so a pair of people has at most one conversation */
@@ -271,6 +275,8 @@ export const messages = pgTable(
     /** set for messages that live inside a thread (they are not part of the main channel timeline) */
     threadId: text('thread_id'),
     mentionEveryone: boolean('mention_everyone').notNull().default(false),
+    /** end-to-end encrypted messages: the key generation used; `content_enc` then holds the sender's ciphertext ("iv.ciphertext") */
+    e2eeEpoch: integer('e2ee_epoch'),
   },
   (t) => [index('messages_channel_idx').on(t.channelId, t.id), index('messages_thread_idx').on(t.threadId, t.id)],
 );
@@ -539,3 +545,43 @@ export const pushSubscriptions = pgTable(
 );
 
 export type DmParticipant = typeof dmParticipants.$inferSelect;
+
+/**
+ * End-to-end encryption (ADR-084): one key pair per person (ECDH P-256), made in the browser. The server keeps the public
+ * half and a backup of the private half that is locked with the person's recovery key (it cannot open it).
+ */
+export const e2eeIdentities = pgTable('e2ee_identities', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  /** base64 of the raw P-256 public key (65 bytes) */
+  publicKey: text('public_key').notNull(),
+  /** goes up when the person resets their keys (others are warned that the key changed) */
+  keyVersion: integer('key_version').notNull().default(1),
+  /** {v, kdf, iterations, salt, iv, ciphertext}: the private key, encrypted in the browser with the recovery key */
+  backup: jsonb('backup').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+/** The conversation key of each generation, wrapped (encrypted) for each person in the conversation by one of them. */
+export const e2eeChannelKeys = pgTable(
+  'e2ee_channel_keys',
+  {
+    channelId: text('channel_id')
+      .notNull()
+      .references(() => channels.id, { onDelete: 'cascade' }),
+    epoch: integer('epoch').notNull(),
+    recipientId: text('recipient_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    recipientKeyVersion: integer('recipient_key_version').notNull(),
+    /** "iv.ciphertext" (base64): the conversation key, encrypted with a key both sides derive (ECDH + HKDF) */
+    wrapped: text('wrapped').notNull(),
+    wrapperId: text('wrapper_id').notNull(),
+    /** the public key the wrapper used (kept, so the key stays readable after the wrapper resets theirs) */
+    wrapperPublicKey: text('wrapper_public_key').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.channelId, t.epoch, t.recipientId] }), index('e2ee_keys_recipient_idx').on(t.recipientId)],
+);
+

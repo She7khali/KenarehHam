@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, type ReactNode } from 'react';
 import { setAppVersion } from './diagnostics';
 import { api, ApiError, type PublicConfig, type User } from './api';
+import { forgetAllDeviceKeys } from './e2ee/keystore';
 
 interface AuthState {
   user: User | null;
@@ -39,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     logout: async () => {
       await api.post('/api/auth/logout');
+      await forgetAllDeviceKeys(); // end-to-end keys do not stay behind on this device
       // Drop everything that belonged to the signed-in user, but keep the observed queries alive:
       // clearing the whole cache would leave `me` holding stale data and bounce /login back to /.
       qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' && q.queryKey[0] !== 'public-config' });

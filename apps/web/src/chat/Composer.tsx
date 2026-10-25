@@ -2,7 +2,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, formatBytes, uploadFile, type Attachment, type Channel, type Member, type Msg, type ServerDetail, type User } from '../api';
-import { useErrorText } from '../components/ui';
+import type { ConversationCrypto } from '../e2ee/conversation';
+import { useE2eeErrorText } from '../e2ee/E2eeUI';
 import { useSocket } from '../socket';
 import { EmojiPicker } from './EmojiPicker';
 import { parseRich, plainText } from './rich';
@@ -38,13 +39,15 @@ interface Props {
   announceTyping: boolean;
   /** changes when the conversation changes: resets the draft */
   resetKey: string;
+  /** end-to-end encrypted conversation: the text is encrypted here, the server gets ciphertext only */
+  crypto?: ConversationCrypto | null;
 }
 
 const MENTION_AT_CARET = /(^|[\s(])@([A-Za-z0-9_.]*)$/;
 
-export function Composer({ channel, serverId, me, members, threadId, replyTo, onClearReply, dispatch, canSend, canAttach, canMentionEveryone, announceTyping, resetKey }: Props) {
+export function Composer({ channel, serverId, me, members, threadId, replyTo, onClearReply, dispatch, canSend, canAttach, canMentionEveryone, announceTyping, resetKey, crypto }: Props) {
   const { t } = useTranslation();
-  const errText = useErrorText();
+  const errText = useE2eeErrorText();
   const qc = useQueryClient();
   const { socket } = useSocket();
   const [text, setText] = useState('');
@@ -158,12 +161,10 @@ export function Composer({ channel, serverId, me, members, threadId, replyTo, on
     if (retryId) dispatch({ type: 'remove', id: retryId });
     dispatch({ type: 'add', msg: local });
     try {
-      const real = await api.post<Msg>(`/api/channels/${channel.id}/messages`, {
-        content,
-        replyToId: reply?.id ?? null,
-        threadId: threadId ?? null,
-        attachmentIds: attachments.map((a) => a.id),
-      });
+      const base = { replyToId: reply?.id ?? null, threadId: threadId ?? null, attachmentIds: attachments.map((a) => a.id) };
+      const real = crypto
+        ? await crypto.send(content, (e2ee) => api.post<Msg>(`/api/channels/${channel.id}/messages`, { ...base, e2ee }))
+        : await api.post<Msg>(`/api/channels/${channel.id}/messages`, { ...base, content });
       dispatch({ type: 'replace', tmpId, msg: real });
       if (!threadId && serverId) {
         qc.setQueryData<ServerDetail>(['server', serverId], (d) =>

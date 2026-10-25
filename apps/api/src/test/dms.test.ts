@@ -118,11 +118,11 @@ describe('starting a conversation', () => {
     expect((await new Client(t).get('/api/dms')).statusCode).toBe(401);
   });
 
-  it('keeps end-to-end encryption for later: it is refused clearly, not silently downgraded', async () => {
+  it('end-to-end encryption without keys is refused clearly, not silently downgraded (more in e2ee.test.ts)', async () => {
     const res = await w.alice.post('/api/dms', { userId: w.ids.bob, encryption: 'e2ee' });
-    expect(res.statusCode).toBe(501);
-    expect(json(res).error.code).toBe('e2ee_not_available');
-    expect((await group(w.alice, [w.ids.bob, w.ids.carol], { encryption: 'e2ee' })).statusCode).toBe(501);
+    expect(res.statusCode).toBe(409);
+    expect(json(res).error.code).toBe('e2ee_not_ready');
+    expect((await group(w.alice, [w.ids.bob, w.ids.carol], { encryption: 'e2ee' })).statusCode).toBe(409);
     expect((await w.alice.post('/api/dms', { userId: w.ids.bob, encryption: 'weird' })).statusCode).toBe(400);
     expect(await count('channels where type in (\'dm\', \'group_dm\')')).toBe(0);
   });

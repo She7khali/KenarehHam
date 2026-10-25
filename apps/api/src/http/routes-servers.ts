@@ -190,6 +190,7 @@ export function serverRoutes(ctx: AppContext) {
       const body = z
         .object({
           content: z.string().max(20000).optional(),
+          e2ee: z.object({ epoch: z.number().int().min(1).max(1_000_000), ciphertext: z.string().min(1).max(24_000) }).optional(),
           replyToId: id.nullable().optional(),
           threadId: id.nullable().optional(),
           attachmentIds: z.array(id).max(20).optional(),
@@ -261,7 +262,8 @@ export function serverRoutes(ctx: AppContext) {
 
     // ---- reporting: a message, a person, a server; and my own reports ----
     app.post('/messages/:id/report', async (req, reply) => {
-      const body = reportBody.parse(req.body ?? {});
+      // `content`: for end-to-end encrypted messages the reporter's app supplies the text (the server cannot read it)
+      const body = reportBody.extend({ content: z.string().max(4000).optional() }).parse(req.body ?? {});
       return reply.code(201).send(await reports.reportMessage(ctx, uid(req), sid.parse(req.params).id, body));
     });
     app.post('/users/:id/report', async (req, reply) => {
@@ -281,8 +283,8 @@ export function serverRoutes(ctx: AppContext) {
       return reply.code(204).send();
     });
     app.patch('/messages/:id', async (req) => {
-      const body = z.object({ content: z.string().max(20000) }).parse(req.body);
-      return messages.editMessage(ctx, uid(req), sid.parse(req.params).id, body.content);
+      const body = z.object({ content: z.string().max(20000).optional(), e2ee: z.object({ epoch: z.number().int().min(1).max(1_000_000), ciphertext: z.string().min(1).max(24_000) }).optional() }).parse(req.body);
+      return messages.editMessage(ctx, uid(req), sid.parse(req.params).id, body.content, body.e2ee);
     });
     app.delete('/messages/:id', async (req, reply) => {
       await messages.deleteMessage(ctx, uid(req), sid.parse(req.params).id);

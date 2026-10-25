@@ -107,7 +107,6 @@
     "report_unreadable": "This report cannot be opened.",
     "dm_unavailable": "You cannot message this person.",
     "dm_self": "You cannot message yourself.",
-    "e2ee_not_available": "End-to-end encrypted conversations are not available yet.",
     "invalid_encryption": "Unknown encryption mode.",
     "group_too_small": "A group needs at least two other people.",
     "group_too_big": "A group is limited to 10 people.",
@@ -145,7 +144,22 @@
     "already_reported_server": "You already reported this server. The administrators will look at it.",
     "cannot_report_own_server": "You cannot report your own server.",
     "invalid_action": "That action does not fit this kind of report.",
-    "server_gone": "The server no longer exists."
+    "server_gone": "The server no longer exists.",
+    "e2ee_not_ready": "Everybody in an end-to-end encrypted conversation must turn it on first (Account, Security).",
+    "e2ee_already_set_up": "End-to-end encryption is already set up for this account. Unlock it with your recovery key, or reset it.",
+    "e2ee_not_set_up": "End-to-end encryption is not set up for this account.",
+    "e2ee_bad_key": "An encryption key was not in a known format. Reload the page and try again.",
+    "e2ee_bad_backup": "The key backup was not in a known format.",
+    "e2ee_keys_incomplete": "The new key did not include everybody in the conversation. Reload the page and try again.",
+    "e2ee_keys_outdated": "Someone's encryption key changed. Reload the page and try again.",
+    "e2ee_epoch_moved": "This conversation just got a new key. Try again.",
+    "e2ee_rotate_needed": "This conversation needs a new key first. Try again in a moment.",
+    "e2ee_required": "This conversation is end-to-end encrypted: messages must be encrypted in the app.",
+    "e2ee_bad_message": "The encrypted message was not in a known format.",
+    "e2ee_no_files": "Files cannot be sent in end-to-end encrypted conversations yet.",
+    "e2ee_no_search": "Search is not available in end-to-end encrypted conversations.",
+    "e2ee_report_needs_text": "The text of the message could not be added to the report.",
+    "not_e2ee": "This conversation is not end-to-end encrypted."
   },
   "login": {
     "title": "Welcome back",
@@ -470,7 +484,8 @@
       "reportedIn": "Reported from the server {{server}}",
       "personNote": "A person report carries no messages. If a message shows the problem, the member can report that message too.",
       "serverFacts": "Owner: {{owner}} · {{members}} members · created {{date}}",
-      "suspendPerson": "Suspend this account"
+      "suspendPerson": "Suspend this account",
+      "supplied": "End-to-end encrypted conversation: this text was sent by the reporter's app. The server cannot read the conversation, so it cannot confirm that the message really said this."
     },
     "capacity": {
       "title": "Storage and capacity",
@@ -750,7 +765,8 @@
     "pickCategory": "Choose what is wrong first.",
     "privacyDm": "Only this message and what you write here go to the platform administrators. They cannot read the rest of the conversation.",
     "privacyUser": "Only your report and the person’s name go to the platform administrators, not their messages. To show a message, report that message.",
-    "privacyServer": "Your report and the server’s name go to the platform administrators. The server’s own moderators do not see it."
+    "privacyServer": "Your report and the server’s name go to the platform administrators. The server’s own moderators do not see it.",
+    "e2eeNote": "This conversation is end-to-end encrypted, so the server cannot read the message. The text you see here goes with your report."
   },
   "dm": {
     "title": "Direct messages",
@@ -776,9 +792,8 @@
     "confirmBlock": "Block {{name}}? Neither of you will be able to message the other.",
     "blockedNote": "You blocked this person. You cannot message each other.",
     "encryption": "Encryption",
-    "encryptionServer": "Encrypted on the server. End-to-end encrypted conversations are coming later.",
+    "encryptionServer": "Encrypted on the server: a stolen database or backup cannot be read, but whoever runs the server could change the app to read new messages.",
     "standard": "Standard (encrypted on the server)",
-    "e2eeSoon": "Private, end to end (coming later)",
     "searchPeople": "Search people you share a server with",
     "noPeople": "Nobody found. You can only message people who share a server with you.",
     "startMessage": "Start conversation",
@@ -792,7 +807,13 @@
     "placeholder": "Message {{name}}",
     "messagesTab": "Messages",
     "searchFriends": "Search your friends",
-    "noFriends": "No friends found. Add friends first:"
+    "noFriends": "No friends found. Add friends first:",
+    "e2ee": "Private, end to end (only the people in it can read it)",
+    "standardHint": "Standard conversations can be searched and can carry files.",
+    "e2eeHint": "Only the browsers of the people in this conversation can read it. No files and no search, and a person added later cannot read what came before.",
+    "e2eeOff": "To start a private conversation, turn on end-to-end encryption first.",
+    "e2eeLocked": "Your encryption keys are locked on this device.",
+    "e2eeSetupLink": "Account, Security"
   },
   "friends": {
     "title": "Friends",
@@ -1022,5 +1043,75 @@
     "col_online": "Online at once",
     "col_storage": "Storage",
     "showTable": "Show every day as a table"
+  },
+  "e2ee": {
+    "title": "End-to-end encryption",
+    "statusOff": "Off",
+    "statusLocked": "Locked on this device",
+    "statusReady": "On",
+    "intro": "Private conversations that only the people in them can read: not the administrators, and not someone who controls the server.",
+    "introWhat": "Your browser makes your keys. The server keeps a copy of your private key that only your recovery key (or passphrase) can open, so you can use it on another device.",
+    "introLimits": "Private conversations carry text only (no files, no search). Calls and server channels are not end-to-end encrypted.",
+    "turnOn": "Turn on",
+    "lockWith": "Protect your key with",
+    "kindRecovery": "A recovery key (recommended)",
+    "kindPassphrase": "My own passphrase",
+    "recoveryExplain": "Write this down or keep it in a password manager. You need it on every new device and after signing out. Nobody can recover it for you, not even the administrators.",
+    "savedIt": "I saved my recovery key somewhere safe",
+    "passExplain": "At least {{n}} characters, and not the same as your password. Nobody can recover it for you.",
+    "passphrase": "Passphrase",
+    "passphraseAgain": "Passphrase again",
+    "passTooShort": "At least {{n}} characters.",
+    "passMismatch": "The two passphrases are not the same.",
+    "recoveryKey": "Recovery key",
+    "working": "Working…",
+    "setupDone": "End-to-end encryption is on. You can now start private conversations.",
+    "readyBody": "This device can read and write your private conversations. Signing out removes your key from this device; you then unlock it again with your recovery key.",
+    "yourKey": "Your key",
+    "since": "since {{date}}",
+    "notRemembered": "This browser cannot store your key (private window?). It will be locked again when you reload the page.",
+    "lock": "Remove from this device",
+    "lockDone": "Your key was removed from this device.",
+    "unlockTitle": "Unlock your private conversations",
+    "lockedHere": "Your keys are not on this device yet. Enter your recovery key (or passphrase) to read and write your private conversations here.",
+    "unlock": "Unlock",
+    "unlocked": "Unlocked. Your private conversations can be read on this device.",
+    "wrongRecoveryKey": "That recovery key does not open your keys.",
+    "wrongPassphrase": "That passphrase does not open your keys.",
+    "lost": "Lost your recovery key?",
+    "reset": "Reset keys",
+    "resetWarn": "Resetting makes new keys. You will no longer be able to read earlier private messages, and the people you talk to will see that your key changed.",
+    "resetConfirm": "Reset my keys",
+    "resetDone": "Your keys were reset.",
+    "chip": "End to end",
+    "chipTitle": "Only the people in this conversation can read it",
+    "lockedConversation": "This conversation is end-to-end encrypted. Unlock your keys on this device to read and write it.",
+    "keyChanged": "The encryption key of {{names}} changed (a reset, or a new setup). If you did not expect this, compare safety numbers before you send anything private.",
+    "keyChangedOk": "Got it",
+    "conversationNote": "Only the browsers of the people here can read this conversation. Compare safety numbers (in person or on a call) to be sure nobody is in between.",
+    "unlockToSee": "Unlock your keys to see the safety numbers",
+    "sealed": {
+      "pending": "Opening…",
+      "failed": "This message cannot be read on this device (sent before you joined, or for an older key).",
+      "locked": "Encrypted message"
+    },
+    "err": {
+      "members_not_ready": "{{names}} has no encryption keys any more, so this conversation cannot get a new key.",
+      "no_key": "This device has no key for this conversation. Reload the page; if it stays, the key may have been made for an older key of yours.",
+      "my_key_changed": "Your encryption key changed on another device. Reload the page."
+    },
+    "safety": {
+      "title": "Safety numbers",
+      "show": "Show",
+      "hide": "Hide",
+      "compare": "Compare safety numbers",
+      "label": "Safety number with {{name}}",
+      "explain": "{{name}} sees the same 60 digits for you. If they match, nobody is reading along.",
+      "mark": "They match: mark as verified",
+      "unmark": "Remove the verified mark",
+      "verified": "verified",
+      "unverified": "not verified",
+      "changed": "key changed"
+    }
   }
 }

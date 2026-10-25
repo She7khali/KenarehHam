@@ -39,7 +39,8 @@ export function ReportDialog({ subject, onClose, onDone }: { subject: ReportSubj
     setError(null);
     try {
       const body = { category, reason };
-      if (subject.type === 'message') await api.post(`/api/messages/${subject.message.id}/report`, body);
+      // end-to-end encrypted: the server cannot read the message, so the text shown here goes with the report
+      if (subject.type === 'message') await api.post(`/api/messages/${subject.message.id}/report`, subject.message.e2ee ? { ...body, content: subject.message.content } : body);
       else if (subject.type === 'user') await api.post(`/api/users/${subject.user.id}/report`, { ...body, ...(subject.serverId ? { serverId: subject.serverId } : {}) });
       else await api.post(`/api/servers/${subject.server.id}/report`, body);
       onDone();
@@ -88,6 +89,11 @@ export function ReportDialog({ subject, onClose, onDone }: { subject: ReportSubj
         <p className="muted small" style={{ margin: 0 }}>
           {who}
         </p>
+        {subject.type === 'message' && subject.message.e2ee && (
+          <p className="muted small" style={{ margin: 0 }}>
+            🔒 {t('report.e2eeNote')}
+          </p>
+        )}
         <div className="row">
           <button className="danger" disabled={busy}>
             {t('report.submit')}

@@ -54,6 +54,7 @@ export async function searchDm(
 ): Promise<{ items: SearchHit[]; hasMore: boolean; words: string[] }> {
   const access = await channelAccess(ctx, userId, channelId);
   if (!access.participantIds) throw notFound('channel_not_found');
+  if (access.channel.encryptionMode === 'e2ee') throw badRequest('e2ee_no_search', 'Search is not available in end-to-end encrypted conversations.');
   await hit(ctx.kv, `search:${userId}`, 20, 60);
   const words = searchWords(opts.q, MAX_SEARCH_WORDS);
   if (words.length === 0) throw badRequest('search_too_short', 'Search for whole words of at least 2 letters.');

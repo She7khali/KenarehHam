@@ -3,6 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useTranslation } from 'react-i18next';
 import { Permission, has } from '@kenareham/shared';
 import { api, type Channel, type Dm, type Member, type Msg, type ServerDetail, type User } from '../api';
+import type { ConversationCrypto } from '../e2ee/conversation';
+import { useDecrypted } from '../e2ee/E2eeUI';
 import { useSocket } from '../socket';
 import { Composer } from './Composer';
 import { MessageItem } from './MessageItem';
@@ -36,14 +38,21 @@ interface Props {
   banner?: ReactNode;
   jump: JumpRequest | null;
   onJumpDone: () => void;
+  /** end-to-end encrypted conversation (crypto is null while this browser's keys are locked) */
+  encrypted?: boolean;
+  crypto?: ConversationCrypto | null;
+  /** shown instead of the composer (encrypted conversation that cannot be written to from here) */
+  composerSlot?: ReactNode;
 }
 
-export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers, onSearch, onOpenThread, headExtra, banner, jump, onJumpDone }: Props) {
+export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers, onSearch, onOpenThread, headExtra, banner, jump, onJumpDone, encrypted = false, crypto = null, composerSlot }: Props) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const { socket } = useSocket();
   const feed = useChannelMessages(channel.id, me.id);
-  const { items, loading, loadingOlder, hasMore, error, dispatch, loadOlder } = feed;
+  const { loading, loadingOlder, hasMore, error, dispatch, loadOlder } = feed;
+  // encrypted conversation: the same list with each message's text opened in this browser
+  const items = useDecrypted(feed.items, crypto, encrypted);
 
   const perms = BigInt(channel.permissions);
   const flags = {
@@ -64,6 +73,7 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
     getRoot: () => listRef.current,
     onOpenThread,
     serverId,
+    crypto,
   });
 
   const names = useMemo(() => new Map(members.map((m) => [m.userId, m.nickname ?? m.displayName])), [members]);
@@ -226,6 +236,11 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
           {dm === 'dm' ? '@ ' : dm === 'group_dm' ? '👥 ' : '# '}
           {channel.name}
         </h1>
+        {encrypted && (
+          <span className="e2ee-chip" title={t('e2ee.chipTitle')}>
+            🔒 {t('e2ee.chip')}
+          </span>
+        )}
         {channel.topic && <span className="topic grow">{channel.topic}</span>}
         <span style={{ marginInlineStart: 'auto' }} className="row">
           {headExtra}
@@ -312,6 +327,7 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
         {typers.length === 2 && t('chat.typingTwo', { a: typers[0], b: typers[1] })}
         {typers.length > 2 && t('chat.typingMany')}
       </div>
+      {composerSlot ?? (
       <Composer
         channel={channel}
         serverId={serverId}
@@ -321,11 +337,13 @@ export function ChatView({ serverId, dm, channel, me, members, onMenu, onMembers
         onClearReply={() => setReplyTo(null)}
         dispatch={dispatch}
         canSend={flags.canSend}
-        canAttach={has(perms, Permission.AttachFiles) && flags.canSend}
+        canAttach={has(perms, Permission.AttachFiles) && flags.canSend && !encrypted}
         canMentionEveryone={has(perms, Permission.MentionEveryone)}
         announceTyping
         resetKey={channel.id}
+        crypto={crypto}
       />
+      )}
 
       {reporting && <ReportDialog subject={reporting} onClose={() => setReporting(null)} onDone={() => setNotice(t('chat.reportSent'))} />}
       {lightbox && (

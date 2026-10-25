@@ -7,6 +7,7 @@ import { hit } from '../security/rate-limit';
 import { channelAccess, isDmType, type ChannelAccess } from './access';
 import * as push from './push';
 import { removeBlobs } from './attachments';
+import * as e2ee from './e2ee';
 import { areFriends, dropFriendship, friendsRequired, isBlockedEitherWay, relationsOf, rowsOf, sharesServer, type Relation } from './friends';
 
 export const MAX_GROUP_MEMBERS = 10;
@@ -168,12 +169,14 @@ function changed(ctx: AppContext, ids: string[], channelId: string) {
   for (const id of ids) ctx.rt.toUser(id, 'dm.changed', { channelId });
 }
 
-function encryptionOf(value: string | undefined): 'server' {
-  // ADR-030: end-to-end encryption is chosen per conversation and arrives after v1; the column already exists.
-  if (value === 'e2ee') throw new HttpError(501, 'e2ee_not_available', 'End-to-end encrypted conversations are not available yet.');
-  if (value !== undefined && value !== 'server') throw badRequest('invalid_encryption', 'Unknown encryption mode.');
-  return 'server';
+/** ADR-030: chosen when a conversation is made, fixed for its life. */
+function encryptionOf(value: string | undefined): 'server' | 'e2ee' {
+  if (value === undefined || value === 'server') return 'server';
+  if (value === 'e2ee') return 'e2ee';
+  throw badRequest('invalid_encryption', 'Unknown encryption mode.');
 }
+
+
 
 // ---------------------------------------------------------------------------
 // create / open
@@ -181,16 +184,19 @@ function encryptionOf(value: string | undefined): 'server' {
 
 /** Find the conversation with this person, or create it. Re-opens it if you had closed it. */
 export async function openDm(ctx: AppContext, me: string, targetId: string, encryption?: string): Promise<DmDto> {
-  encryptionOf(encryption);
+  const mode = encryptionOf(encryption);
   await assertCanDm(ctx, me, targetId);
-  const key = pairKey(me, targetId);
+  // a pair of people can have one standard and one end-to-end encrypted conversation
+  const key = mode === 'e2ee' ? `e2ee:${pairKey(me, targetId)}` : pairKey(me, targetId);
   let [existing] = await ctx.db.select().from(channels).where(eq(channels.pairKey, key));
   if (!existing) {
     await hit(ctx.kv, `dm-new:${me}`, 20, 3600); // 20 new conversations / hour
     const id = newId(ctx.now());
+    if (mode === 'e2ee') await e2ee.requireReady(ctx, [me, targetId]);
     try {
       await ctx.db.transaction(async (tx) => {
-        await tx.insert(channels).values({ id, serverId: null, type: 'dm', name: '', pairKey: key, createdAt: new Date(ctx.now()) });
+        // e2ee: born without a key (the first key is bound to this id, so a browser makes it right after: epoch 0 -> 1)
+        await tx.insert(channels).values({ id, serverId: null, type: 'dm', name: '', pairKey: key, encryptionMode: mode, e2eeRotate: mode === 'e2ee', createdAt: new Date(ctx.now()) });
         await tx.insert(dmParticipants).values([
           { channelId: id, userId: me, addedBy: me },
           { channelId: id, userId: targetId, addedBy: me, hiddenAt: new Date(ctx.now()) }, // stays out of their list until the first message
@@ -207,7 +213,7 @@ export async function openDm(ctx: AppContext, me: string, targetId: string, encr
 }
 
 export async function createGroup(ctx: AppContext, me: string, input: { memberIds: string[]; name?: string; encryption?: string }): Promise<DmDto> {
-  encryptionOf(input.encryption);
+  const mode = encryptionOf(input.encryption);
   const others = [...new Set(input.memberIds)].filter((id) => id !== me);
   if (others.length < 2) throw badRequest('group_too_small', 'A group needs at least two other people.');
   if (others.length + 1 > MAX_GROUP_MEMBERS) throw badRequest('group_too_big', `A group holds at most ${MAX_GROUP_MEMBERS} people.`);
@@ -215,6 +221,7 @@ export async function createGroup(ctx: AppContext, me: string, input: { memberId
   await hit(ctx.kv, `dm-new:${me}`, 20, 3600);
   const id = newId(ctx.now());
   const name = (input.name ?? '').trim().slice(0, MAX_GROUP_NAME);
+  if (mode === 'e2ee') await e2ee.requireReady(ctx, [me, ...others]);
   await ctx.db.transaction(async (tx) => {
     await tx.insert(channels).values({
       id,
@@ -222,6 +229,8 @@ export async function createGroup(ctx: AppContext, me: string, input: { memberId
       type: 'group_dm',
       name: name ? ctx.keyring.seal(name, 'messages', `dmname:${id}`) : '',
       ownerId: me,
+      encryptionMode: mode,
+      e2eeRotate: mode === 'e2ee',
       createdAt: new Date(ctx.now()),
     });
     await tx.insert(dmParticipants).values([me, ...others].map((userId) => ({ channelId: id, userId, addedBy: me })));
@@ -257,6 +266,7 @@ export async function addToGroup(ctx: AppContext, me: string, channelId: string,
   if (ids.length + add.length > MAX_GROUP_MEMBERS) throw badRequest('group_too_big', `A group holds at most ${MAX_GROUP_MEMBERS} people.`);
   for (const id of add) await assertCanDm(ctx, me, id);
   await ctx.db.insert(dmParticipants).values(add.map((userId) => ({ channelId, userId, addedBy: me })));
+  await e2ee.needsRotation(ctx.db, channelId); // the new people must not read what was said before they came
   changed(ctx, [...ids, ...add], channelId);
   return getDm(ctx, me, channelId);
 }
@@ -271,6 +281,7 @@ async function deleteConversation(ctx: AppContext, channelId: string, notify: st
 
 async function removePerson(ctx: AppContext, channelId: string, userId: string, ids: string[], ownerId: string | null) {
   await ctx.db.delete(dmParticipants).where(and(eq(dmParticipants.channelId, channelId), eq(dmParticipants.userId, userId)));
+  await e2ee.needsRotation(ctx.db, channelId); // and the person who left must not read what comes after
   const rest = ids.filter((id) => id !== userId);
   if (rest.length === 0) return deleteConversation(ctx, channelId, [userId]);
   if (ownerId === userId) {

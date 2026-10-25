@@ -197,14 +197,19 @@ export interface Msg {
   content: string;
   createdAt: string;
   editedAt: string | null;
-  replyTo: { id: string; author: string; snippet: string; deleted: boolean } | null;
+  /** `e2ee`: the quoted message is end-to-end encrypted, the app fills in the snippet itself */
+  replyTo: { id: string; author: string; snippet: string; deleted: boolean; e2ee?: boolean } | null;
   attachments: Attachment[];
   reactions: Reaction[];
   mentions: { userIds: string[]; everyone: boolean };
   thread: { id: string; name: string; replyCount: number; lastReplyAt: string | null } | null;
+  /** end-to-end encrypted: `content` is empty, the text is in the ciphertext */
+  e2ee?: { epoch: number; ciphertext: string };
   /** client-only state for optimistic sends */
   pending?: boolean;
   failed?: boolean;
+  /** client-only: an encrypted message whose text is not shown (being opened, cannot be opened here, keys locked) */
+  sealed?: 'pending' | 'failed' | 'locked';
 }
 
 export interface SearchHit extends Msg {
@@ -249,6 +254,8 @@ export interface ReportItem {
 
 export interface MessageSnapshot {
   content: string;
+  /** end-to-end encrypted message: the text came from the reporter's app; the server could not read or check it */
+  supplied?: boolean;
   attachments: string[];
   authorName: string;
   channelName: string;

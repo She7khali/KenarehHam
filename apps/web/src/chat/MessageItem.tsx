@@ -112,6 +112,8 @@ export function MessageItem({ m, compact, meId, meUsername, authorName, knownUse
   const mine = m.author.id === meId;
   const mentionsMe = m.mentions.userIds.includes(meId) || (m.mentions.everyone && !mine);
   const settled = !m.pending && !m.failed;
+  /** an encrypted message whose text this browser does not show: nothing to copy, edit or report */
+  const opened = !m.sealed;
   const canMenu = settled && !editing;
   const openMenu = (el: HTMLElement | null) => {
     if (el) setMenu({ el });
@@ -125,11 +127,11 @@ export function MessageItem({ m, compact, meId, meUsername, authorName, knownUse
   if (flags.canSend) items.push({ key: 'reply', label: t('chat.reply'), onSelect: () => actions.onReply(m) });
   if (flags.canThread && !flags.inThread && !m.thread) items.push({ key: 'thread', label: t('chat.startThread'), onSelect: () => actions.onOpenThread(m) });
   if (m.thread && !flags.inThread) items.push({ key: 'open-thread', label: t('chat.openThread'), onSelect: () => actions.onOpenThread(m) });
-  if (mine && flags.canSend) items.push({ key: 'edit', label: t('chat.edit'), onSelect: () => actions.onStartEdit(m) });
+  if (mine && flags.canSend && opened) items.push({ key: 'edit', label: t('chat.edit'), onSelect: () => actions.onStartEdit(m) });
   if (m.content) items.push({ key: 'copy', label: t('chat.copyText'), onSelect: () => actions.onCopy(m) });
   if (mine || flags.canModerate) items.push({ key: 'delete', label: t('chat.delete'), onSelect: () => actions.onDelete(m), danger: true });
   if (!mine) {
-    items.push({ key: 'report', label: t('chat.reportMessage'), onSelect: () => actions.onReport(m), separator: true, danger: true });
+    if (opened) items.push({ key: 'report', label: t('chat.reportMessage'), onSelect: () => actions.onReport(m), separator: true, danger: true });
     items.push({ key: 'report-author', label: t('chat.reportPerson', { name: authorName }), onSelect: () => actions.onReportAuthor(m), danger: true });
   }
 
@@ -170,6 +172,8 @@ export function MessageItem({ m, compact, meId, meUsername, authorName, knownUse
         )}
         {editing ? (
           <EditBox initialValue={m.content} onCancel={actions.onCancelEdit} onSave={(v) => actions.onSaveEdit(m, v)} />
+        ) : m.sealed ? (
+          <div className="text sealed">🔒 {t(`e2ee.sealed.${m.sealed}`)}</div>
         ) : (
           m.content && (
             <div className="text" dir="auto">
@@ -245,9 +249,9 @@ export function MessageItem({ m, compact, meId, meUsername, authorName, knownUse
           )}
           {flags.canSend && <button onClick={() => actions.onReply(m)}>{t('chat.reply')}</button>}
           {flags.canThread && !flags.inThread && !m.thread && <button onClick={() => actions.onOpenThread(m)}>{t('chat.startThread')}</button>}
-          {mine && flags.canSend && <button onClick={() => actions.onStartEdit(m)}>{t('chat.edit')}</button>}
+          {mine && flags.canSend && opened && <button onClick={() => actions.onStartEdit(m)}>{t('chat.edit')}</button>}
           {(mine || flags.canModerate) && <button onClick={() => actions.onDelete(m)}>{t('chat.delete')}</button>}
-          {!mine && <button onClick={() => actions.onReport(m)}>{t('chat.report')}</button>}
+          {!mine && opened && <button onClick={() => actions.onReport(m)}>{t('chat.report')}</button>}
           <button onClick={(e) => openMenu(e.currentTarget)} aria-label={t('chat.more')} title={t('chat.more')} aria-haspopup="menu">
             ⋯
           </button>

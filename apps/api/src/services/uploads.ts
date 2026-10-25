@@ -97,6 +97,8 @@ export async function storeUpload(
   const access = await requireTextChannel(ctx, user.id, channelId);
   requirePerm(access.perms, Permission.SendMessages);
   requirePerm(access.perms, Permission.AttachFiles);
+  // the server would see the file: not offered in end-to-end encrypted conversations (ADR-084)
+  if (access.channel.encryptionMode === 'e2ee') throw badRequest('e2ee_no_files', 'Files cannot be sent in end-to-end encrypted conversations yet.');
   await hit(ctx.kv, `upload:${user.id}`, 30, 600); // 30 uploads / 10 min
 
   const [{ n: pending }] = await ctx.db.select({ n: count() }).from(attachments).where(and(eq(attachments.uploaderId, user.id), isNull(attachments.messageId)));

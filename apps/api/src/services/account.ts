@@ -7,6 +7,7 @@ import { hit } from '../security/rate-limit';
 import { verifyTotp } from '../security/totp';
 import { leaveGroup } from './dms';
 import { dropUser } from './push';
+import { forget as forgetE2ee } from './e2ee';
 import { purgeMessages } from './messages';
 import { leaveServer } from './servers';
 
@@ -91,6 +92,7 @@ export async function deleteAccount(
 
   await ctx.sessions.revokeAll(user.id); // also ends every notification device (they follow the login)
   await dropUser(ctx, user.id);
+  await forgetE2ee(ctx.db, user.id); // their end-to-end keys and wrapped conversation keys
   for (const id of friendIds) ctx.rt.toUser(id, 'friend.changed', {});
   for (const id of dmIds) {
     const others = await ctx.db.select({ id: dmParticipants.userId }).from(dmParticipants).where(and(eq(dmParticipants.channelId, id)));

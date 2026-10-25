@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, type Attachment, type Msg, type User } from '../api';
-import { useErrorText } from '../components/ui';
+import type { ConversationCrypto } from '../e2ee/conversation';
+import { useE2eeErrorText } from '../e2ee/E2eeUI';
 import type { MessageActions } from './MessageItem';
 import type { ReportSubject } from './ReportDialog';
 import { parseRich, plainText } from './rich';
@@ -16,12 +17,14 @@ interface Options {
   onOpenThread?: (threadId: string) => void;
   /** the server this list belongs to (null in direct messages): a person report keeps it for context */
   serverId: string | null;
+  /** end-to-end encrypted conversation: edits and retries are encrypted here */
+  crypto?: ConversationCrypto | null;
 }
 
 /** Everything a message list can do to a message, shared by the channel view and the thread panel. */
-export function useMessageActions({ dispatch, me, getRoot, onOpenThread, serverId }: Options) {
+export function useMessageActions({ dispatch, me, getRoot, onOpenThread, serverId, crypto }: Options) {
   const { t } = useTranslation();
-  const errText = useErrorText();
+  const errText = useE2eeErrorText();
   const [editing, setEditing] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<Msg | null>(null);
   const [reporting, setReporting] = useState<ReportSubject | null>(null);
@@ -60,7 +63,8 @@ export function useMessageActions({ dispatch, me, getRoot, onOpenThread, serverI
     onCancelEdit: () => setEditing(null),
     onSaveEdit: async (m, text) => {
       try {
-        dispatch({ type: 'update', msg: await api.patch<Msg>(`/api/messages/${m.id}`, { content: text }) });
+        const msg = crypto ? await crypto.send(text, (e2ee) => api.patch<Msg>(`/api/messages/${m.id}`, { e2ee })) : await api.patch<Msg>(`/api/messages/${m.id}`, { content: text });
+        dispatch({ type: 'update', msg });
         setEditing(null);
       } catch (e) {
         setNotice(errText(e));
@@ -97,12 +101,10 @@ export function useMessageActions({ dispatch, me, getRoot, onOpenThread, serverI
       dispatch({ type: 'remove', id: m.id });
       dispatch({ type: 'add', msg: { ...m, pending: true, failed: false } });
       try {
-        const real = await api.post<Msg>(`/api/channels/${m.channelId}/messages`, {
-          content: m.content,
-          replyToId: m.replyTo?.id ?? null,
-          threadId: m.threadId,
-          attachmentIds: m.attachments.map((a) => a.id),
-        });
+        const base = { replyToId: m.replyTo?.id ?? null, threadId: m.threadId, attachmentIds: m.attachments.map((a) => a.id) };
+        const real = crypto
+          ? await crypto.send(m.content, (e2ee) => api.post<Msg>(`/api/channels/${m.channelId}/messages`, { ...base, e2ee }))
+          : await api.post<Msg>(`/api/channels/${m.channelId}/messages`, { ...base, content: m.content });
         dispatch({ type: 'replace', tmpId: m.id, msg: real });
       } catch (e) {
         dispatch({ type: 'fail', tmpId: m.id });

@@ -468,6 +468,15 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
 .enc-choice { border: 1px solid var(--border); border-radius: 10px; padding: .5rem .8rem; margin-block: .8rem; }
 .enc-choice legend { padding-inline: .4rem; font-size: .85rem; color: var(--muted); }
 .switch.disabled { opacity: .55; }
+
+/* end-to-end encryption */
+.recovery-key { display: block; text-align: center; font-size: 1.05rem; overflow-wrap: anywhere; user-select: all; }
+.safety { border-top: 1px solid var(--border); padding-block: .6rem; }
+.safety-number { display: grid; grid-template-columns: repeat(4, auto); justify-content: center; gap: .3rem .9rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1rem; letter-spacing: .04em; padding: .6rem; background: var(--bg); border: 1px dashed var(--border-strong); border-radius: 8px; }
+.e2ee-chip { font-size: .75rem; color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--border)); border-radius: 999px; padding: .05rem .5rem; white-space: nowrap; }
+.e2ee-bar { margin: .5rem 1rem; padding: .6rem .8rem; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg-elev, var(--bg)); display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.e2ee-bar .grow { flex: 1; min-width: 12rem; }
+.msg .sealed { font-style: italic; color: var(--muted); }
 .rail-btn.dm-btn { font-size: 1.15rem; }
 
 /* Friends (M4.1) */

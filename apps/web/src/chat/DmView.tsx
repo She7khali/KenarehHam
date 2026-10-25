@@ -15,6 +15,9 @@ import { useFriends, usePeopleSearch } from './useFriends';
 import { useVoice } from '../voice/VoiceProvider';
 import { JoinButton, PeopleInRoom, VoiceStage, useRoom } from '../voice/VoiceUI';
 import { SearchPanel } from './SearchPanel';
+import { useE2ee } from '../e2ee/E2eeProvider';
+import { SafetyNumbers, UnlockModal, useConversationCrypto, useE2eeErrorText } from '../e2ee/E2eeUI';
+import type { ConversationCrypto } from '../e2ee/conversation';
 
 const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase();
 
@@ -94,9 +97,11 @@ function PeoplePicker({ exclude, picked, onChange, max }: { exclude: string[]; p
 function NewDmModal({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const errText = useErrorText();
+  const errText = useE2eeErrorText();
+  const e2ee = useE2ee();
   const [picked, setPicked] = useState<Person[]>([]);
   const [name, setName] = useState('');
+  const [encryption, setEncryption] = useState<'server' | 'e2ee'>('server');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const group = picked.length >= 2;
@@ -108,8 +113,10 @@ function NewDmModal({ onClose, onCreated }: { onClose: () => void; onCreated: (i
     setError(null);
     try {
       const dm = group
-        ? await api.post<Dm>('/api/dms', { memberIds: picked.map((p) => p.id), name: name.trim() || undefined })
-        : await api.post<Dm>('/api/dms', { userId: picked[0].id });
+        ? await api.post<Dm>('/api/dms', { memberIds: picked.map((p) => p.id), name: name.trim() || undefined, encryption })
+        : await api.post<Dm>('/api/dms', { userId: picked[0].id, encryption });
+      // end-to-end: the first key is made here, in this browser, for everybody in the conversation
+      if (dm.encryptionMode === 'e2ee') await e2ee.conversation(dm.id)?.current();
       await qc.invalidateQueries({ queryKey: ['dms'] });
       onCreated(dm.id);
       onClose();
@@ -130,13 +137,27 @@ function NewDmModal({ onClose, onCreated }: { onClose: () => void; onCreated: (i
         <fieldset className="enc-choice">
           <legend>{t('dm.encryption')}</legend>
           <label className="switch">
-            <input type="radio" name="enc" checked readOnly />
+            <input type="radio" name="enc" checked={encryption === 'server'} onChange={() => setEncryption('server')} />
             <span>{t('dm.standard')}</span>
           </label>
-          <label className="switch disabled">
-            <input type="radio" name="enc" disabled />
-            <span>{t('dm.e2eeSoon')}</span>
+          <label className={`switch${e2ee.status === 'ready' ? '' : ' disabled'}`}>
+            <input type="radio" name="enc" checked={encryption === 'e2ee'} disabled={e2ee.status !== 'ready'} onChange={() => setEncryption('e2ee')} />
+            <span>{t('dm.e2ee')}</span>
           </label>
+          <p className="muted small" style={{ margin: '.3rem 0 0' }}>
+            {encryption === 'e2ee' ? (
+              t('dm.e2eeHint')
+            ) : e2ee.status === 'ready' ? (
+              t('dm.standardHint')
+            ) : (
+              <>
+                {e2ee.status === 'locked' ? t('dm.e2eeLocked') : t('dm.e2eeOff')}{' '}
+                <Link to="/account?tab=security" className="link" onClick={onClose}>
+                  {t('dm.e2eeSetupLink')}
+                </Link>
+              </>
+            )}
+          </p>
         </fieldset>
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button className="primary" disabled={busy || picked.length === 0}>
@@ -189,7 +210,7 @@ function AddPeopleModal({ dm, onClose }: { dm: Dm; onClose: () => void }) {
 // details panel: people, group management, blocking
 // ---------------------------------------------------------------------------
 
-function InfoPanel({ dm, meId, open, hidden, onClosed }: { dm: Dm; meId: string; open: boolean; hidden: boolean; onClosed: () => void }) {
+function InfoPanel({ dm, meId, open, hidden, onClosed, crypto }: { dm: Dm; meId: string; open: boolean; hidden: boolean; onClosed: () => void; crypto: ConversationCrypto | null }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const errText = useErrorText();
@@ -307,9 +328,13 @@ function InfoPanel({ dm, meId, open, hidden, onClosed }: { dm: Dm; meId: string;
           </>
         )}
       </div>
-      <p className="muted small" style={{ marginBlockStart: '1rem' }}>
-        🔒 {t('dm.encryptionServer')}
-      </p>
+      {dm.encryptionMode === 'e2ee' ? (
+        <SafetyNumbers dm={dm} meId={meId} crypto={crypto} />
+      ) : (
+        <p className="muted small" style={{ marginBlockStart: '1rem' }}>
+          🔒 {t('dm.encryptionServer')}
+        </p>
+      )}
       {adding && <AddPeopleModal dm={dm} onClose={() => setAdding(false)} />}
       {reported && <Alert kind="ok">{t('chat.reportSent')}</Alert>}
       {reporting && <ReportDialog subject={reporting} onClose={() => setReporting(null)} onDone={() => setReported(true)} />}
@@ -337,6 +362,7 @@ export function DmView({ mode }: { mode?: 'friends' } = {}) {
   const [infoOpen, setInfoOpen] = useState(false);
   const [panel, setPanel] = useState<null | 'search'>(null);
   const [jump, setJump] = useState<JumpRequest | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
   const noop = useRef(() => {}).current;
 
   const dms = dmsQ.data?.dms ?? [];
@@ -347,6 +373,9 @@ export function DmView({ mode }: { mode?: 'friends' } = {}) {
     retry: false,
   });
   const active = detailQ.data;
+  const enc = useConversationCrypto(active, user?.id);
+  const e2eeErr = useE2eeErrorText();
+  const namesOf = (ids: string[]) => ids.map((id) => active?.participants.find((p) => p.id === id)?.displayName ?? '…').join(', ');
 
   // listen to the open conversation (the server only lets participants in)
   useEffect(() => {
@@ -438,7 +467,7 @@ export function DmView({ mode }: { mode?: 'friends' } = {}) {
               setPanel(null);
               setInfoOpen((v) => !v);
             }}
-            onSearch={() => setPanel((p) => (p === 'search' ? null : 'search'))}
+            onSearch={enc.encrypted ? undefined : () => setPanel((p) => (p === 'search' ? null : 'search'))}
             onOpenThread={noop}
             headExtra={
               voice.enabled ? (
@@ -449,7 +478,17 @@ export function DmView({ mode }: { mode?: 'friends' } = {}) {
               ) : null
             }
             banner={
-              voice.current?.channelId === active.id ? (
+              enc.changed.length > 0 ? (
+                <div className="e2ee-bar" role="alert">
+                  <span className="grow">⚠ {t('e2ee.keyChanged', { names: namesOf(enc.changed) })}</span>
+                  <button className="small" onClick={() => setInfoOpen(true)}>
+                    {t('e2ee.safety.compare')}
+                  </button>
+                  <button className="small" onClick={() => enc.changed.forEach(enc.accept)}>
+                    {t('e2ee.keyChangedOk')}
+                  </button>
+                </div>
+              ) : voice.current?.channelId === active.id ? (
                 <VoiceStage channelId={active.id} compact />
               ) : (call.data?.participants.length ?? 0) > 0 ? (
                 <div className="call-banner">
@@ -460,6 +499,29 @@ export function DmView({ mode }: { mode?: 'friends' } = {}) {
             }
             jump={jump && jump.messageId ? jump : null}
             onJumpDone={() => setJump(null)}
+            encrypted={enc.encrypted}
+            crypto={enc.crypto}
+            composerSlot={
+              enc.encrypted && !enc.crypto ? (
+                <div className="e2ee-bar" role="status">
+                  <span className="grow">🔒 {enc.status === 'loading' ? t('common.loading') : t('e2ee.lockedConversation')}</span>
+                  {enc.status === 'locked' && (
+                    <button className="primary small" onClick={() => setUnlocking(true)}>
+                      {t('e2ee.unlock')}
+                    </button>
+                  )}
+                  {enc.status === 'off' && (
+                    <Link className="btn small" to="/account?tab=security">
+                      {t('dm.e2eeSetupLink')}
+                    </Link>
+                  )}
+                </div>
+              ) : enc.problem ? (
+                <div className="e2ee-bar" role="alert">
+                  <span className="grow">⚠ {e2eeErr(enc.problem, namesOf)}</span>
+                </div>
+              ) : undefined
+            }
           />
         ) : (
           <div className="empty">
@@ -483,7 +545,8 @@ export function DmView({ mode }: { mode?: 'friends' } = {}) {
           onJump={(hit: SearchHit) => setJump({ messageId: hit.id, nonce: Date.now() })}
         />
       )}
-      {mode !== 'friends' && active && <InfoPanel dm={active} meId={user.id} open={infoOpen} hidden={panel === 'search'} onClosed={() => nav('/dm', { replace: true })} />}
+      {mode !== 'friends' && active && <InfoPanel dm={active} meId={user.id} open={infoOpen} hidden={panel === 'search'} onClosed={() => nav('/dm', { replace: true })} crypto={enc.crypto} />}
+      {unlocking && <UnlockModal onClose={() => setUnlocking(false)} />}
 
       {creating && (
         <NewDmModal

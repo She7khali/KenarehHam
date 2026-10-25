@@ -46,6 +46,7 @@ export function ReportedContent({ r }: { r: ReportDetail }) {
             <strong>{s.authorName}</strong> <span className="muted ltr">@{r.author.username}</span>
           </div>
           <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', marginTop: '.4rem' }}>{s.content || '—'}</div>
+          {s.supplied && <p className="small muted" style={{ margin: '.5rem 0 0' }}>🔒 {t('admin.reports.supplied')}</p>}
           {s.attachments.length > 0 && (
             <div className="small muted" style={{ marginTop: '.5rem' }}>
               📎 {s.attachments.join(', ')}

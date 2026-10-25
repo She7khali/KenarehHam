@@ -1,4 +1,4 @@
-# HTTP API reference (v1.3.0)
+# HTTP API reference (v1.4.0)
 
 Base path `/api`. JSON in, JSON out. Errors: `{ "error": { "code": "snake_case", "message": "...", "issues"?: [{path,message}] } }`.
 Authentication: session cookie (`__Host-kn_session` over HTTPS, `kn_session` in dev), `HttpOnly; Secure; SameSite=Strict`.
@@ -32,6 +32,9 @@ Source of truth: `apps/api/src/http/routes-*.ts`. Update this file when routes c
 | DELETE | `/auth/sessions/:sid` | own sessions only (404 otherwise) |
 | POST | `/auth/password` | `{currentPassword,newPassword}`; revokes other sessions; 204 |
 | PATCH | `/auth/profile` | `{displayName?, locale?: "en"|"fa"}` -> `{user}` |
+| GET | `/me/e2ee` | `{identity: {publicKey, keyVersion, backup, createdAt} | null}`: my end-to-end public key and the locked backup of my private key |
+| POST | `/me/e2ee` | first setup `{publicKey (base64, 65-byte P-256 point), backup: {v:1, kdf:"PBKDF2-SHA256", iterations 310000..5000000, salt, iv, ciphertext, kind:"recovery-key"|"passphrase"}}` -> 201 `{identity}`; 409 `e2ee_already_set_up`; 400 `e2ee_bad_key` / `e2ee_bad_backup`; audited `e2ee.setup` |
+| POST | `/me/e2ee/reset` | `{password, publicKey, backup}`: new keys (lost recovery key); 401 wrong password (rate limited with the other re-authentications); raises `keyVersion`, marks every encrypted conversation of mine for a new key, emits `e2ee.changed`; audited `e2ee.reset` |
 | POST | `/auth/2fa/setup` | `{password}` -> `{secret, otpauthUrl}` (pending 10 min) |
 | POST | `/auth/2fa/enable` | `{code}` -> `{recoveryCodes:[8]}` (shown once) |
 | POST | `/auth/2fa/disable` | `{password, code}`; 204 |
@@ -69,8 +72,8 @@ Non-members get 404 for everything below; `403 server_suspended` while a server 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/channels/:id/messages?before&limit<=100` | needs ViewChannel + ReadHistory; newest first `{items,hasMore}` |
-| POST | `/channels/:id/messages` | `{content?, replyToId?, threadId?, attachmentIds?}`; content up to 4000 chars (needs content or an attachment; the route accepts a larger body and the service rejects it with `message_too_long`); SendMessages (+AttachFiles, MentionEveryone as needed); 10 / 10 s per user |
-| PATCH | `/messages/:id` | author only |
+| POST | `/channels/:id/messages` | `{content?, e2ee?: {epoch, ciphertext}, replyToId?, threadId?, attachmentIds?}`; in an end-to-end encrypted conversation only `e2ee` (400 `e2ee_required` with content, `e2ee_no_files`, `e2ee_bad_message`; 409 `e2ee_rotate_needed` while a new key is due, `e2ee_epoch_moved` for an old key); elsewhere `e2ee` is 400 `not_e2ee`. Encrypted messages come back with `content: ""` and `e2ee`, a reply quote of one with `snippet: ""` and `e2ee: true`; content up to 4000 chars (needs content or an attachment; the route accepts a larger body and the service rejects it with `message_too_long`); SendMessages (+AttachFiles, MentionEveryone as needed); 10 / 10 s per user |
+| PATCH | `/messages/:id` | author only; `{content}` or, in an end-to-end encrypted conversation, `{e2ee}` (same rules as sending) |
 | DELETE | `/messages/:id` | author, or ManageMessages; hard delete |
 | POST | `/channels/:id/read` | `{messageId}`; never moves backwards; clears the channel's mention count |
 | PUT / DELETE | `/messages/:id/reactions/:emoji` | add/remove own reaction; max 20 distinct emoji per message; rate limited |
@@ -80,7 +83,7 @@ Non-members get 404 for everything below; `403 server_suspended` while a server 
 | POST | `/channels/:id/attachments` | multipart `file`; sniffed, scanned if required, re-encoded if image; max `uploadMaxMb` (platform, default 25); 10 pending per user; returns the attachment (attach it via `attachmentIds`) |
 | GET | `/attachments/:id`, `/attachments/:id/thumb` | permission-checked download / thumbnail |
 | DELETE | `/attachments/:id` | uploader discards an unattached upload |
-| POST | `/messages/:id/report` | `{category, reason?}` (category: `spam harassment hate sexual violence impersonation illegal other`, default `other`; reason max 300); 201; 5/hour per user; one report per (message, reporter); not your own message |
+| POST | `/messages/:id/report` | `{category, reason?, content?}` (`content`, max 4000: for an end-to-end encrypted message the text the reporter's app shows, required there (400 `e2ee_report_needs_text`), stored with `supplied: true`) (category: `spam harassment hate sexual violence impersonation illegal other`, default `other`; reason max 300); 201; 5/hour per user; one report per (message, reporter); not your own message |
 | POST | `/users/:id/report` | `{category, reason?, serverId?}`; report a **person**: only someone you share a server or a conversation with, or a friend (everybody else: 404 `user_not_found`, the same as an unknown id); not yourself (400 `cannot_report_self`); `serverId` is kept for context only when both of you are in it; one open report per person (409 `already_reported_user`, possible again once handled); 5/hour. Only the names are copied (sealed), no messages. Goes to platform administrators only |
 | POST | `/servers/:id/report` | `{category, reason?}`; report a **server** you are a member of (404 otherwise); not your own (400 `cannot_report_own_server`); one open report each (409 `already_reported_server`); 3/hour. Goes to platform administrators only, never to the server's moderators |
 | GET | `/me/reports?before&limit` | my reports: `{items:[{id,target,category,reason,status,createdAt,resolvedAt,person,username,serverName,place,channelName}], nextCursor}`; status `open|dismissed|actioned|withdrawn`; never the moderator's note, who handled it, or the reported text |
@@ -94,13 +97,16 @@ A conversation is also a channel: message, reaction, attachment, read and report
 |---|---|---|
 | GET | `/dms` | `{dms:[Dm]}` open conversations, latest activity first. Dm: `{id, type:"dm"|"group_dm", name (group only), encryptionMode, ownerId, participants:[{id,username,displayName}], lastMessageId, lastReadId, unread (cap 99), createdAt}` |
 | GET | `/dms/:id` | one conversation (also when you closed it) |
-| POST | `/dms` | 1:1: `{userId}` finds or creates, re-opens for you; group: `{memberIds:[2..9], name?}`; optional `encryption` ("server"; "e2ee" -> 501 `e2ee_not_available`). 201. Errors: 403 `dm_unavailable` (same for every reason, including "not friends" when `dmRequiresFriends` is on), 400 `dm_self`, `group_too_small`, `group_too_big`. 20 new conversations / hour |
+| POST | `/dms` | 1:1: `{userId}` finds or creates, re-opens for you; group: `{memberIds:[2..9], name?}`; optional `encryption` ("server" default, or "e2ee": everybody must have set up keys, else 409 `e2ee_not_ready`; an e2ee 1:1 is a separate conversation from the standard one; it is born with epoch 0 and needs its first key from `/dms/:id/e2ee/rotate`). 201. Errors: 403 `dm_unavailable` (same for every reason, including "not friends" when `dmRequiresFriends` is on), 400 `dm_self`, `group_too_small`, `group_too_big`. 20 new conversations / hour |
 | PATCH | `/dms/:id` | `{name}` group owner only (403 `not_group_owner`) |
 | POST | `/dms/:id/participants` | `{memberIds}` group owner only; each must be messageable by you; max 10 people |
 | DELETE | `/dms/:id/participants/:userId` | group owner removes someone (400 `use_leave` for yourself); they stop receiving messages at once |
 | POST | `/dms/:id/leave` | group only (400 `not_a_group` for 1:1); last person leaving deletes it |
 | POST | `/dms/:id/hide` | close for yourself only; a new message brings it back |
-| GET | `/dms/:id/search?q&before&limit` | whole-word search in that conversation |
+| GET | `/dms/:id/search?q&before&limit` | whole-word search in that conversation (400 `e2ee_no_search` in an encrypted one) |
+| GET | `/dms/:id/e2ee` | encrypted conversation only (400 `not_e2ee`): `{epoch, rotationNeeded, keys:[my wrapped keys {epoch, wrapped, wrapperId, wrapperPublicKey, recipientKeyVersion}], members:[{userId, publicKey|null, keyVersion|null}]}` |
+| POST | `/dms/:id/e2ee/rotate` | `{epoch: current+1, keys:[{recipientId, recipientKeyVersion, wrapped}]}`, one per current person and for their current key: 400 `e2ee_keys_incomplete` / `e2ee_bad_key`, 409 `e2ee_keys_outdated`, `e2ee_not_ready`, `e2ee_epoch_moved` (someone else was first; atomic); 30 / 10 min; emits `e2ee.changed` |
+| GET | `/e2ee/keys?ids=a,b` | public keys `{keys:[{userId, publicKey, keyVersion}]}` of up to 20 people you share a server or conversation with or are friends with (others are left out) |
 | GET | `/friends` | `{friends, incoming, outgoing: [{id,username,displayName}], dmRequiresFriends}`; incoming = people who asked you, outgoing = people you asked |
 | POST | `/friends/requests` | `{userId}` -> 201 `{status:"pending"|"friends"}`. Needs a shared server and no block; asking someone who already asked you accepts; idempotent. 403 `friend_unavailable` (same for every reason), 400 `friend_self`; 20 / hour |
 | POST | `/friends/requests/:id/accept` | accept the request from user :id; 204, 400 `no_request` |
@@ -151,7 +157,7 @@ Push payloads (encrypted for the browser) are `{kind, title:"Kenareham", body, u
 ### Realtime (Socket.IO, path `/socket.io`, same session cookie, Origin must match)
 
 Client -> server: `visibility {visible}` (is the tab in front; push notifications are skipped while it is), `channel.subscribe {channelId}` (ack `{ok}`), `channel.unsubscribe {channelId}`, `typing {channelId}` (max 1 per 2 s; needs SendMessages).
-Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId,threadId?}`, `reaction.update {messageId,channelId,emoji,userId,added}`, `mention` (to the mentioned user), `report.new {id,serverId}` and `report.resolved {id}` (to admins only), `dm.activity {channelId,messageId,authorId}` (to every participant of a conversation that got a message, subscribed or not), `dm.changed {channelId}` (conversation created, renamed, people changed), `friend.changed {}` (a request or friendship involving you changed), `voice.changed {channelId}` (to the server room: someone joined, left or changed state in that voice channel; re-read `/servers/:id/voice`), `call.changed {channelId}` and `call.incoming {channelId, from:{id,displayName,username}}` (to the participants of a conversation), `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
+Server -> client: `message.new|update` (message DTO), `message.delete {id,channelId,threadId?}`, `reaction.update {messageId,channelId,emoji,userId,added}`, `mention` (to the mentioned user), `report.new {id,serverId}` and `report.resolved {id}` (to admins only), `dm.activity {channelId,messageId,authorId}` (to every participant of a conversation that got a message, subscribed or not), `dm.changed {channelId}` (conversation created, renamed, people changed), `e2ee.changed {channelId}` (to the conversation's room: a new key was made or someone's key was reset), `friend.changed {}` (a request or friendship involving you changed), `voice.changed {channelId}` (to the server room: someone joined, left or changed state in that voice channel; re-read `/servers/:id/voice`), `call.changed {channelId}` and `call.incoming {channelId, from:{id,displayName,username}}` (to the participants of a conversation), `typing {channelId,userId}`, `presence {userId,online}`, `server.changed {serverId,what}` (what = server|channels|roles|members), `servers.changed` (my server list changed), `channel.unsubscribed {channelId}`.
 More than 40 client events per 10 s disconnects the socket.
 
 ## Admin (role `admin` or `owner`; otherwise 401/403)
