@@ -5,7 +5,8 @@ Newest first. Current version: **1.3.0**.
 
 ## [Unreleased]
 
-Nothing yet.
+- [Light] Fixed: the sign-in, registration, password-reset and setup pages had no `main` landmark, so screen-reader users could not jump to the form (found by a check of every screen after 1.3.0; the signed-in screens were already fine) (files: `apps/web/src/pages/AuthPages.tsx`).
+- [Light] Changed: the `kenareham-preview` entry in `.claude/launch.json` listens on 127.0.0.1 (it was IPv6-only, like the dev server before).
 
 ## [1.3.0] - 2026-10-25
 

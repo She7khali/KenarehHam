@@ -10,7 +10,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle?: st
   const { t } = useTranslation();
   const { config } = useAuth();
   return (
-    <div className="center-page">
+    <main className="center-page">
       <Brand />
       <div className="card auth-card">
         <h1>{title}</h1>
@@ -19,7 +19,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle?: st
       </div>
       {config?.brand.welcome ? <p className="welcome-text">{config.brand.welcome}</p> : <p className="muted small">{t('common.tagline')}</p>}
       <Prefs />
-    </div>
+    </main>
   );
 }
 
