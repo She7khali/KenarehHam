@@ -893,7 +893,34 @@
     "deviceBusy": "Another program is using that device. Close it (or pick another device) and try again.",
     "reconnecting": "Reconnecting",
     "signalWeak": "Weak connection",
-    "signalLost": "Connection lost"
+    "signalLost": "Connection lost",
+    "fullscreen": "Full screen: {{name}}",
+    "shareStop": "Stop sharing",
+    "shareTitle": "Share your screen",
+    "shareFor": "What are you sharing?",
+    "sharePreset": {
+      "movie": "A movie or video",
+      "smooth": "A game or fast motion",
+      "text": "Text, slides or code",
+      "custom": "Choose resolution and frame rate"
+    },
+    "shareSpec": "{{res}}, {{fps}} fps",
+    "shareRes": {
+      "720": "720p",
+      "1080": "1080p",
+      "1440": "1440p",
+      "max": "As sharp as the screen (up to 4K)"
+    },
+    "shareResolution": "Resolution",
+    "shareFps": "Frame rate",
+    "fps": "{{n}} frames per second",
+    "shareOptimize": "When the connection is tight, keep",
+    "shareMotion": "smooth motion",
+    "shareDetail": "sharp detail",
+    "shareAudio": "Share the sound too",
+    "shareAudioHint": "In the browser's window, pick a tab or the entire screen and tick its \"Share audio\" box. Browsers do not offer the sound of a single app window.",
+    "shareBandwidth": "Your upload: up to about {{mbps}} Mbit/s. Everyone watching downloads about the same from the server; people on a weak connection get a smaller picture automatically.",
+    "shareStart": "Choose what to share"
   },
   "notify": {
     "title": "Notifications on this device",

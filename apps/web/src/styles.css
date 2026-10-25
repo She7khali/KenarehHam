@@ -524,6 +524,9 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
 .voice-tile video.mirror { transform: scaleX(-1); }
 .voice-avatar { width: 4rem; height: 4rem; border-radius: 50%; background: var(--gold-gradient); color: var(--accent-text); display: flex; align-items: center; justify-content: center; font-family: var(--font-heading, inherit); font-size: 1.6rem; font-weight: 700; }
 .voice-name { position: absolute; inset-inline-start: .5rem; bottom: .4rem; padding: .1rem .5rem; border-radius: 8px; background: rgba(0, 0, 0, .65); font-size: .8rem; max-width: calc(100% - 1rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-tile-full { position: absolute; inset-block-start: .3rem; inset-inline-start: .3rem; background: rgba(0, 0, 0, .55); opacity: .85; }
+.voice-tile:fullscreen { border: 0; border-radius: 0; background: #000; }
+.voice-tile:fullscreen video { object-fit: contain; }
 .voice-tile-menu { position: absolute; inset-block-start: .3rem; inset-inline-end: .3rem; background: rgba(0, 0, 0, .55); }
 .voice-people { list-style: none; margin: 0 0 .3rem; padding: 0 0 0 1.6rem; display: flex; flex-direction: column; gap: .15rem; font-size: .85rem; color: var(--muted); }
 [dir="rtl"] .voice-people { padding: 0 1.6rem 0 0; }

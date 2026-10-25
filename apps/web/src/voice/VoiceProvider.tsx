@@ -5,7 +5,7 @@ import type { LocalTrackPublication, Participant, RemoteTrackPublication, Room, 
 import { api, ApiError } from '../api';
 import { useErrorText } from '../components/ui';
 import { reportProblem } from '../diagnostics';
-import { captureEnv, signalOf, smallCapture, type Signal } from './callTuning';
+import { captureEnv, normalizeShare, shareOptions, signalOf, smallCapture, type ShareSettings, type Signal } from './callTuning';
 
 type LiveKit = typeof import('livekit-client');
 
@@ -73,7 +73,10 @@ interface VoiceApi {
   toggleMute: () => void;
   toggleDeafen: () => void;
   toggleCamera: () => void;
-  toggleScreen: () => void;
+  /** stop sharing, or start with these settings (resolution, frame rate, sound) */
+  toggleScreen: (settings?: ShareSettings) => void;
+  /** the screen-share settings used last time (remembered in this browser) */
+  shareSettings: ShareSettings;
   startAudio: () => void;
   refreshDevices: () => Promise<void>;
   chooseDevice: (kind: DeviceKind, deviceId: string) => Promise<void>;
@@ -103,6 +106,15 @@ const HEARTBEAT_MS = 20_000;
 /** How long we wait for the media connection (UDP) before giving up; blocked ports show up as exactly this. */
 const CONNECT_TIMEOUT_MS = 25_000;
 const DEVICE_KEY = 'kn-voice-devices';
+const SHARE_KEY = 'kn-screen-share';
+
+function savedShare(): ShareSettings {
+  try {
+    return normalizeShare(JSON.parse(localStorage.getItem(SHARE_KEY) ?? 'null'));
+  } catch {
+    return normalizeShare(null);
+  }
+}
 
 /** The call library (about 560 kB) is loaded on demand; this starts that early, e.g. when a Join button is pointed at. */
 let lkLoading: Promise<LiveKit> | null = null;
@@ -151,10 +163,11 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
   const [needsAudioStart, setNeedsAudioStart] = useState(false);
   const [devices, setDevices] = useState(empty);
   const [selected, setSelected] = useState<Record<DeviceKind, string>>(savedDevices);
+  const [shareSettings, setShareSettings] = useState<ShareSettings>(savedShare);
 
   // the latest values, for timers and event handlers that must not capture stale state
-  const live = useRef({ current, muted, deafened, camera, screen, selected });
-  live.current = { current, muted, deafened, camera, screen, selected };
+  const live = useRef({ current, muted, deafened, camera, screen, selected, shareSettings });
+  live.current = { current, muted, deafened, camera, screen, selected, shareSettings };
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);
 
@@ -442,12 +455,23 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
       });
   }, [bump, t]);
 
-  const toggleScreen = useCallback(() => {
+  const toggleScreen = useCallback((settings?: ShareSettings) => {
     const room = roomRef.current;
     if (!room || !canVideoRef.current) return;
     const next = !live.current.screen;
-    room.localParticipant
-      .setScreenShareEnabled(next, next ? { audio: true } : undefined)
+    let start: Promise<unknown>;
+    if (next) {
+      const s = normalizeShare(settings ?? live.current.shareSettings);
+      setShareSettings(s);
+      try {
+        localStorage.setItem(SHARE_KEY, JSON.stringify(s));
+      } catch {
+        /* private mode: fine */
+      }
+      const o = shareOptions(s);
+      start = room.localParticipant.setScreenShareEnabled(true, o.capture, o.publish);
+    } else start = room.localParticipant.setScreenShareEnabled(false);
+    start
       .then(() => {
         setScreen(next);
         bump();
@@ -580,6 +604,7 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
       toggleDeafen,
       toggleCamera,
       toggleScreen,
+      shareSettings,
       startAudio,
       refreshDevices,
       chooseDevice,
@@ -589,7 +614,7 @@ export function VoiceProvider({ children, enabled }: { children: ReactNode; enab
       },
       syncServerMute,
     }),
-    [enabled, status, reconnecting, error, notice, current, tiles, muted, deafened, camera, screen, canSpeak, canVideo, serverMuted, needsAudioStart, devices, selected, join, leave, toggleMute, toggleDeafen, toggleCamera, toggleScreen, startAudio, refreshDevices, chooseDevice, syncServerMute],
+    [enabled, status, reconnecting, error, notice, current, tiles, muted, deafened, camera, screen, canSpeak, canVideo, serverMuted, needsAudioStart, devices, selected, join, leave, toggleMute, toggleDeafen, toggleCamera, toggleScreen, shareSettings, startAudio, refreshDevices, chooseDevice, syncServerMute],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

@@ -19,6 +19,87 @@ export function smallCapture(env: { coarsePointer: boolean; width: number }): bo
   return env.coarsePointer || env.width < 700;
 }
 
+// ---------------------------------------------------------------------------
+// screen sharing: resolution, frame rate, what it is optimized for, sound
+// ---------------------------------------------------------------------------
+
+export const SHARE_RESOLUTIONS = ['720', '1080', '1440', 'max'] as const;
+export const SHARE_FRAMERATES = [5, 15, 24, 30, 60] as const;
+export type ShareResolution = (typeof SHARE_RESOLUTIONS)[number];
+export type SharePreset = 'movie' | 'smooth' | 'text' | 'custom';
+
+export interface ShareSettings {
+  preset: SharePreset;
+  resolution: ShareResolution;
+  fps: number;
+  /** motion: keep the frame rate when the network is tight (films, games); detail: keep it sharp (text, slides) */
+  optimize: 'motion' | 'detail';
+  audio: boolean;
+}
+
+export const SHARE_PRESETS: Record<Exclude<SharePreset, 'custom'>, Omit<ShareSettings, 'preset' | 'audio'>> = {
+  movie: { resolution: '1080', fps: 30, optimize: 'motion' },
+  smooth: { resolution: '1080', fps: 60, optimize: 'motion' },
+  text: { resolution: '1080', fps: 15, optimize: 'detail' },
+};
+
+export const DEFAULT_SHARE: ShareSettings = { preset: 'movie', ...SHARE_PRESETS.movie, audio: true };
+
+const SIZE: Record<ShareResolution, { width: number; height: number }> = {
+  '720': { width: 1280, height: 720 },
+  '1080': { width: 1920, height: 1080 },
+  '1440': { width: 2560, height: 1440 },
+  max: { width: 3840, height: 2160 }, // "as sharp as the screen", up to 4K (the browser never scales up)
+};
+
+const MIN_BPS = 800_000;
+const MAX_BPS = 12_000_000;
+
+/** Upload bitrate for a picture size and frame rate (about 0.08 bit per pixel per frame, 5 Mbit/s for 1080p at 30). */
+export function shareBitrate(resolution: ShareResolution, fps: number): number {
+  const { width, height } = SIZE[resolution];
+  return Math.round(Math.min(MAX_BPS, Math.max(MIN_BPS, width * height * fps * 0.08)));
+}
+
+/** Settings read back from storage: anything unknown falls back to the default, so a bad value never breaks sharing. */
+export function normalizeShare(v: unknown): ShareSettings {
+  const o = (v && typeof v === 'object' ? v : {}) as Partial<ShareSettings>;
+  const preset: SharePreset = o.preset === 'movie' || o.preset === 'smooth' || o.preset === 'text' || o.preset === 'custom' ? o.preset : DEFAULT_SHARE.preset;
+  const audio = typeof o.audio === 'boolean' ? o.audio : DEFAULT_SHARE.audio;
+  if (preset !== 'custom') return { preset, ...SHARE_PRESETS[preset], audio };
+  return {
+    preset,
+    resolution: SHARE_RESOLUTIONS.includes(o.resolution as ShareResolution) ? (o.resolution as ShareResolution) : DEFAULT_SHARE.resolution,
+    fps: SHARE_FRAMERATES.includes(o.fps as (typeof SHARE_FRAMERATES)[number]) ? (o.fps as number) : DEFAULT_SHARE.fps,
+    optimize: o.optimize === 'detail' ? 'detail' : 'motion',
+    audio,
+  };
+}
+
+/** What LiveKit gets: capture options for getDisplayMedia and publish options for the video and its sound. */
+export function shareOptions(s: ShareSettings) {
+  const { width, height } = SIZE[s.resolution];
+  const maxBitrate = shareBitrate(s.resolution, s.fps);
+  return {
+    capture: {
+      resolution: { width, height, frameRate: s.fps },
+      contentHint: s.optimize === 'motion' ? ('motion' as const) : ('detail' as const),
+      // film sound as it is: no echo cancellation, noise suppression or level changes, in stereo
+      audio: s.audio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 } : false,
+      systemAudio: s.audio ? ('include' as const) : ('exclude' as const),
+    },
+    publish: {
+      screenShareEncoding: { maxBitrate, maxFramerate: s.fps },
+      degradationPreference: s.optimize === 'motion' ? ('maintain-framerate' as const) : ('maintain-resolution' as const),
+      // the sound of the share: high-quality stereo music, nothing skipped
+      audioPreset: { maxBitrate: 128_000 },
+      forceStereo: true,
+      dtx: false,
+      red: false,
+    },
+  };
+}
+
 export function captureEnv(): { coarsePointer: boolean; width: number } {
   if (typeof window === 'undefined') return { coarsePointer: false, width: 1280 };
   let coarse = false;

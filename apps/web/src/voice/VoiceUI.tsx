@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { Track } from 'livekit-client';
 import { api } from '../api';
 import { Alert, Modal, useErrorText } from '../components/ui';
 import { useSocket } from '../socket';
+import { SHARE_FRAMERATES, SHARE_PRESETS, SHARE_RESOLUTIONS, normalizeShare, shareBitrate, type SharePreset, type ShareSettings } from './callTuning';
 import { preloadVoice, useVoice, type DeviceKind, type Tile, type VoiceTarget } from './VoiceProvider';
 
 /** Start loading the call library when a call looks likely (pointing at Join, opening a voice channel, ringing). */
@@ -81,9 +82,17 @@ function TrackVideo({ track, mirror }: { track: Track; mirror?: boolean }) {
 
 function TileView({ tile, extra, onMenu }: { tile: Tile; extra?: RoomPerson; onMenu?: () => void }) {
   const { t } = useTranslation();
+  const ref = useRef<HTMLDivElement>(null);
   const video = tile.screen ?? tile.camera;
+  // full screen also makes LiveKit send the sharpest layer (it picks the layer by the size the video is shown at)
+  const fullscreen = () => {
+    const el = ref.current;
+    if (!el) return;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    else void el.requestFullscreen?.().catch(() => {});
+  };
   return (
-    <div className={`voice-tile${tile.speaking ? ' speaking' : ''}${tile.screen ? ' screen' : ''}`}>
+    <div ref={ref} className={`voice-tile${tile.speaking ? ' speaking' : ''}${tile.screen ? ' screen' : ''}`} onDoubleClick={video ? fullscreen : undefined}>
       {video ? (
         <TrackVideo track={video} mirror={tile.isLocal && !tile.screen} />
       ) : (
@@ -103,6 +112,11 @@ function TileView({ tile, extra, onMenu }: { tile: Tile; extra?: RoomPerson; onM
         {tile.name}
         {tile.isLocal && <span className="muted"> ({t('voice.you')})</span>}
       </div>
+      {video && (
+        <button className="voice-tile-full small ghost" onClick={fullscreen} aria-label={t('voice.fullscreen', { name: tile.name })} title={t('voice.fullscreen', { name: tile.name })}>
+          ⛶
+        </button>
+      )}
       {onMenu && (
         <button className="voice-tile-menu small ghost" onClick={onMenu} aria-label={t('voice.moderate', { name: tile.name })} title={t('voice.moderate', { name: tile.name })}>
           ⋯
@@ -116,9 +130,84 @@ function TileView({ tile, extra, onMenu }: { tile: Tile; extra?: RoomPerson; onM
 // controls
 // ---------------------------------------------------------------------------
 
+/** Before sharing: what it is for (a movie, a game, slides) or exact resolution and frame rate, and whether to send its sound. */
+export function ShareModal({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const v = useVoice();
+  const [s, setS] = useState<ShareSettings>(v.shareSettings);
+  const pick = (preset: SharePreset) => setS((cur) => (preset === 'custom' ? { ...cur, preset } : { preset, ...SHARE_PRESETS[preset], audio: cur.audio }));
+  const mbps = (shareBitrate(s.resolution, s.fps) / 1_000_000).toFixed(1);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    onClose();
+    v.toggleScreen(normalizeShare(s));
+  };
+  return (
+    <Modal title={t('voice.shareTitle')} onClose={onClose}>
+      <form onSubmit={submit} className="stack">
+        <fieldset className="enc-choice">
+          <legend>{t('voice.shareFor')}</legend>
+          {(['movie', 'smooth', 'text', 'custom'] as const).map((p) => (
+            <label key={p} className="switch">
+              <input type="radio" name="share-preset" checked={s.preset === p} onChange={() => pick(p)} />
+              <span>
+                {t(`voice.sharePreset.${p}`)}
+                {p !== 'custom' && <span className="muted small"> · {t('voice.shareSpec', { res: t(`voice.shareRes.${SHARE_PRESETS[p].resolution}`), fps: SHARE_PRESETS[p].fps })}</span>}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {s.preset === 'custom' && (
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <label className="field">
+              <span>{t('voice.shareResolution')}</span>
+              <select value={s.resolution} onChange={(e) => setS({ ...s, resolution: e.target.value as ShareSettings['resolution'] })}>
+                {SHARE_RESOLUTIONS.map((r) => (
+                  <option key={r} value={r}>
+                    {t(`voice.shareRes.${r}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>{t('voice.shareFps')}</span>
+              <select value={s.fps} onChange={(e) => setS({ ...s, fps: Number(e.target.value) })}>
+                {SHARE_FRAMERATES.map((f) => (
+                  <option key={f} value={f}>
+                    {t('voice.fps', { n: f })}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>{t('voice.shareOptimize')}</span>
+              <select value={s.optimize} onChange={(e) => setS({ ...s, optimize: e.target.value === 'detail' ? 'detail' : 'motion' })}>
+                <option value="motion">{t('voice.shareMotion')}</option>
+                <option value="detail">{t('voice.shareDetail')}</option>
+              </select>
+            </label>
+          </div>
+        )}
+        <label className="switch">
+          <input type="checkbox" checked={s.audio} onChange={(e) => setS({ ...s, audio: e.target.checked })} />
+          <span>{t('voice.shareAudio')}</span>
+        </label>
+        {s.audio && <p className="muted small" style={{ margin: 0 }}>{t('voice.shareAudioHint')}</p>}
+        <p className="muted small" style={{ margin: 0 }}>
+          {t('voice.shareBandwidth', { mbps })}
+        </p>
+        <div className="row">
+          <button className="primary">🖥 {t('voice.shareStart')}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function VoiceControls({ onDevices }: { onDevices: () => void }) {
   const { t } = useTranslation();
   const v = useVoice();
+  const [sharing, setSharing] = useState(false);
   const micBlocked = !v.canSpeak || v.serverMuted;
   return (
     <div className="voice-controls" role="toolbar" aria-label={t('voice.controls')}>
@@ -131,7 +220,7 @@ export function VoiceControls({ onDevices }: { onDevices: () => void }) {
       <button className={v.camera ? 'on' : ''} aria-pressed={v.camera} onClick={v.toggleCamera} disabled={v.status !== 'connected' || !v.canVideo} title={v.canVideo ? t('voice.camera') : t('voice.noVideo')} aria-label={t('voice.camera')}>
         📷
       </button>
-      <button className={v.screen ? 'on' : ''} aria-pressed={v.screen} onClick={v.toggleScreen} disabled={v.status !== 'connected' || !v.canVideo} title={v.canVideo ? t('voice.share') : t('voice.noVideo')} aria-label={t('voice.share')}>
+      <button className={v.screen ? 'on' : ''} aria-pressed={v.screen} onClick={() => (v.screen ? v.toggleScreen() : setSharing(true))} disabled={v.status !== 'connected' || !v.canVideo} title={v.canVideo ? (v.screen ? t('voice.shareStop') : t('voice.share')) : t('voice.noVideo')} aria-label={v.screen ? t('voice.shareStop') : t('voice.share')}>
         🖥
       </button>
       <button onClick={onDevices} title={t('voice.devices')} aria-label={t('voice.devices')}>
@@ -140,6 +229,7 @@ export function VoiceControls({ onDevices }: { onDevices: () => void }) {
       <button className="danger" onClick={() => void v.leave()} title={t('voice.leave')} aria-label={t('voice.leave')}>
         ✕
       </button>
+      {sharing && <ShareModal onClose={() => setSharing(false)} />}
     </div>
   );
 }
