@@ -17,6 +17,8 @@ services:
     build:
       context: .
       dockerfile: deploy/caddy/Dockerfile
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
     image: kenareham/caddy:local
     cap_add: ["NET_BIND_SERVICE"]
     # LiveKit runs on the host network; this lets Caddy reach it on Linux.
@@ -40,6 +42,8 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
     image: kenareham/api:local
     environment:
       NODE_ENV: production

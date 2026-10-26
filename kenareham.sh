@@ -18,6 +18,7 @@
 #   ./kenareham.sh restore <folder>  replace everything with a backup (asks first; saves the current state first)
 #   ./kenareham.sh backup-schedule on [HH:MM] | off | status   daily automatic backup (systemd timer)
 #   ./kenareham.sh clamav on|off|status   optional antivirus scanner for uploads
+#   ./kenareham.sh npm-mirror <url>|off|status   where the build downloads packages (for slow or blocked networks)
 #   ./kenareham.sh report [--lines N]     ONE text block with everything needed to diagnose a problem (safe to paste: no secrets)
 #   ./kenareham.sh log                    list the log files (one per kind of event) with sizes and problem counts
 #   ./kenareham.sh log <kind> [N] [--problems]   the last N lines of one log (kinds: app http admin auth security error realtime voice push files jobs client backup ops)
@@ -726,6 +727,29 @@ case "$cmd" in
       *) die "Usage: ./kenareham.sh clamav on|off|status" ;;
     esac
     ;;
+  npm-mirror)
+    # Where the build downloads the app's packages (helps when registry.npmjs.org is slow or blocked from this server).
+    [[ -f .env ]] || die ".env missing: run ./setup-server.sh first."
+    case "${1:-status}" in
+      off)
+        sed -i '/^NPM_REGISTRY=/d' .env
+        ok "The build downloads from https://registry.npmjs.org again. Run ./kenareham.sh update to use it."
+        ;;
+      status)
+        cur="$(env_get NPM_REGISTRY)"
+        echo "Packages are downloaded from: ${cur:-https://registry.npmjs.org (default)}"
+        ;;
+      http://*|https://*)
+        url="${1%/}"
+        [[ "$url" =~ ^https?://[A-Za-z0-9._:/-]+$ ]] || die "That does not look like a plain web address: $1"
+        echo "Testing $url ..."
+        if curl -fsS --max-time 20 -o /dev/null "$url/fast-uri"; then ok "The mirror answers."; else warn "The mirror did not answer for a test package within 20 s; it is saved anyway."; fi
+        if grep -qE '^NPM_REGISTRY=' .env; then sed -i "s|^NPM_REGISTRY=.*|NPM_REGISTRY=$url|" .env; else printf 'NPM_REGISTRY=%s\n' "$url" >> .env; fi
+        ok "Saved. Run ./kenareham.sh update to build with it. Use only a mirror you trust: it supplies the code that runs on your server."
+        ;;
+      *) die "Usage: ./kenareham.sh npm-mirror <https://mirror-address>|off|status" ;;
+    esac
+    ;;
 
   backup)
     backup_run "$@"
@@ -778,7 +802,14 @@ case "$cmd" in
     fi
     # derived configuration (the LiveKit file) follows the new version; secrets and .env are never touched
     bash ./install.sh --if-missing > /dev/null
-    dc up -d --build
+    if ! dc up -d --build; then
+      oplog ops ERROR update_failed "version=$(app_version) step=build"
+      warn "The build failed. The running site was not changed (it still runs the previous version)."
+      echo "If the lines above show ERR_SOCKET_TIMEOUT, ETIMEDOUT or ERR_PNPM_FETCH, the server could not download the app's packages:"
+      echo "  - run ./kenareham.sh update again (packages that arrived are kept, so each attempt gets further), or"
+      echo "  - use an npm mirror you trust: ./kenareham.sh npm-mirror <url>   (now: $(env_get NPM_REGISTRY || true))"
+      die "Update stopped at the build."
+    fi
     echo "Waiting for the API to become healthy..."
     st=""
     for _ in $(seq 1 40); do

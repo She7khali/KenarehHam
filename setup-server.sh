@@ -663,7 +663,7 @@ explain_build_failure() { # explain_build_failure LOGFILE
   hint 'no space left on device' "The disk is full. Free space (docker system prune -f removes unused images) and run this script again."
   hint 'exit code: 137|Killed|out of memory|Cannot allocate memory' "The build ran out of memory. Add swap (sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile) and run this script again."
   hint 'port is already allocated|address already in use' "Port 80 or 443 is used by another program. Stop it (sudo ss -ltnp | grep -E ':(80|443) ') and run this script again."
-  hint 'ERR_PNPM_FETCH|ERR_PNPM_NO_OFFLINE|ERR_PNPM_META_FETCH' "pnpm could not download a package: the npm registry is not reachable from here (see the network line above)."
+  hint 'ERR_PNPM_FETCH|ERR_PNPM_NO_OFFLINE|ERR_PNPM_META_FETCH|ERR_SOCKET_TIMEOUT|Socket timeout' "pnpm could not download a package: the npm registry is slow or not reachable from here. Run this script again (packages that arrived are kept, so each attempt gets further), or download from an npm mirror you trust: ./kenareham.sh npm-mirror <url>, then run this script again."
   [[ "$found" == 1 ]] || info "No known cause recognized. Send the output of:  ./kenareham.sh report"
 }
 

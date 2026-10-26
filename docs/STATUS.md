@@ -1,6 +1,10 @@
 # Status
 
-Last updated: 2026-10-25 · Version: **1.5.0** (movie nights, smoother calls, faster chat, polls and pins) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+Last updated: 2026-10-25 · Version: **1.5.1** (patient package downloads, npm mirror; 1.5.0: movie nights, smoother calls, faster chat, polls and pins) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+
+## 1.5.1 summary: the update to 1.5.0 timed out downloading packages
+
+On the owner's VPS (probably in Iran) the 1.5.0 build stopped with `ERR_SOCKET_TIMEOUT` from `registry.npmjs.org`; the running site was not affected. 1.5.1 makes the build patient (10-minute timeout, 5 retries, 4 downloads at a time), keeps downloaded packages in a BuildKit cache between attempts, and adds `./kenareham.sh npm-mirror <url>|off|status` (`NPM_REGISTRY` in `.env`, also used for pnpm itself through corepack). **Verified:** `bash -n`, shellcheck, the command against the fake-Docker setup (status, save, refusing an address with shell characters, off, usage). **Not verified:** the Docker build with the cache mount and the build arguments (no Docker here); the mirror with a real build.
 
 ## 1.5.0 summary: movie nights, calls, faster chat, polls and pins (decisions are ADR-088 to ADR-092)
 

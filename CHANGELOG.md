@@ -1,10 +1,18 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **1.5.0**.
+Newest first. Current version: **1.5.1**.
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-10-26
+
+Found while updating the owner's VPS to 1.5.0: the build gave up downloading the app's packages (`ERR_SOCKET_TIMEOUT` from `registry.npmjs.org`, a slow or throttled connection). Summary weight: Light (no new feature, nothing to change by hand; copy the files and `./kenareham.sh update`). Tests unchanged (547); the new command was run against the fake-Docker setup; the Docker build itself is **unverified** (Docker is not installed on the development PC).
+
+- [Light] Fixed: **package downloads during the build are patient**: each download may take up to 10 minutes and is retried 5 times (it was about 1 minute and 2 retries), and 4 packages are fetched at a time instead of 16, so a throttled connection gets through (files: `apps/api/Dockerfile`, `deploy/caddy/Dockerfile`).
+- [Light] Fixed: **a failed build no longer starts from zero**: downloaded packages are kept in a build cache, so running `./kenareham.sh update` again continues where the last attempt stopped.
+- [Light] Added: **an npm mirror for slow or blocked networks**: `./kenareham.sh npm-mirror <url>` (and `off`, `status`) sets `NPM_REGISTRY` in `.env`; the build then downloads the app's packages, and pnpm itself, from there (files: `kenareham.sh`, `docker-compose.yml`, `.env.example`).
+- [Light] Added: when the build fails during `update`, the script says that the running site was not changed and what to do; setup recognizes `ERR_SOCKET_TIMEOUT` (files: `kenareham.sh`, `setup-server.sh`).
 ## [1.5.0] - 2026-10-25
 
 Movie nights, smoother calls, faster chat, polls and pins. Summary weight: Medium (new capabilities; one additive migration that runs by itself; nothing for the server owner to do except `./kenareham.sh update`). Tests: 547 (API 446, web 77, shared 24); 17 mutation checks of the new server rules (16 caught, the 17th showed a redundant check that was removed); a real-browser run of polls, pins, nicknames, the sounds card, the admin share limit, the activity figure, instant channel switching and phone width. The call changes (everything with LiveKit) are type-checked and unit-tested but **not yet run in a real call**.

@@ -1,15 +1,27 @@
 # Build context is the repository root:  docker build -f apps/api/Dockerfile .
 FROM node:22-alpine AS build
+# Package downloads (1.5.1): patient on slow or throttled connections, optionally from a mirror (NPM_REGISTRY in .env),
+# and kept in a build cache so a failed attempt does not have to download everything again.
+ARG NPM_REGISTRY=https://registry.npmjs.org
+ENV npm_config_registry=$NPM_REGISTRY \
+    COREPACK_NPM_REGISTRY=$NPM_REGISTRY \
+    npm_config_fetch_timeout=600000 \
+    npm_config_fetch_retries=5 \
+    npm_config_fetch_retry_mintimeout=20000 \
+    npm_config_fetch_retry_maxtimeout=120000 \
+    npm_config_network_concurrency=4 \
+    npm_config_store_dir=/pnpm-store \
+    npm_config_package_import_method=copy
 RUN corepack enable
 WORKDIR /repo
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
-RUN pnpm install --frozen-lockfile --filter @kenareham/api...
+RUN --mount=type=cache,id=kenareham-pnpm,target=/pnpm-store,sharing=locked pnpm install --frozen-lockfile --filter @kenareham/api...
 COPY packages/shared packages/shared
 COPY apps/api apps/api
-RUN pnpm --filter @kenareham/api build \
+RUN --mount=type=cache,id=kenareham-pnpm,target=/pnpm-store,sharing=locked pnpm --filter @kenareham/api build \
  && pnpm --filter @kenareham/api --prod deploy /out
 
 FROM node:22-alpine

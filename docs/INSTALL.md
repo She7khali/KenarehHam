@@ -115,6 +115,7 @@ Everything stored in the database (messages) and every uploaded file is encrypte
 | `./kenareham.sh up` / `down` / `restart` | start / stop / restart |
 | `./kenareham.sh ca` | export the LAN-mode root certificate |
 | `./kenareham.sh clamav on` / `off` / `status` | optional antivirus scanner for uploads (about 1-2 GB RAM, downloads virus signatures on first start). Then require scans in the admin dashboard (Settings, per server or per user) |
+| `./kenareham.sh npm-mirror <url>` / `off` / `status` | download the app's packages from an npm mirror when `registry.npmjs.org` is slow or blocked from the server (takes effect at the next `update`); use only a mirror you trust |
 
 The script re-runs itself with `sudo` when it needs to read the secrets.
 
@@ -133,6 +134,7 @@ The script re-runs itself with `sudo` when it needs to read the secrets.
 | Locked out of SSH | the script keeps your current SSH port open; if you use a different port later, `sudo ufw allow <port>/tcp` |
 | `Cannot use Docker Hub ... answered 403`, or the build fails with `403 Forbidden` from `auth.docker.io` | Docker Hub refuses this server's address (some countries are blocked). Use a server in another region, or put a registry mirror in `/etc/docker/daemon.json` (`{"registry-mirrors": ["https://<your mirror>"]}`; if the file already exists, merge the key into it), `sudo systemctl restart docker`, and run the script again |
 | `toomanyrequests` while pulling images | Docker Hub's anonymous download limit. Wait an hour, or `docker login` with a free account, and run the script again |
+| The build stops with `ERR_SOCKET_TIMEOUT` or `ERR_PNPM_FETCH` (packages from `registry.npmjs.org` time out) | the connection to the npm registry is slow or throttled. Run the same command again: packages that arrived are kept, so each attempt gets further. If it keeps failing, use an npm mirror you trust: `./kenareham.sh npm-mirror https://your-mirror` and run the update (or setup) again; `./kenareham.sh npm-mirror off` goes back |
 | The build stops with `i/o timeout`, `no such host` or `ECONNRESET` | the server's DNS or outbound internet is unreliable. Test with `curl -I https://registry.npmjs.org` and `curl -I https://registry-1.docker.io/v2/`; fix it and run the script again (finished steps are skipped). The script explains these failures itself |
 | The build is `Killed` / `exit code: 137` | out of memory: add swap (`sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile`) and run the script again. Servers under 3.5 GB RAM get a swap file from the script |
 | `The domain does not resolve yet` / `points to X but this server is Y` | the A record is missing or wrong. Fix it at your domain provider, check with `nslookup <domain>`, then run the script again |
