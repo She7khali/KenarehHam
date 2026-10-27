@@ -1,10 +1,17 @@
 # Changelog
 
 Format: see [docs/VERSIONING.md](docs/VERSIONING.md). Each line is `[Light|Medium|Heavy] Type: change (files)`.
-Newest first. Current version: **1.5.1**.
+Newest first. Current version: **1.5.2**.
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-10-26
+
+Found on the second try on the owner's VPS: the build now stopped even earlier, when corepack fetched pnpm itself (`UND_ERR_HEADERS_TIMEOUT` from `registry.npmjs.org/pnpm`, no answer for 5 minutes; corepack does not retry). Summary weight: Light (copy the files and `./kenareham.sh update`). Tests unchanged (547); setup and backup simulations pass; the Docker build is **unverified** (no Docker on the development PC).
+
+- [Light] Fixed: **pnpm is installed with npm** in its own build step (npm retries and uses the mirror; corepack tried once). The step stays cached across updates, so later updates do not download pnpm again (files: `apps/api/Dockerfile`, `deploy/caddy/Dockerfile`).
+- [Light] Added: **`update` tests the npm registry first** (20 seconds) and, when it does not answer, says so and suggests `./kenareham.sh npm-mirror` before spending minutes on a build that would time out; it asks whether to build anyway (files: `kenareham.sh`).
+- [Light] Docs: npm mirrors run for servers in Iran (Runflare, Liara and others) in INSTALL.md, marked as third-party and to be tested first.
 ## [1.5.1] - 2026-10-26
 
 Found while updating the owner's VPS to 1.5.0: the build gave up downloading the app's packages (`ERR_SOCKET_TIMEOUT` from `registry.npmjs.org`, a slow or throttled connection). Summary weight: Light (no new feature, nothing to change by hand; copy the files and `./kenareham.sh update`). Tests unchanged (547); the new command was run against the fake-Docker setup; the Docker build itself is **unverified** (Docker is not installed on the development PC).

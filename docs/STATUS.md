@@ -1,6 +1,10 @@
 # Status
 
-Last updated: 2026-10-25 · Version: **1.5.1** (patient package downloads, npm mirror; 1.5.0: movie nights, smoother calls, faster chat, polls and pins) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+Last updated: 2026-10-25 · Version: **1.5.2** (pnpm installed with npm, registry pre-check; 1.5.1: patient package downloads, npm mirror; 1.5.0: movie nights, smoother calls, faster chat, polls and pins) · All planned milestones are built. What remains is verification on real infrastructure and the post-1.0 backlog (see "Release checklist" and "Next steps").
+
+## 1.5.2 summary: pnpm itself could not be fetched
+
+The second update attempt on the VPS failed before any package: corepack's single request for pnpm got no answer in 5 minutes. pnpm is now installed with npm (retries, mirror) in a cached layer, and `update` checks the registry for 20 seconds before building. **Verified:** `bash -n`, shellcheck, the setup simulation (62) and the backup simulation (49, including 5 new checks: the warning when npm does not answer, the pointer to `npm-mirror`, building anyway without a terminal, and that a configured mirror is probed instead). **Not verified:** the Docker build; whether a given Iranian npm mirror serves every package of the lockfile.
 
 ## 1.5.1 summary: the update to 1.5.0 timed out downloading packages
 

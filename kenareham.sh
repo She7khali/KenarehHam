@@ -802,6 +802,13 @@ case "$cmd" in
     fi
     # derived configuration (the LiveKit file) follows the new version; secrets and .env are never touched
     bash ./install.sh --if-missing > /dev/null
+    # the build downloads the app's packages: find out in seconds (not after minutes of timeouts) whether that can work
+    reg="$(env_get NPM_REGISTRY)"; reg="${reg:-https://registry.npmjs.org}"
+    if ! curl -fsS --max-time 20 -o /dev/null "${reg%/}/pnpm"; then
+      warn "The npm registry ($reg) did not answer within 20 seconds. The build downloads the app's packages from it and would most likely fail."
+      echo "  Use an npm mirror you trust:  ./kenareham.sh npm-mirror <url>   then run ./kenareham.sh update again."
+      if [[ -t 0 ]]; then read -rp "Build anyway? [y/N] " a; [[ "$a" =~ ^[Yy] ]] || die "Update stopped before the build. The running site was not changed."; fi
+    fi
     if ! dc up -d --build; then
       oplog ops ERROR update_failed "version=$(app_version) step=build"
       warn "The build failed. The running site was not changed (it still runs the previous version)."

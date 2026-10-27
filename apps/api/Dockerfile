@@ -4,7 +4,6 @@ FROM node:22-alpine AS build
 # and kept in a build cache so a failed attempt does not have to download everything again.
 ARG NPM_REGISTRY=https://registry.npmjs.org
 ENV npm_config_registry=$NPM_REGISTRY \
-    COREPACK_NPM_REGISTRY=$NPM_REGISTRY \
     npm_config_fetch_timeout=600000 \
     npm_config_fetch_retries=5 \
     npm_config_fetch_retry_mintimeout=20000 \
@@ -12,7 +11,9 @@ ENV npm_config_registry=$NPM_REGISTRY \
     npm_config_network_concurrency=4 \
     npm_config_store_dir=/pnpm-store \
     npm_config_package_import_method=copy
-RUN corepack enable
+# pnpm itself, with npm (it retries and uses the mirror; corepack tried once and gave up). Its own layer: it stays
+# cached across updates, because nothing above it changes when the app does.
+RUN npm install -g pnpm@9.15.4 && pnpm --version
 WORKDIR /repo
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/
