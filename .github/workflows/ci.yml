@@ -70,14 +70,14 @@ jobs:
           docker build -f apps/api/Dockerfile -t kenareham/api:ci .
           docker build -f deploy/caddy/Dockerfile -t kenareham/caddy:ci .
       - name: Scan the API image
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: kenareham/api:ci
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
       - name: Scan the web server image
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: kenareham/caddy:ci
           severity: HIGH,CRITICAL
