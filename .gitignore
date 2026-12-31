@@ -15,3 +15,15 @@ deploy/status/*
 kenareham-root-ca.crt
 deploy/logs/
 reports/
+AGENTS.md
+CLAUDE.md
+.claude/
+CHANGELOG.md
+docs/README.md
+docs/STATUS.md
+docs/STRUCTURE.md
+docs/ARCHITECTURE.md
+docs/API.md
+docs/DECISIONS.md
+docs/PLAN.md
+docs/VERSIONING.md
