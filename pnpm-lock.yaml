@@ -96,8 +96,8 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       '@fontsource/cinzel':
-        specifier: ^5.3.0
-        version: 5.3.0
+        specifier: ^6.0.0
+        version: 6.0.0
       '@kenareham/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -966,8 +966,8 @@ packages:
   '@fontsource-variable/vazirmatn@5.3.0':
     resolution: {integrity: sha512-ZA68W8JHbMdNzzwjYHUWKB2PH22QpxNEnk0ukcXM+XiqYMV6ZWJZAKuNXcrMR2JjuIAwsfAU3KknCXPI6wXUvw==}
 
-  '@fontsource/cinzel@5.3.0':
-    resolution: {integrity: sha512-KEOYTsrRppW0uRIPWBDPrQgunCS6f8u4nzZxYRBfo9SCknKojLYjK7B0ZoVmJhyVLefz271ZQRF9EOpHZlfhRw==}
+  '@fontsource/cinzel@6.0.0':
+    resolution: {integrity: sha512-YiiMP0y+paE2QgqhYfGMp9GYe9k1r4tk8IUnrlHURlxZkTNb2p55YbbwgpM2tTqAHMepcXtybSLISQK5MlJy4w==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -3196,7 +3196,7 @@ snapshots:
 
   '@fontsource-variable/vazirmatn@5.3.0': {}
 
-  '@fontsource/cinzel@5.3.0': {}
+  '@fontsource/cinzel@6.0.0': {}
 
   '@img/colour@1.1.0': {}
 
