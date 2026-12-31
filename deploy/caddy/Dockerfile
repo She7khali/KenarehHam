@@ -24,5 +24,5 @@ COPY packages/shared packages/shared
 COPY apps/web apps/web
 RUN pnpm --filter @kenareham/web build
 
-FROM caddy:2.8-alpine
+FROM caddy:2.11-alpine
 COPY --from=web /repo/apps/web/dist /srv
