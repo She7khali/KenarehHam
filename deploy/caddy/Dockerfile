@@ -1,5 +1,5 @@
 # Caddy image that also carries the built web app.  Build context: repository root.
-FROM node:22-alpine AS web
+FROM node:26-alpine AS web
 # Package downloads (1.5.1): patient on slow or throttled connections, optionally from a mirror (NPM_REGISTRY in .env),
 # and kept in a build cache so a failed attempt does not have to download everything again.
 ARG NPM_REGISTRY=https://registry.npmjs.org
