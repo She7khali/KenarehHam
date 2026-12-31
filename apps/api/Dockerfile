@@ -1,5 +1,5 @@
 # Build context is the repository root:  docker build -f apps/api/Dockerfile .
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 # Package downloads (1.5.1): patient on slow or throttled connections, optionally from a mirror (NPM_REGISTRY in .env),
 # and kept in a build cache so a failed attempt does not have to download everything again.
 ARG NPM_REGISTRY=https://registry.npmjs.org
@@ -25,7 +25,7 @@ COPY apps/api apps/api
 RUN --mount=type=cache,id=kenareham-pnpm,target=/pnpm-store,sharing=locked pnpm --filter @kenareham/api build \
  && pnpm --filter @kenareham/api --prod deploy /out
 
-FROM node:22-alpine
+FROM node:26-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /out/node_modules ./node_modules
